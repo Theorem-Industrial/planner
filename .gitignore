@@ -10,3 +10,5 @@ supabase/.temp/
 .claude/settings.local.json
 .DS_Store
 logs/
+attic/
+.data/
