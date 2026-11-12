@@ -12,3 +12,8 @@ supabase/.temp/
 logs/
 attic/
 .data/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+out/
+.open-next/
