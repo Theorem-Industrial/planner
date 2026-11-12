@@ -1,14 +1,9 @@
-import { AppShell } from "@/ui/app-shell";
+import { redirect } from "next/navigation";
+import { isoDate, mondayOf } from "@/domain/dates";
 
+export const dynamic = "force-dynamic";
+
+/** Home goes to the current week until the Day view exists. */
 export default function HomePage() {
-  return (
-    <AppShell active="day">
-      <section className="rounded-2xl border border-line bg-surface p-6">
-        <h2 className="text-lg font-semibold">Today</h2>
-        <p className="mt-1 text-sm text-ink-muted">
-          Your top 3 will appear here. The Day view arrives in a later task.
-        </p>
-      </section>
-    </AppShell>
-  );
+  redirect(`/week/${mondayOf(isoDate())}`);
 }
