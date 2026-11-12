@@ -1,0 +1,143 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import type { Item } from "@/domain/types";
+import { createMemoryStore, type MemoryStore } from "@/store/memory-store";
+import type { ItemPatch } from "@/store/planner-store";
+import { describeEvent, eventsByItem, shortDate } from "./history";
+import { ItemDetail } from "./item-detail";
+import { ItemsView } from "./items-view";
+
+vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), updateItemAction: vi.fn() }));
+
+async function setup(target: string | null = "2026-11-12") {
+  const store: MemoryStore = createMemoryStore();
+  const created = await store.createItem({ title: "Board deck", org: "truda", notes: "v1", target_date: target });
+  if (!created.ok) throw new Error("create failed");
+  const id = created.value.id;
+  const onSave = vi.fn(async (itemId: string, patch: Record<string, unknown>) => {
+    const r = await store.updateItem(itemId, patch as ItemPatch);
+    if (!r.ok) return { ok: false as const, message: "message" in r.error ? r.error.message : "failed" };
+    return { ok: true as const, item: r.value, events: await store.listItemEvents(itemId) };
+  });
+  const item = (await store.getItem(id)) as Item;
+  const events = await store.listItemEvents(id);
+  const user = userEvent.setup();
+  render(<ItemDetail item={item} events={events} onClose={() => {}} onSave={onSave} />);
+  return { store, id, onSave, user };
+}
+
+describe("ItemDetail", () => {
+  it("edits the title", async () => {
+    const { user, onSave, id, store } = await setup();
+    const field = screen.getByLabelText("Title");
+    await user.clear(field);
+    await user.type(field, "Board deck v2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved"));
+    expect(onSave).toHaveBeenCalledWith(id, { title: "Board deck v2" });
+    expect((await store.getItem(id))?.title).toBe("Board deck v2");
+  });
+
+  it("edits the notes", async () => {
+    const { user, onSave, id } = await setup();
+    await user.type(screen.getByLabelText("Notes"), " more");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { notes: "v1 more" }));
+  });
+
+  it("edits the org", async () => {
+    const { user, onSave, id } = await setup();
+    await user.selectOptions(screen.getByLabelText("Org"), "arena");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { org: "arena" }));
+  });
+
+  it("edits the status", async () => {
+    const { user, onSave, id, store } = await setup();
+    await user.selectOptions(screen.getByLabelText("Status"), "done");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { status: "done" }));
+    expect((await store.getItem(id))?.status).toBe("done");
+    expect(await screen.findByText("Status open → done")).toBeInTheDocument();
+  });
+
+  it("edits the target date and shows the push in history", async () => {
+    const { user, onSave, id, store } = await setup("2026-11-12");
+    const field = screen.getByLabelText("Target date");
+    await user.clear(field);
+    await user.type(field, "2026-11-14");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { target_date: "2026-11-14" }));
+    const history = within(screen.getByRole("region", { name: "History" }));
+    expect(await history.findByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
+    expect(history.getByText("Created")).toBeInTheDocument();
+    expect((await store.getItem(id))?.move_count).toBe(1);
+  });
+
+  it("shows an existing move in history on open", async () => {
+    const store = createMemoryStore();
+    const created = await store.createItem({ title: "X", org: "truda", target_date: "2026-11-12" });
+    if (!created.ok) throw new Error("create failed");
+    await store.updateItem(created.value.id, { target_date: "2026-11-14" });
+    const events = await store.listItemEvents(created.value.id);
+    render(<ItemDetail item={created.value} events={events} onClose={() => {}} />);
+    expect(screen.getByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
+  });
+
+  it("shows save errors and does not call save when nothing changed", async () => {
+    const { user, onSave } = await setup();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).not.toHaveBeenCalled();
+    await user.clear(screen.getByLabelText("Title"));
+    onSave.mockResolvedValueOnce({ ok: false, message: "Title can't be empty" });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Title can't be empty");
+  });
+});
+
+describe("ItemsView details", () => {
+  it("opens the panel from a row with its history", async () => {
+    const item: Item = {
+      id: "i1",
+      title: "Ship it",
+      notes: "",
+      org: "theorem",
+      priority: "C",
+      target_date: "2026-11-14",
+      status: "open",
+      move_count: 1,
+      created_at: "2026-11-01T00:00:00.000Z",
+      updated_at: "2026-11-01T00:00:00.000Z",
+      completed_at: null,
+    };
+    const events = eventsByItem([
+      { id: "e1", item_id: "i1", kind: "target_moved", from: "2026-11-12", to: "2026-11-14", at: "2026-11-12T09:00:00.000Z" },
+    ]);
+    const user = userEvent.setup();
+    render(<ItemsView items={[item]} today="2026-11-12" events={events} />);
+    await user.click(screen.getByRole("button", { name: "Details: Ship it" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue("Ship it");
+    expect(screen.getByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
+  });
+});
+
+describe("history wording", () => {
+  const e = (kind: Parameters<typeof describeEvent>[0]["kind"], from: string | null, to: string | null) => ({
+    id: "x",
+    item_id: "i",
+    kind,
+    from,
+    to,
+    at: "2026-11-12T00:00:00.000Z",
+  });
+  it("describes each kind", () => {
+    expect(shortDate("2026-11-05")).toBe("Nov 5");
+    expect(describeEvent(e("target_changed", null, "2026-11-14"))).toBe("Target date set to Nov 14");
+    expect(describeEvent(e("target_changed", "2026-11-14", null))).toBe("Target date cleared");
+    expect(describeEvent(e("target_changed", "2026-11-14", "2026-11-13"))).toBe("Target date changed Nov 14 → Nov 13");
+    expect(describeEvent(e("priority_changed", "C", "A"))).toBe("Priority C → A");
+    expect(describeEvent(e("slot_changed", null, "A1"))).toBe("Slot none → A1");
+  });
+});
