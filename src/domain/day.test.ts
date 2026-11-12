@@ -5,6 +5,7 @@ import {
   draftDayPlan,
   rankCandidates,
   redraftDayPlan,
+  restOfDay,
   setFreeTextDone,
   signalNoise,
   suggestTop3,
@@ -377,5 +378,42 @@ describe("weekTrend", () => {
 
   it("throws for a non-Monday", () => {
     expect(() => weekTrend([], THU, [])).toThrow(RangeError);
+  });
+});
+
+describe("restOfDay", () => {
+  const mk = (id: string, org: OrgId, target: string | null, status: Item["status"] = "open"): Item => ({
+    id,
+    title: id,
+    notes: "",
+    org,
+    priority: "C",
+    target_date: target,
+    status,
+    move_count: 0,
+    created_at: TS,
+    updated_at: TS,
+    completed_at: null,
+  });
+  it("groups open items due on or before the date by org, skipping top-3 entries", () => {
+    const items = [
+      mk("today", "truda", THU),
+      mk("late", "truda", "2026-11-10"),
+      mk("future", "truda", "2026-11-13"),
+      mk("undated", "arena", null),
+      mk("done", "arena", THU, "done"),
+      mk("me", "personal", THU),
+      mk("top", "theorem", THU),
+    ];
+    const plan: DayPlan = {
+      date: THU,
+      status: "confirmed",
+      entries: [{ position: 1, item_id: "top", text: null, done: false }],
+    };
+    const groups = restOfDay(items, plan, THU);
+    expect(groups.map((g) => [g.org, g.items.map((i) => i.id)])).toEqual([
+      ["truda", ["late", "today"]],
+      ["personal", ["me"]],
+    ]);
   });
 });

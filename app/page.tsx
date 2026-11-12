@@ -1,9 +1,9 @@
-import { redirect } from "next/navigation";
-import { isoDate, mondayOf } from "@/domain/dates";
+import { isoDate } from "@/domain/dates";
+import { renderDay } from "@/features/day/render-day";
 
 export const dynamic = "force-dynamic";
 
-/** Home goes to the current week until the Day view exists. */
-export default function HomePage() {
-  redirect(`/week/${mondayOf(isoDate())}`);
+/** Home is today's Day view. */
+export default async function HomePage() {
+  return renderDay(isoDate());
 }

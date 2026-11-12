@@ -7,6 +7,7 @@
  * Connections (B10–B14) are people, not items, and are never suggested.
  */
 import { compareDates, isoDate, isOverdue, mondayOf, weekDays } from "./dates";
+import { ORGS, type OrgId } from "./orgs";
 import { err, ok, type Result } from "./result";
 import { isASlot, isFocusSlot } from "./slots";
 import { SLOTS, type DayPlan, type DayPlanEntry, type Item, type Slot, type SlotAssignment, type TopPosition } from "./types";
@@ -266,4 +267,27 @@ export function weekTrend(
     average,
     flagged: days.filter((d) => d.flagged).map((d) => d.date),
   };
+}
+
+// ---------- rest of the day ----------
+
+export type OrgGroup = { org: OrgId; items: Item[] };
+
+/**
+ * "The rest of the day" (§2): open items with a target date on or before
+ * `date`, minus anything already in the plan's top 3, grouped by org in config
+ * order. Within a group the oldest target date leads (most overdue first).
+ * Empty orgs are left out.
+ */
+export function restOfDay(items: readonly Item[], plan: DayPlan | null | undefined, date: string): OrgGroup[] {
+  const inTop = new Set((plan?.entries ?? []).flatMap((e) => (e.item_id ? [e.item_id] : [])));
+  const due = items.filter(
+    (i) => i.status === "open" && i.target_date != null && compareDates(i.target_date, date) <= 0 && !inTop.has(i.id),
+  );
+  return ORGS.flatMap((o) => {
+    const group = due
+      .filter((i) => i.org === o.id)
+      .sort((a, b) => compareDates(a.target_date!, b.target_date!));
+    return group.length ? [{ org: o.id, items: group }] : [];
+  });
 }
