@@ -1,20 +1,21 @@
-# Handoff — T08 File store
+# Handoff — T09 Design system and app shell
 
 ## Done
-- `src/store/file-store.ts`: `createFileStore({ file?, now?, newId? })`. Path defaults to `PLANNER_DATA_FILE`, then `.data/planner.json` (already git-ignored).
-- Atomic writes (temp file in the same dir, then rename), `version: 1` field, zod validation on load. A corrupt file, bad JSON or unknown version throws `StoreFileError` and the file is left untouched (never replaced by an empty store).
-- `src/store/index.ts`: `getStore()` picks `PLANNER_STORE=memory|file` (default `file`); unknown values throw. `supabase` isn't wired yet (database phase).
-- Tests (`file-store.test.ts`): the full contract suite against the file store in a temp dir, reload-after-write, no leftover temp files, concurrent writes, three corrupt-file cases, `getStore`.
-- Lint, typecheck and all tests (339) pass.
+- Tokens in `app/globals.css` (Tailwind `@theme`): surfaces/ink/line/accent/danger, one colour per org (solid, soft tint, ink-on-tint), type scale, radii, shadows. Dark mode swaps the same variables via `prefers-color-scheme`.
+- Primitives in `src/ui/` (barrel `index.ts`): `Button` (4 variants), `Chip` (org-coloured or neutral/danger), `Card`, `Checkbox` (44px row), `Sheet` (bottom sheet on mobile, centred on desktop; Escape/backdrop close, focus restore), `TabBar` (`bottom` or `rail`).
+- `AppShell` now uses `TabBar`: bottom bar on iPhone, left rail on desktop; safe-area padding top and bottom.
+- Tests: `primitives.test.tsx` renders each primitive, switches tabs, checks the shell. Lint, typecheck, tests (348) and `pnpm build` pass.
 
 ## Decisions
-- The file store wraps `MemoryStore` (new `snapshot()`/`restore()`), so behaviour can't drift between stores. Each call re-reads the file, runs, and writes only if state changed. Calls are serialised in-process. Fine for one user; not safe across multiple processes writing at once.
-- Whole file is rewritten per change; OK at this data size.
-- `getStore()` caches the instance per (kind, file) so env changes in tests take effect.
+- Org colours: truda teal, theorem indigo, arena amber, personal pink. Easy to change in `globals.css` only.
+- Dark mode follows the system setting only (no manual toggle yet).
+- `TabBar` takes an optional `onSelect` so tab switching can be tested without a router.
+- A small `.cc-checkbox` CSS rule draws the tick (Tailwind arbitrary data-URI was awkward).
 
 ## Stubbed
 - Nothing.
 
 ## Found while working
-- Item event ordering is kept by array order in the file, as the T07 note asked.
-- Supabase store later needs to add `supabase` to `getStore()`.
+- `src/features/quick-add/quick-add.tsx` has its own hand-rolled sheet, chips and buttons; it should move to `Sheet`/`Chip`/`Button`.
+- Tab hrefs `/week`, `/items`, `/review` have no routes yet (404 until those tasks land).
+- The shell tests in `app-shell.test.tsx` overlap a little with the new tests; fine for now.

@@ -1,23 +1,89 @@
 @import "tailwindcss";
 
-/* Placeholder tokens. The full design system (org colours, type scale, primitives) lands in T09. */
+/*
+ * Design tokens. Source of truth for colour, type, radii and spacing.
+ * Components use these utilities (bg-surface, text-ink, bg-org-truda…), never raw hex.
+ * Dark mode swaps the same variables under prefers-color-scheme.
+ */
 @theme {
+  /* Surfaces and text */
   --color-canvas: #fafaf9;
   --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
   --color-ink: #1c1917;
-  --color-ink-muted: #78716c;
+  --color-ink-muted: #6b645f;
   --color-line: #e7e5e4;
   --color-accent: #4f46e5;
+  --color-accent-ink: #ffffff;
+  --color-danger: #dc2626;
+  --color-success: #15803d;
+
+  /* One colour per org (solid), a soft tint for chips, and a readable ink on the tint */
+  --color-org-truda: #0d9488;
+  --color-org-theorem: #4f46e5;
+  --color-org-arena: #d97706;
+  --color-org-personal: #db2777;
+  --color-org-truda-soft: #ccfbf1;
+  --color-org-theorem-soft: #e0e7ff;
+  --color-org-arena-soft: #fef3c7;
+  --color-org-personal-soft: #fce7f3;
+  --color-org-truda-ink: #115e59;
+  --color-org-theorem-ink: #3730a3;
+  --color-org-arena-ink: #92400e;
+  --color-org-personal-ink: #9d174d;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+
+  /* Spacing base (p-4 = 1rem) */
+  --spacing: 0.25rem;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 1px 3px rgb(0 0 0 / 0.06);
+  --shadow-sheet: 0 -8px 32px rgb(0 0 0 / 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --color-canvas: #0c0a09;
     --color-surface: #1c1917;
+    --color-surface-raised: #292524;
     --color-ink: #fafaf9;
     --color-ink-muted: #a8a29e;
-    --color-line: #292524;
+    --color-line: #2e2a28;
     --color-accent: #818cf8;
+    --color-accent-ink: #1e1b4b;
+    --color-danger: #f87171;
+    --color-success: #4ade80;
+
+    --color-org-truda: #2dd4bf;
+    --color-org-theorem: #818cf8;
+    --color-org-arena: #fbbf24;
+    --color-org-personal: #f472b6;
+    --color-org-truda-soft: #134e4a;
+    --color-org-theorem-soft: #312e81;
+    --color-org-arena-soft: #78350f;
+    --color-org-personal-soft: #831843;
+    --color-org-truda-ink: #99f6e4;
+    --color-org-theorem-ink: #c7d2fe;
+    --color-org-arena-ink: #fde68a;
+    --color-org-personal-ink: #fbcfe8;
   }
 }
 
@@ -29,4 +95,11 @@ body {
   background: var(--color-canvas);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Checked tick for the Checkbox primitive */
+.cc-checkbox:checked {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2'/></svg>");
+  background-position: center;
+  background-repeat: no-repeat;
 }
