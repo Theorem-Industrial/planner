@@ -14,6 +14,7 @@ vi.mock("./actions", () => ({
   renameFocusAreaAction: vi.fn(),
   addConnectionAction: vi.fn(),
   updateConnectionAction: vi.fn(),
+  setBoardCheckAction: vi.fn(),
 }));
 
 const MONDAY = "2026-11-09";

@@ -6,7 +6,7 @@
  * assignments (the week containing `date`), not from `item.priority`.
  * Connections (B10–B14) are people, not items, and are never suggested.
  */
-import { compareDates, isoDate, isOverdue, mondayOf, weekDays } from "./dates";
+import { addDays, compareDates, isoDate, isOverdue, mondayOf, weekDays } from "./dates";
 import { ORGS, type OrgId } from "./orgs";
 import { err, ok, type Result } from "./result";
 import { isASlot, isFocusSlot } from "./slots";
@@ -267,6 +267,24 @@ export function weekTrend(
     average,
     flagged: days.filter((d) => d.flagged).map((d) => d.date),
   };
+}
+
+export const TREND_WEEKS = 8;
+
+/**
+ * Weekly averages for the `count` weeks ending with the week of `monday`
+ * (oldest first). Weeks without any confirmed plan have a null average.
+ */
+export function recentWeekAverages(
+  plans: readonly DayPlan[],
+  monday: string,
+  items: readonly Item[],
+  count: number = TREND_WEEKS,
+): { monday: string; average: number | null }[] {
+  return Array.from({ length: count }, (_, i) => {
+    const m = addDays(monday, -7 * (count - 1 - i));
+    return { monday: m, average: weekTrend(plans, m, items).average };
+  });
 }
 
 // ---------- rest of the day ----------
