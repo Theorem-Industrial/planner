@@ -1,31 +1,26 @@
-# Handoff — T04 Week lifecycle and moves
+# Handoff — T05 Day plan logic
 
 ## Done
-- `src/domain/events.ts`: `DomainContext { now, newId }` and an `itemEvent()` builder. The caller passes in the clock and the id generator, so the domain stays pure and tests are deterministic.
-- `src/domain/items.ts`:
-  - `createItem` emits `created`.
-  - `setTargetDate`: a later date gives `move_count + 1` and a `target_moved` event. Earlier, cleared or first-set dates give `+0` and a `target_changed` event. The same date is a no-op.
-  - `setStatus` emits `status_changed` and sets/clears `completed_at`.
-  - `editItem` covers title, notes and org.
-  - `applyPriorityChanges` emits `priority_changed`.
-- `src/domain/week.ts`:
-  - `startWeek(prev, monday, ctx)` carries open items (A1–B9) and not-done connections (B10–B14) into the same slots with `carried: true`, and copies the focus-area names. Done and dropped items stay on the old week.
-  - `renameFocusArea`.
-  - `assignToSlot` / `clearFromSlot` wrap the T03 slot rules and emit `slot_changed` + `priority_changed`.
-- 44 new tests. They cover carry-over, the flags, a second `startWeek` after clear/reassign/replace/edit/rename (nothing re-added), move counting and every event kind. Lint, typecheck and tests (150) pass.
+- `src/domain/day.ts`:
+  - `suggestTop3(items, assignments, date)` uses the §1 order: overdue A, A due today, other A, B due/overdue, other B by focus area. `rankCandidates` returns the full ranked list with buckets, so the UI can use it for swap hints.
+  - `draftDayPlan`, `redraftDayPlan` (drafts only), `confirmDayPlan`, `swapEntry` (any open item or free text, at any position 1–3) and `setFreeTextDone`.
+  - `signalNoise(plan, items, date)`, `completedBy`, `entryDone` and `isFlagged`.
+  - `weekTrend(plans, monday, items)` returns 7 days `{date, value, flagged}`, the `average` and the `flagged` dates.
+- 37 new tests. They pass in UTC+14 and UTC−11 too. Lint, typecheck and tests (187) pass.
 
 ## Decisions
-- **`startWeek` is idempotent.** If the week already exists (it has a Week record *or* any assignments), it returns the state unchanged with `created: false`. That's how "carry-over runs once" holds.
-- **The source is the latest existing week before `monday`**, not strictly `monday − 7`. Skipping a week still carries.
-- **The board check isn't carried.** It's a per-week answer.
-- **Carrying doesn't emit events.** The item's slot and priority don't change. One edge case: an open item whose org no longer fits its A slot isn't carried. It drops to C, with `slot_changed` + `priority_changed`.
-- **Events go to items only.** Connections in B10–B14 get no ItemEvents.
-- **`created` event:** `from: null, to: <priority>`.
-- **No event for title/notes/org edits.** There's no event kind for them.
-- **`PlannerUpdate` includes the full state** (weeks, assignments, items, connections) plus events, so a result can be fed straight back in.
+- **A/B comes from the slot, not `item.priority`.** The suggestion reads the slots of the week that contains `date`, so Sunday belongs to the week before. It covers open items in A1–B9 only. Connections and C items are never suggested, so a thin week gives fewer than 3.
+- **Ties:** in "overdue A" and "B due/overdue", the earliest target date comes first, then slot order. Every other bucket uses slot order (A1→A4, B1→B9 = F1→F3). Slots are unique, so the order is always fully determined.
+- **`weekTrend` takes `items` as a 3rd argument.** The task signature was `(plans, monday)`, but working out signal:noise needs to know when each item was completed.
+- **Values are fractions from 0 to 1,** not percentages. The flag is strictly `< 0.5`, so exactly 50% isn't flagged.
+- **"No plan" (null):** no plan, a draft, a confirmed plan with no entries, or a plan dated another day. Null days don't count toward the average. If no day has a plan, the average is null.
+- **The denominator is the number of entries** (≤ 3), so a confirmed 2-entry plan with 1 done gives 50%.
+- **Item entries take done from the item:** `status === done` and `completed_at` on or before the date, in the local zone. The entry's `done` flag only matters for free text. `setFreeTextDone` rejects item entries.
+- **Swapping keeps the status.** Swapping on a confirmed plan leaves it confirmed. Duplicates are rejected, and so are items that aren't open.
+- **An empty plan can't be confirmed.** Confirming twice is a no-op.
 
 ## Stubbed
 - Nothing.
 
 ## Found while working
-- `editItem` doesn't police org changes. An item in A1 changed to `personal` breaks the A-slot rule until the next carry-over. The store should run `checkSlot` (or clear the slot) on org edits.
+- The note from T04 still stands: `editItem` doesn't re-check the A-slot org rule.
