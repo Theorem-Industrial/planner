@@ -1,0 +1,171 @@
+/**
+ * Store-level records (ARCHITECTURE §5) as zod schemas plus inferred types.
+ * Use the schemas to validate anything crossing a boundary (forms, server
+ * actions, file store load).
+ */
+import { z } from "zod";
+import { isIsoDate, weekday } from "./dates";
+import { ORG_IDS } from "./orgs";
+
+// ---------- primitives ----------
+
+export const isoDateSchema = z
+  .string()
+  .refine(isIsoDate, { message: "Expected a calendar date as YYYY-MM-DD" });
+
+export const mondaySchema = isoDateSchema.refine((d) => weekday(d) === 1, {
+  message: "Expected a Monday",
+});
+
+/** ISO 8601 timestamp with offset (e.g. `2026-11-12T15:20:00.000Z`). */
+export const timestampSchema = z.iso.datetime({ offset: true });
+
+export const idSchema = z.string().min(1);
+
+export const orgIdSchema = z.enum(ORG_IDS);
+
+export const PRIORITIES = ["A", "B", "C"] as const;
+export const prioritySchema = z.enum(PRIORITIES);
+export type Priority = z.infer<typeof prioritySchema>;
+
+export const ITEM_STATUSES = ["open", "done", "dropped"] as const;
+export const itemStatusSchema = z.enum(ITEM_STATUSES);
+export type ItemStatus = z.infer<typeof itemStatusSchema>;
+
+// ---------- slots ----------
+
+export const A_SLOTS = ["A1", "A2", "A3", "A4"] as const;
+export const B_SLOTS = [
+  "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9",
+  "B10", "B11", "B12", "B13", "B14",
+] as const;
+export const SLOTS = [...A_SLOTS, ...B_SLOTS] as const;
+
+export const slotSchema = z.enum(SLOTS);
+export type Slot = z.infer<typeof slotSchema>;
+
+export const FOCUS_AREA_POSITIONS = [1, 2, 3] as const;
+export const focusAreaPositionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export type FocusAreaPosition = z.infer<typeof focusAreaPositionSchema>;
+
+export const topPositionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export type TopPosition = z.infer<typeof topPositionSchema>;
+
+// ---------- Item ----------
+
+export const itemSchema = z.object({
+  id: idSchema,
+  title: z.string().trim().min(1, "Title is required"),
+  notes: z.string(),
+  org: orgIdSchema,
+  priority: prioritySchema,
+  target_date: isoDateSchema.nullable(),
+  status: itemStatusSchema,
+  move_count: z.number().int().nonnegative(),
+  created_at: timestampSchema,
+  updated_at: timestampSchema,
+  completed_at: timestampSchema.nullable(),
+});
+export type Item = z.infer<typeof itemSchema>;
+
+// ---------- Week ----------
+
+export const focusAreaSchema = z.object({
+  position: focusAreaPositionSchema,
+  name: z.string().trim().min(1),
+});
+export type FocusArea = z.infer<typeof focusAreaSchema>;
+
+export const boardCheckSchema = z.object({
+  passed: z.boolean(),
+  notes: z.string(),
+  answered_at: timestampSchema,
+});
+export type BoardCheck = z.infer<typeof boardCheckSchema>;
+
+export const weekSchema = z.object({
+  monday: mondaySchema,
+  focus_areas: z
+    .array(focusAreaSchema)
+    .max(3)
+    .refine((fas) => new Set(fas.map((f) => f.position)).size === fas.length, {
+      message: "Focus area positions must be unique",
+    }),
+  board_check: boardCheckSchema.nullable(),
+});
+export type Week = z.infer<typeof weekSchema>;
+
+// ---------- SlotAssignment ----------
+
+/**
+ * One slot on one week. `item_id` is an Item id for A1–B9 and a Connection id
+ * for B10–B14. Uniqueness per (monday, slot) and (monday, item_id) is enforced
+ * by the slot rules and the store, not by this schema.
+ */
+export const slotAssignmentSchema = z.object({
+  monday: mondaySchema,
+  slot: slotSchema,
+  item_id: idSchema,
+  carried: z.boolean(),
+});
+export type SlotAssignment = z.infer<typeof slotAssignmentSchema>;
+
+// ---------- Connection ----------
+
+export const connectionSchema = z.object({
+  id: idSchema,
+  name: z.string().trim().min(1, "Name is required"),
+  org: orgIdSchema,
+  note: z.string(),
+  done: z.boolean(),
+});
+export type Connection = z.infer<typeof connectionSchema>;
+
+// ---------- DayPlan ----------
+
+export const DAY_PLAN_STATUSES = ["draft", "confirmed"] as const;
+export const dayPlanStatusSchema = z.enum(DAY_PLAN_STATUSES);
+export type DayPlanStatus = z.infer<typeof dayPlanStatusSchema>;
+
+/** A top-3 entry points at an item, or is free text. Exactly one of the two. */
+export const dayPlanEntrySchema = z.union([
+  z.object({ position: topPositionSchema, item_id: idSchema, text: z.null(), done: z.boolean() }),
+  z.object({ position: topPositionSchema, item_id: z.null(), text: z.string().trim().min(1), done: z.boolean() }),
+]);
+export type DayPlanEntry = z.infer<typeof dayPlanEntrySchema>;
+
+export const dayPlanSchema = z.object({
+  date: isoDateSchema,
+  status: dayPlanStatusSchema,
+  entries: z
+    .array(dayPlanEntrySchema)
+    .max(3)
+    .refine((es) => new Set(es.map((e) => e.position)).size === es.length, {
+      message: "Top-3 positions must be unique",
+    }),
+});
+export type DayPlan = z.infer<typeof dayPlanSchema>;
+
+// ---------- ItemEvent ----------
+
+export const ITEM_EVENT_KINDS = [
+  "created",
+  "target_moved",
+  "target_changed",
+  "priority_changed",
+  "status_changed",
+  "slot_changed",
+] as const;
+export const itemEventKindSchema = z.enum(ITEM_EVENT_KINDS);
+export type ItemEventKind = z.infer<typeof itemEventKindSchema>;
+
+/** `from` / `to` hold the old/new value as a string (date, priority, status, slot) or null. */
+export const itemEventSchema = z.object({
+  id: idSchema,
+  item_id: idSchema,
+  kind: itemEventKindSchema,
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  at: timestampSchema,
+});
+export type ItemEvent = z.infer<typeof itemEventSchema>;
