@@ -36,9 +36,9 @@ The list is a config constant in `src/domain/orgs.ts`; Settings can extend it la
 - **Priority follows the slot.** An item in an A slot has priority A. An item in a B slot has priority B. Every other open item is C.
 - **Assigning a slot:**
   - An item is in at most one slot per week. Assigning it moves it from its old slot.
-  - If the target slot is taken, the item already there is displaced: from an A slot it drops to B (unslotted), and from a B slot it drops to C.
+  - If the target slot is taken, the item already there is displaced and becomes C. Clearing a slot does the same. A and B are unrelated; C is the catch-all.
   - The A slot business/personal rule is checked on every write.
-- **Carry-over:** starting a new week copies the previous week's **open** A and B slot items into the same slots. Done and dropped items stay as history on the old week. Focus-area names carry over too, and you can edit them.
+- **Carry-over:** starting a new week copies every **uncompleted** slotted item (A, B and connections not done) into the same slots, marked `carried`. Focus-area names carry over too. Done and dropped items stay as history on the old week. Carry-over runs once, when the week is created. After that, carried items are ordinary assignments that Nick can reassign, clear (→ C) or edit, and a cleared item is never re-added.
 - **Moves:** pushing `target_date` later increments `move_count`. Clearing the date or pulling it earlier doesn't count.
 
 **Day plan.** Each date has a **top 3** (positions 1–3).
@@ -118,7 +118,7 @@ supabase/                 config.toml, migrations/, tests/ (database phase)
 |---|---|
 | `Item` | id, title, notes, org, priority, target_date, status, move_count, created_at, updated_at, completed_at |
 | `Week` | monday, focus_areas: [{position 1–3, name}], board_check: {passed, notes, answered_at} or null |
-| `SlotAssignment` | monday, slot (`A1`…`A4`, `B1`…`B14`), item_id. Unique per (monday, slot) and per (monday, item_id) |
+| `SlotAssignment` | monday, slot (`A1`…`A4`, `B1`…`B14`), item_id, carried (bool). Unique per (monday, slot) and per (monday, item_id) |
 | `Connection` | id, name, org, note, done. Lives in slots B10–B14 through `SlotAssignment` (the `item_id` points at the connection) |
 | `DayPlan` | date, status (`draft` or `confirmed`), entries: [{position 1–3, item_id or text, done}] |
 | `ItemEvent` | id, item_id, kind (created, target_moved, target_changed, priority_changed, status_changed, slot_changed), from, to, at |
