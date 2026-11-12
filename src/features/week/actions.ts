@@ -8,6 +8,7 @@ import {
   mondaySchema,
   orgIdSchema,
   slotSchema,
+  type BoardCheck,
   type Connection,
   type SlotAssignment,
   type Week,
@@ -84,6 +85,26 @@ export async function addConnectionAction(input: unknown): Promise<WeekActionOut
     return out;
   }
   return { ...out, connection: created.value };
+}
+
+const boardCheckInput = z.object({
+  monday: mondaySchema,
+  passed: z.boolean(),
+  notes: z.string().trim().max(2000),
+});
+
+export type BoardCheckOutcome = { ok: true; boardCheck: BoardCheck } | { ok: false; message: string };
+
+/** Server action: answer (or re-answer) the weekly board check. */
+export async function setBoardCheckAction(input: unknown): Promise<BoardCheckOutcome> {
+  const p = boardCheckInput.safeParse(input);
+  if (!p.success) return { ok: false, message: z.prettifyError(p.error) };
+  const { monday, ...answer } = p.data;
+  const r = await getStore().setBoardCheck(monday, answer);
+  if (!r.ok) return { ok: false, message: describeError(r.error) };
+  revalidatePath("/week", "layout");
+  revalidatePath("/review", "layout");
+  return { ok: true, boardCheck: r.value };
 }
 
 const connectionPatch = z.object({

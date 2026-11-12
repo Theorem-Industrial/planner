@@ -4,6 +4,7 @@ import {
   confirmDayPlan,
   draftDayPlan,
   rankCandidates,
+  recentWeekAverages,
   redraftDayPlan,
   restOfDay,
   setFreeTextDone,
@@ -378,6 +379,21 @@ describe("weekTrend", () => {
 
   it("throws for a non-Monday", () => {
     expect(() => weekTrend([], THU, [])).toThrow(RangeError);
+  });
+});
+
+describe("recentWeekAverages", () => {
+  it("gives 8 weeks ending at the given Monday, oldest first, null for unplanned weeks", () => {
+    const plans: DayPlan[] = [
+      confirmed(MON, [textEntry(1, "a", true), textEntry(2, "b")]), // 50%
+      confirmed("2026-11-02", [textEntry(1, "a", true)]), // 100%
+    ];
+    const r = recentWeekAverages(plans, MON, []);
+    expect(r).toHaveLength(8);
+    expect(r[0]!.monday).toBe("2026-09-21");
+    expect(r[7]).toEqual({ monday: MON, average: 0.5 });
+    expect(r[6]).toEqual({ monday: "2026-11-02", average: 1 });
+    expect(r[5]!.average).toBeNull();
   });
 });
 

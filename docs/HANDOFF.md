@@ -1,24 +1,21 @@
-# Handoff — T14 Day view
+# Handoff — T15 Weekly board check and Review
 
 ## Done
-- `/day/[date]` and home (`/` = today) render `DayView` (`src/features/day/`). Invalid dates 404.
-- Top 3: three cards showing the suggested draft with a Draft chip and Confirm button (disabled when empty). After confirm: Confirmed chip.
-- Swap/Pick per position opens a sheet: search open items, or type free text and use it. Free-text entries and items both have checkboxes (items → open ⇄ done, free text → `setDayPlanTextDone`).
-- Rest of the day: open items due on or before the date, minus top-3 items, grouped by org (config order), most overdue first. Pure `restOfDay` in `src/domain/day.ts` with a unit test.
-- Server actions in `src/features/day/actions.ts` (zod-validated); added day error wording to `week/messages.ts`.
-- RTL tests: suggest → confirm, swap by search, free text + tick, tick item done, rest-of-day grouping, rejected swap error.
-- lint, typecheck, tests (373) and `pnpm build` pass.
+- Board-check card (`src/features/week/board-check.tsx`) under A1–A2 on the Week view: the question, Pass/Fail toggle, notes, Save. Re-answering replaces the earlier answer. Server action `setBoardCheckAction` (zod-validated) uses the existing `store.setBoardCheck`.
+- `/review/[monday]` (`src/features/review/`): SVG bars for the 7 days (flagged under 50% in red, "no plan" days greyed with a stub bar and "no plan" label), weekly average, last 8 weeks' averages (newest first, each links to its review), board-check history (newest first, with notes). `/review` redirects to the current week.
+- Domain: `recentWeekAverages` in `src/domain/day.ts` with a unit test.
+- RTL tests: saving a board check (through the memory store), validation and error, flagged-day rendering, "no plan" days, 8-week list, history.
+- lint, typecheck and tests (383) pass. `supabase/` untouched.
 
 ## Decisions
-- Home renders the Day view directly instead of redirecting to the week. Removed the old "redirects home to the current week" test in `app-shell.test.tsx`, since it asserted the behaviour this task replaces.
-- Unticking a done item reopens it. An item done on another day shows unticked in a past/future day's top 3 if it wasn't completed by then (uses `entryDone`).
-- Ticking a rest-of-day item marks it done and removes it from the list.
-- Shared loader `render-day.tsx` because Next pages can't export extra helpers.
+- "Last 8 weeks" = the 8 weeks ending with the viewed week, so browsing back moves the window.
+- Weeks with no confirmed plan show "no plan" rather than 0%.
+- Board-check history lists only weeks that have an answer.
+- Card keeps its own saved state; the Week view's `week` state isn't updated after saving.
 
 ## Stubbed
-- Quick-add field on Day (ARCHITECTURE §2) not added; quick-add is its own feature and wasn't part of this task.
+- None.
 
 ## Found while working
-- Updates still aren't optimistic (state updates after the action returns).
-- Day tab links to `/`, so on a non-today date the tab shows today.
-- A swapped-out suggestion isn't re-suggested; the stored plan wins once saved.
+- No tests for `pnpm build` of the new review routes were run (only lint/typecheck/test).
+- The Review tab links to `/review`, which redirects to the current week.

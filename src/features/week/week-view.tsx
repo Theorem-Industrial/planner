@@ -33,6 +33,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { Button, Checkbox, Chip, Sheet } from "@/ui";
+import { BoardCheckCard, type BoardCheckCardProps } from "./board-check";
 import { CLEAR_ZONE, dropToCommand, nextDropId, slotDropId } from "./drop";
 import {
   addConnectionAction,
@@ -61,6 +62,7 @@ export type WeekViewProps = {
     note: string;
   }) => Promise<WeekActionOutcome>;
   onUpdateConnection?: (input: { id: string; done?: boolean; note?: string }) => Promise<ConnectionOutcome>;
+  onBoardCheck?: BoardCheckCardProps["onSave"];
 };
 
 const ALL_SLOTS: Slot[] = [...BUSINESS_A_SLOTS, ...PERSONAL_A_SLOTS, ...FOCUS_SLOTS, ...CONNECTION_SLOTS];
@@ -79,6 +81,7 @@ export function WeekView({
   onRename = renameFocusAreaAction,
   onAddConnection = addConnectionAction,
   onUpdateConnection = updateConnectionAction,
+  onBoardCheck,
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
@@ -312,6 +315,9 @@ export function WeekView({
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Business</p>
             <ul className="flex flex-col gap-2">{BUSINESS_A_SLOTS.map(slotButton)}</ul>
+            <div className="mt-3">
+              <BoardCheckCard monday={monday} boardCheck={week.board_check} onSave={onBoardCheck} />
+            </div>
           </div>
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Personal</p>
