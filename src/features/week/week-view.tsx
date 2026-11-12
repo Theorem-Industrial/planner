@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { addDays } from "@/domain/dates";
 import { ORGS, type OrgId } from "@/domain/orgs";
 import {
@@ -10,6 +10,7 @@ import {
   BUSINESS_A_SLOTS,
   PERSONAL_A_SLOTS,
   CONNECTION_SLOTS,
+  FOCUS_SLOTS,
 } from "@/domain/slots";
 import type {
   Connection,
@@ -19,7 +20,20 @@ import type {
   SlotAssignment,
   Week,
 } from "@/domain/types";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
 import { Button, Checkbox, Chip, Sheet } from "@/ui";
+import { CLEAR_ZONE, dropToCommand, nextDropId, slotDropId } from "./drop";
 import {
   addConnectionAction,
   assignSlotAction,
@@ -49,6 +63,8 @@ export type WeekViewProps = {
   onUpdateConnection?: (input: { id: string; done?: boolean; note?: string }) => Promise<ConnectionOutcome>;
 };
 
+const ALL_SLOTS: Slot[] = [...BUSINESS_A_SLOTS, ...PERSONAL_A_SLOTS, ...FOCUS_SLOTS, ...CONNECTION_SLOTS];
+const DROP_ORDER: string[] = [...ALL_SLOTS.map(slotDropId), CLEAR_ZONE];
 const FAILED = "Could not save that change.";
 const POSITIONS: FocusAreaPosition[] = [1, 2, 3];
 
@@ -111,11 +127,11 @@ export function WeekView({
     });
   }
 
-  function assign(slot: Slot, id: string) {
+  function assign(slot: Slot, id: string, onError: (m: string) => void = setSheetError) {
     setSheetError(null);
     run(
       () => onAssign({ monday, slot, id }),
-      setSheetError,
+      onError,
       (outcome) => {
         setTarget(null);
         if (outcome.displacedId) {
@@ -125,12 +141,12 @@ export function WeekView({
     );
   }
 
-  function clear(slot: Slot) {
+  function clear(slot: Slot, onError: (m: string) => void = setSheetError) {
     setSheetError(null);
     const id = occupant(slot);
     run(
       () => onClear({ monday, slot }),
-      setSheetError,
+      onError,
       () => {
         setTarget(null);
         if (id && !isConnectionSlot(slot)) setToast(`${nameOf(id)} cleared from ${slot} and is now C.`);
@@ -165,6 +181,63 @@ export function WeekView({
     });
   }
 
+  // Drag and drop: pointer on desktop; keyboard (space, arrows, space) everywhere.
+  const kbTarget = useRef<string | null>(null);
+  const keyboardDrag = useRef(false);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: (event, { context: { droppableRects, droppableContainers } }) => {
+        const next = nextDropId(DROP_ORDER, kbTarget.current, event.key);
+        if (!next) return undefined;
+        event.preventDefault();
+        kbTarget.current = next;
+        const rect = droppableRects.get(next) ?? droppableContainers.get(next)?.rect.current;
+        return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined;
+      },
+    }),
+  );
+
+  // In keyboard mode the target is the droppable the arrows selected; otherwise the pointer decides.
+  const collisionDetection: CollisionDetection = ({ droppableContainers, pointerCoordinates, droppableRects }) => {
+    if (keyboardDrag.current) {
+      const c = droppableContainers.find((d) => String(d.id) === kbTarget.current);
+      return c ? [{ id: c.id }] : [];
+    }
+    if (!pointerCoordinates) return [];
+    const hit = droppableContainers.find((d) => {
+      const r = droppableRects.get(d.id);
+      return (
+        r &&
+        pointerCoordinates.x >= r.left &&
+        pointerCoordinates.x <= r.right &&
+        pointerCoordinates.y >= r.top &&
+        pointerCoordinates.y <= r.bottom
+      );
+    });
+    return hit ? [{ id: hit.id }] : [];
+  };
+
+  function onDragStart(e: DragStartEvent) {
+    keyboardDrag.current = typeof KeyboardEvent !== "undefined" && e.activatorEvent instanceof KeyboardEvent;
+    kbTarget.current = slotDropId(String(e.active.id).split("|")[0] as Slot);
+  }
+
+  function endDrag() {
+    keyboardDrag.current = false;
+    kbTarget.current = null;
+  }
+
+  function onDragEnd(e: DragEndEvent) {
+    const [slot, id] = String(e.active.id).split("|") as [Slot, string];
+    const overId = e.over ? String(e.over.id) : null;
+    endDrag();
+    const cmd = dropToCommand({ activeSlot: slot, activeId: id, overId });
+    setPageError(null);
+    if (cmd?.type === "assign") assign(cmd.slot, cmd.id, setPageError);
+    else if (cmd?.type === "clear") clear(cmd.slot, setPageError);
+  }
+
   function slotButton(slot: Slot) {
     const id = occupant(slot);
     const item = id ? itemById.get(id) : undefined;
@@ -172,7 +245,7 @@ export function WeekView({
     const carried = id ? assignments.find((a) => a.slot === slot)?.carried : false;
     const title = item?.title ?? conn?.name;
     return (
-      <li key={slot} className="flex items-stretch gap-2">
+      <SlotRow key={slot} slot={slot} dragId={id ? slot + "|" + id : null} title={title}>
         <button
           type="button"
           onClick={() => {
@@ -200,11 +273,18 @@ export function WeekView({
             />
           </div>
         )}
-      </li>
+      </SlotRow>
     );
   }
 
   return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionDetection}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={endDrag}
+    >
     <div className="flex flex-col gap-8">
       <header className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-semibold tracking-tight">Week of {monday}</h2>
@@ -277,6 +357,8 @@ export function WeekView({
         )}
       </section>
 
+      <ClearZone />
+
       {toast && (
         <div
           role="status"
@@ -304,6 +386,58 @@ export function WeekView({
           />
         )}
       </Sheet>
+    </div>
+    </DndContext>
+  );
+}
+
+function SlotRow({
+  slot,
+  dragId,
+  title,
+  children,
+}: {
+  slot: Slot;
+  dragId: string | null;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef: dropRef, isOver } = useDroppable({ id: slotDropId(slot) });
+  const { setNodeRef: dragRef, listeners, attributes, isDragging } = useDraggable({
+    id: dragId ?? slot,
+    disabled: !dragId,
+  });
+  return (
+    <li
+      ref={dropRef}
+      className={`flex items-stretch gap-2 rounded-lg ${isOver ? "outline-2 outline-accent" : ""} ${isDragging ? "opacity-50" : ""}`}
+    >
+      {dragId && (
+        <button
+          type="button"
+          ref={dragRef}
+          {...listeners}
+          {...attributes}
+          aria-label={"Pick up " + (title ?? "item") + " from " + slot}
+          className="hidden min-h-11 min-w-8 cursor-grab touch-none items-center justify-center rounded-lg text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent md:flex"
+        >
+          ⠿
+        </button>
+      )}
+      {children}
+    </li>
+  );
+}
+
+function ClearZone() {
+  const { setNodeRef, isOver, active } = useDroppable({ id: CLEAR_ZONE });
+  if (!active) return null;
+  return (
+    <div
+      ref={setNodeRef}
+      className={`rounded-lg border border-dashed px-4 py-3 text-center text-sm ${isOver ? "border-accent bg-accent/10" : "border-line text-ink-muted"}`}
+    >
+      Drop here to clear the slot (item becomes C)
     </div>
   );
 }

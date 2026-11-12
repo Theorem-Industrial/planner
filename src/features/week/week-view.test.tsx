@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import type { Item } from "@/domain/types";
+import type { Item, Slot } from "@/domain/types";
 import { createMemoryStore } from "@/store/memory-store";
 import type { PlannerStore, WeekView as StoreWeek } from "@/store/planner-store";
 import type { WeekActionOutcome } from "./actions";
@@ -50,6 +50,7 @@ async function setup() {
       const occ = before?.assignments.find((a) => a.slot === slot)?.item_id ?? null;
       return out(await store.assignSlot(MONDAY, slot, id), occ && occ !== id ? occ : null);
     },
+    onClear: async ({ slot }: { monday: string; slot: Slot }) => out(await store.clearSlot(MONDAY, slot)),
     onRename: async ({ position, name }: { monday: string; position: 1 | 2 | 3; name: string }) =>
       out(await store.setFocusAreaName(MONDAY, position, name || null)),
   };
@@ -89,7 +90,7 @@ describe("WeekView", () => {
     await screen.findByRole("button", { name: /^B1: Board deck/ });
     await user.click(screen.getByRole("button", { name: /^B1: Board deck/ }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Ship invoices/ }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Board deck was displaced from B1 and is now C.");
+    expect(await screen.findByText("Board deck was displaced from B1 and is now C.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^B1: Ship invoices/ })).toBeInTheDocument();
   });
 
@@ -102,6 +103,46 @@ describe("WeekView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("A1 only takes business items, and this one is personal.");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
+  });
+
+  async function seedA1(props: Awaited<ReturnType<typeof setup>>["props"], items: Item[]) {
+    const w = await props.onAssign({ monday: MONDAY, slot: "A1" as never, id: items[0]!.id });
+    if (!w.ok) throw new Error("setup");
+    return { ...props, assignments: w.assignments, week: w.week };
+  }
+
+  it("moves an item with the keyboard: space picks up, arrows choose, space drops", async () => {
+    const user = userEvent.setup();
+    const { props, items, store } = await setup();
+    const seeded = await seedA1(props, items);
+    render(<WeekView {...seeded} onAssign={props.onAssign as never} onClear={props.onClear} />);
+    screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await user.keyboard(" ");
+    expect(await screen.findByRole("alert")).toHaveTextContent("A3 only takes personal items");
+    expect(screen.getByRole("button", { name: /^A1: Board deck/ })).toBeInTheDocument();
+
+    // A1 → A2 (valid, business)
+    screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard(" ");
+    expect(await screen.findByRole("button", { name: /^A2: Board deck/ })).toBeInTheDocument();
+    expect((await store.getWeek(MONDAY))?.assignments).toEqual([expect.objectContaining({ slot: "A2" })]);
+  });
+
+  it("clears a slot by moving to the clear zone with the keyboard", async () => {
+    const user = userEvent.setup();
+    const { props, items, store } = await setup();
+    const seeded = await seedA1(props, items);
+    render(<WeekView {...seeded} onAssign={props.onAssign as never} onClear={props.onClear} />);
+    screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowDown>20/}");
+    await user.keyboard(" ");
+    expect(await screen.findByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
+    expect((await store.getWeek(MONDAY))?.assignments).toEqual([]);
   });
 
   it("edits a focus-area name", async () => {

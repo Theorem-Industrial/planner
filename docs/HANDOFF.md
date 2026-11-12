@@ -1,23 +1,22 @@
-# Handoff — T12 Week view
+# Handoff — T13 Week drag and drop
 
 ## Done
-- `/week/[monday]` (404 on a non-Monday; starts the week with carry-over via `store.startWeek`). `/week` and `/` redirect to the current week.
-- `src/features/week/`: `week-view.tsx` (A1–A4 grid labelled Business/Personal, 3 editable focus-area names with 3 B slots each, 5 connection slots with org, note and done checkbox), zod-validated server actions in `actions.ts`, `messages.ts` (rule error wording).
-- "Move to…" sheet per slot lists open items (or connections for B10–B14, plus a new-connection form), with Clear. Rules run in the store (T03 domain); rule errors show inline in the sheet; displacement shows a toast ("X was displaced from B1 and is now C.").
-- RTL tests: assign, displacement toast, wrong-kind rejection, focus-area rename, layout. Lint, typecheck, tests (360) pass.
+- `@dnd-kit/core` added (client-only, no network calls).
+- `src/features/week/drop.ts`: pure `dropToCommand` (drop on slot → `assignSlot`, drop on clear zone → `clearSlot`, own slot/outside → nothing) and `nextDropId` (keyboard order). Unit tests in `drop.test.ts`.
+- Week view: occupied slots get a drag handle ("Pick up X from A1", desktop only, `md:` up). Drop on any slot assigns it (store moves it, displaces the occupant to C, enforces A business/personal rules). A "clear" drop zone appears while dragging.
+- Keyboard: focus handle, Space picks up, arrows step through A1…B14 then the clear zone, Space drops, Esc cancels. RTL tests: valid move, wrong-kind rejection (inline error), clear via keyboard.
+- lint, typecheck, tests (367) and `pnpm build` pass.
 
 ## Decisions
-- Home `/` now redirects to the current week (as the task says), so the Day tab (`/`) lands on Week until Day exists. I replaced the old "home renders Today" test in `app-shell.test.tsx` with a redirect test.
-- The sheet is slot-centred (pick the item for a slot). The sheet lists all open items, not only valid ones, so wrong-kind picks surface the rule error.
-- Displaced item is found in the action (occupant before assigning), since the store returns only the week view.
-- UI applies the server result after the action returns (not optimistic).
+- Separate drag handle rather than dragging the whole slot button, so Space on the button keeps opening the Move to… sheet and clicks aren't swallowed.
+- Keyboard targeting uses slot order, not screen geometry (arrows = next/previous slot), which is deterministic and testable in jsdom.
+- Rule errors from a drop show in the page-level alert; the toast for displacement/clear is reused.
+- dnd-kit's live region also has `role="status"`, so the displacement test now finds the toast by text.
 
 ## Stubbed
-- Drag and drop on desktop (architecture mentions it); only the sheet exists.
-- Board-check card not included (not in this task).
+- None. Mobile still uses the Move to… sheet only.
 
 ## Found while working
-- Connections can't be renamed or have their org changed after creation; only done and note (the note editing UI isn't built either, just display).
-- Optimistic updates for slot moves would match the architecture's no-spinner rule.
-- Week tab href `/week` and Day tab href `/` now both go to the week.
-- `pnpm build` not run.
+- Updates are still not optimistic (server result applied after the action).
+- A connection dragged onto a non-connection slot (or an item onto B10–B14) is only rejected by the store; no drop-target highlighting for invalid targets.
+- Dependency added: `@dnd-kit/core` (flagging per CLAUDE.md; no external network use).
