@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Placeholder tokens. The full design system (org colours, type scale, primitives) lands in T09. */
+@theme {
+  --color-canvas: #fafaf9;
+  --color-surface: #ffffff;
+  --color-ink: #1c1917;
+  --color-ink-muted: #78716c;
+  --color-line: #e7e5e4;
+  --color-accent: #4f46e5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-canvas: #0c0a09;
+    --color-surface: #1c1917;
+    --color-ink: #fafaf9;
+    --color-ink-muted: #a8a29e;
+    --color-line: #292524;
+    --color-accent: #818cf8;
+  }
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
