@@ -69,6 +69,16 @@ export type MemoryStoreOptions = {
   newId?: () => string;
 };
 
+export type MemorySnapshot = {
+  items: Item[];
+  connections: Connection[];
+  weeks: Week[];
+  assignments: SlotAssignment[];
+  events: ItemEvent[];
+  plans: DayPlan[];
+  counter: number;
+};
+
 const copy = <T>(value: T): T => structuredClone(value);
 
 const invalid = (message: string) => err({ code: "invalid" as const, message });
@@ -87,6 +97,31 @@ export class MemoryStore implements PlannerStore {
   constructor(options: MemoryStoreOptions = {}) {
     this.clock = options.now ?? (() => new Date().toISOString());
     this.idGen = options.newId ?? (() => `id${++this.counter}`);
+  }
+
+  /** Copy of all state, for persistence (file store). */
+  snapshot(): MemorySnapshot {
+    return copy({
+      items: this.items,
+      connections: this.connections,
+      weeks: this.weeks,
+      assignments: this.assignments,
+      events: this.events,
+      plans: this.plans,
+      counter: this.counter,
+    });
+  }
+
+  /** Replace all state with a (validated) snapshot. */
+  restore(snap: MemorySnapshot): void {
+    const s = copy(snap);
+    this.items = s.items;
+    this.connections = s.connections;
+    this.weeks = s.weeks;
+    this.assignments = s.assignments;
+    this.events = s.events;
+    this.plans = s.plans;
+    this.counter = s.counter;
   }
 
   private ctx(): DomainContext {

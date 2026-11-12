@@ -1,21 +1,20 @@
-# Handoff — T07 Store interface + memory store
+# Handoff — T08 File store
 
 ## Done
-- `src/store/planner-store.ts` already existed with the full async interface; left unchanged.
-- `src/store/memory-store.ts`: `MemoryStore` / `createMemoryStore({ now?, newId? })`. All rules go through `src/domain` (items, slots, week, day). Records are copied in and out.
-- `src/store/contract.ts`: `runStoreContract(name, factory)`; the factory gets a controllable clock. 34 tests cover items, filters, events, weeks/carry-over, slots, focus areas, board check, connections and day plans.
-- `src/store/memory-store.test.ts` runs the suite against the memory store. Lint, typecheck and all tests pass.
+- `src/store/file-store.ts`: `createFileStore({ file?, now?, newId? })`. Path defaults to `PLANNER_DATA_FILE`, then `.data/planner.json` (already git-ignored).
+- Atomic writes (temp file in the same dir, then rename), `version: 1` field, zod validation on load. A corrupt file, bad JSON or unknown version throws `StoreFileError` and the file is left untouched (never replaced by an empty store).
+- `src/store/index.ts`: `getStore()` picks `PLANNER_STORE=memory|file` (default `file`); unknown values throw. `supabase` isn't wired yet (database phase).
+- Tests (`file-store.test.ts`): the full contract suite against the file store in a temp dir, reload-after-write, no leftover temp files, concurrent writes, three corrupt-file cases, `getStore`.
+- Lint, typecheck and all tests (339) pass.
 
 ## Decisions
-- `updateItem` re-checks the A-slot org rule on an org change, against the item's most recent A slot only (old weeks are history). This also covers the "editItem doesn't re-check" note from T04.
-- Slot writes and board check on a week that hasn't been started return `week_not_found`.
-- `saveDayPlan` accepts entries pointing at done/dropped items (a confirmed plan stays valid after completion), but rejects unknown or duplicate items, and an empty confirmed plan.
-- A stored plan is never re-suggested; only an unstored date gets a fresh draft.
-- Items list by `created_at`, ties keep creation order.
+- The file store wraps `MemoryStore` (new `snapshot()`/`restore()`), so behaviour can't drift between stores. Each call re-reads the file, runs, and writes only if state changed. Calls are serialised in-process. Fine for one user; not safe across multiple processes writing at once.
+- Whole file is rewritten per change; OK at this data size.
+- `getStore()` caches the instance per (kind, file) so env changes in tests take effect.
 
 ## Stubbed
-- Nothing. `file-store.ts` and `getStore()` are still missing (T08 per the previous handoff); the contract suite is ready for them.
+- Nothing.
 
 ## Found while working
-- Previous handoff says T08–T10 were marked done but never landed; re-queue them.
-- `listItemEvents` ordering relies on a stable sort by `at`; a file/Supabase store should also order by insertion.
+- Item event ordering is kept by array order in the file, as the T07 note asked.
+- Supabase store later needs to add `supabase` to `getStore()`.
