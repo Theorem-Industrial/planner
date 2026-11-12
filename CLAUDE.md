@@ -1,72 +1,48 @@
-# Command Center
+# CLAUDE.md — rules for working in the Command Center repo
 
-Nick's personal operating system: to-dos, weekly planning and a dashboard that other systems plug into over time. It replaces Notion. There is one user. It runs on a Mac and an iPhone as an installable PWA.
+Command Center is Nick's personal planner and Notion replacement, built on his weekly method. Read `docs/ARCHITECTURE.md` before starting any task. It's the source of truth.
 
-Roadmap, full data model and backlog: [`docs/roadmap.md`](docs/roadmap.md).
+## How you work here
+- You usually run **unattended** under `scripts/run-tasks.sh`. Nobody is there to answer questions. Never stop to ask: make the most reasonable choice, write it down in `docs/HANDOFF.md`, and keep going.
+- The runner script owns git: it creates your branch, pushes it, opens the PR and merges into `dev`. You **write code, run checks, and commit**. You can't push, switch branches or use `gh`.
+- Do only the task you were given. If you notice other problems, add them to `docs/HANDOFF.md` under "Found while working".
+- Commit in small logical steps with clear messages.
+- If the task conflicts with ARCHITECTURE.md, don't choose: write the conflict in HANDOFF.md and do the parts that don't conflict.
+- If a task needs a decision listed under "Open decisions", don't make it. Stub it behind an interface and flag it in HANDOFF.md.
+- If you're truly blocked (missing credential, external account needed), write `BLOCKED: <reason>` as the first line of `docs/HANDOFF.md` and finish.
+- You can't delete files with `rm`. To get rid of a file, `mv` it into `attic/` (git-ignored) and commit.
+- Before you finish, everything must pass: `pnpm lint && pnpm typecheck && pnpm test` and, if `supabase/` changed, `supabase db reset && supabase test db`. The runner re-checks and rejects the task if anything fails.
 
-## Domain
+## Environment
+- **Local only, no hosted credentials.** Run against the local file/memory store or local Supabase (`supabase start`, ports 55321–55329). Never point code, scripts or MCP at a hosted Supabase project, and never add real credentials anywhere.
+- Never run `supabase db push`, `supabase link`, or anything with `--project-ref`. Deploys happen in CI, set up by Nick.
+- You can't read `.env*` files. Environment variable names are listed in ARCHITECTURE.md §4.
 
-**Entities.** Every item belongs to exactly one entity:
+## Domain rules (short version; details in ARCHITECTURE.md §1)
+- **Orgs:** `truda`, `theorem`, `arena` are business; `personal` is personal.
+- **Week slots:** A1–A2 must be business and A3–A4 personal. B1–B9 are 3 focus areas × 3 items. B10–B14 are 5 connections. Every other open item is C.
+- **Priority follows the slot.** An item that loses its slot (displaced or cleared) becomes C. A and B are unrelated; C is the catch-all.
+- **Carry-over:** a new week starts with every uncompleted slotted item in the same slot, marked carried. Nick can then reassign, clear or edit them freely.
+- **Moves:** pushing a target date later increments `move_count`.
+- **Day:** the top 3 is auto-suggested, then confirmed. Signal:noise is the share of the confirmed top 3 that's done; under 50% is flagged.
+- **Weekly board check:** pass or fail, plus notes, on the week.
 
-| slug | name | kind |
-|---|---|---|
-| `truda` | Truda (startup) | business |
-| `theorem` | Theorem Industrial (consulting LLC) | business |
-| `arena` | The Arena Project (nonprofit) | business |
-| `hd` | HD Ventures (holding co) | business |
-| `personal` | Personal | personal |
-| `paintjet` | PaintJet (legacy, winding down; archivable) | business |
+## Code
+- TypeScript strict. Validate external input (forms, server actions, quick-add) with zod at the boundary.
+- Domain rules live only in `src/domain/` as pure functions with unit tests. The UI and stores call them and never reimplement them.
+- All data access goes through the `PlannerStore` interface (`src/store/`). New store behaviour gets a contract test that runs against every implementation.
+- Tests are required for: every domain rule, the quick-add parser, every store method, and key UI interactions (React Testing Library).
+- UI: Tailwind tokens from `src/ui/`, 44 px touch targets, iPhone safe areas, dark mode, keyboard shortcuts on desktop. It should look like a real product, not a template.
 
-The UI shows an Overall tab with everything, then one tab per entity.
+## Database (database-phase tasks only)
+- Schema changes happen only as new files in `supabase/migrations/` (`supabase migration new <name>`). Never edit a migration that is already on `dev`.
+- Every table has RLS enabled, with `user_id = auth.uid()` policies and pgTAP tests in `supabase/tests/`.
+- `docs/draft-sql/` holds an earlier draft that was never applied. It's for reference only, not a migration.
 
-**Tiers:**
-- **A:** exactly 4 slots per week, global across entities. A1–A2 must hold business items and A3–A4 personal items. Open A items carry over to the next week.
-- **B:** grouped under up to 3 focus areas per week; anything without a focus area shows as "Unfocused".
-- **C:** the backlog, done as time allows.
+## Off limits
+- `.github/**`, `.claude/**`, `CLAUDE.md`, `scripts/run-tasks.sh` and `docs/TASKS.md`: propose changes in HANDOFF.md, don't edit them.
+- Network calls from the shell (curl, wget). Install packages through pnpm.
+- Adding paid services or dependencies that call external networks without flagging them in HANDOFF.md.
 
-**Item fields:** title, detail, entity, tier, focus area, due date, status (`open` / `done` / `dropped`), notes.
-
-**Moves:** each time a due date is pushed later, `move_count` goes up by 1 and the UI shows it (`↻3`). Pulling a date earlier is not a move.
-
-**Weeks** run Monday to Sunday and are identified by their Monday `start_date`.
-
-## Architecture rules
-
-- **Supabase is the hub.** Every integration writes into Supabase (Edge Function + pg_cron → normalized tables and/or `metrics`). The app reads only from Supabase. The client never calls third-party APIs directly; actions such as creating a calendar event go through an Edge Function.
-- **Rules that must always hold live in Postgres** (constraints, triggers, RPCs), not only in the UI. Use the RPCs for writes that have rules attached: `assign_a_slot`, `clear_a_slot`, `start_week`. The future MCP server will go through the same RPCs.
-- **RLS is on for every table.** Every user-owned row has `user_id` and policy `user_id = auth.uid()`. Child tables check ownership through their parent.
-- **Sign-in is Google OAuth via Supabase Auth**, restricted to an email allowlist by an auth hook.
-
-## Stack
-
-- React + TypeScript (Vite), Tailwind v4, TanStack Query/Router, dnd-kit, cmdk, chrono-node.
-- Supabase: Postgres 17, Auth, RLS, Edge Functions, pg_cron. Local dev runs on the Supabase CLI with OrbStack as the container runtime.
-- Cloudflare Pages hosts the static SPA. The code is on GitHub at `theoremindustrial/command-center`.
-
-## Conventions
-
-- Every schema change is a new SQL file in `supabase/migrations/`. Never edit a migration once it has been pushed to the hosted project.
-- Every schema rule gets pgTAP coverage in `supabase/tests/`.
-- DB types are generated, never hand-written: `npm run db:types` → `src/lib/database.types.ts`.
-- Mutations are optimistic through TanStack Query, so common actions never show a spinner.
-- Order is stored in a fractional-index `sort_key` (text), so a reorder writes one row.
-- Feature code goes in `src/features/<feature>/`; shared primitives go in `src/ui/`.
-
-## Design bar
-
-It should look and feel like a real product, not a template.
-- **Desktop:** keyboard-first. Every action has a shortcut, there is a ⌘K palette, and `?` shows the shortcut sheet.
-- **iPhone:** thumb-friendly, with a bottom bar, sheets, 44px targets and safe areas respected. Every drag-and-drop action also has a "Move to…" alternative.
-- **Speed:** optimistic UI, a persisted query cache, and an instant start from the PWA shell.
-
-## Commands
-
-```sh
-npm run dev          # Vite dev server
-npm run build        # typecheck + production build
-npm test             # Vitest
-npm run db:start     # supabase start (OrbStack must be running)
-npm run db:reset     # rebuild local DB from migrations + seed
-npm run db:test      # pgTAP tests (supabase test db)
-npm run db:types     # regenerate src/lib/database.types.ts
-```
+## When you finish a task
+Overwrite `docs/HANDOFF.md` with: what you did, decisions you made and why, anything stubbed, and found-while-working notes. Keep it short; Nick reads it on his phone.
