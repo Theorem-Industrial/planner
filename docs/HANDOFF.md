@@ -7,7 +7,7 @@
   - Helpers: `checkSlot`, `slotOf`, `occupantOf`, `requiredOrgKind`, `focusAreaFor`, `slotsForFocusArea`, `isASlot` / `isFocusSlot` / `isConnectionSlot`.
 - Input is a `WeekSlotState`: `{ monday, assignments, items, connections }`. Output is `{ assignments, priorityChanges, displaced, movedFrom }`. The store applies the priority changes and can log `priority_changed` / `slot_changed` events from them.
 - Error codes: `not_found`, `item_not_open`, `wrong_org_kind`, `connection_slot_needs_connection`, `item_slot_needs_item`.
-- 35 new tests cover each rule, including: displaced from A → C, displaced from B → C, clearing → C, the wrong-kind rejections in both directions, moves, other weeks left alone, and no mutation of the input. Lint, typecheck and tests (106) pass.
+- 33 new tests cover each rule, including: displaced from A → C, displaced from B → C, clearing → C, the wrong-kind rejections in both directions, moves, other weeks left alone, and no mutation of the input. Lint, typecheck and tests (106) pass.
 
 ## Decisions
 - **The functions return priority changes, not updated items.** That keeps them pure and free of clocks (no `updated_at`). The store applies the changes.
