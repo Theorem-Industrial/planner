@@ -1,26 +1,24 @@
-# Handoff — T05 Day plan logic
+# Handoff — T06 Quick-add parser
 
 ## Done
-- `src/domain/day.ts`:
-  - `suggestTop3(items, assignments, date)` uses the §1 order: overdue A, A due today, other A, B due/overdue, other B by focus area. `rankCandidates` returns the full ranked list with buckets, so the UI can use it for swap hints.
-  - `draftDayPlan`, `redraftDayPlan` (drafts only), `confirmDayPlan`, `swapEntry` (any open item or free text, at any position 1–3) and `setFreeTextDone`.
-  - `signalNoise(plan, items, date)`, `completedBy`, `entryDone` and `isFlagged`.
-  - `weekTrend(plans, monday, items)` returns 7 days `{date, value, flagged}`, the `average` and the `flagged` dates.
-- 37 new tests. They pass in UTC+14 and UTC−11 too. Lint, typecheck and tests (187) pass.
+- `src/domain/quick-add.ts`: `parseQuickAdd(input, today)` returns `{title, org, priority, slot, target_date, errors}`.
+- Added `chrono-node` (local parsing only, no network calls).
+- `src/domain/quick-add.test.ts`: 59 tests: 57 table-driven cases plus 2 extra. Lint, typecheck and tests (246) pass.
 
 ## Decisions
-- **A/B comes from the slot, not `item.priority`.** The suggestion reads the slots of the week that contains `date`, so Sunday belongs to the week before. It covers open items in A1–B9 only. Connections and C items are never suggested, so a thin week gives fewer than 3.
-- **Ties:** in "overdue A" and "B due/overdue", the earliest target date comes first, then slot order. Every other bucket uses slot order (A1→A4, B1→B9 = F1→F3). Slots are unique, so the order is always fully determined.
-- **`weekTrend` takes `items` as a 3rd argument.** The task signature was `(plans, monday)`, but working out signal:noise needs to know when each item was completed.
-- **Values are fractions from 0 to 1,** not percentages. The flag is strictly `< 0.5`, so exactly 50% isn't flagged.
-- **"No plan" (null):** no plan, a draft, a confirmed plan with no entries, or a plan dated another day. Null days don't count toward the average. If no day has a plan, the average is null.
-- **The denominator is the number of entries** (≤ 3), so a confirmed 2-entry plan with 1 done gives 50%.
-- **Item entries take done from the item:** `status === done` and `completed_at` on or before the date, in the local zone. The entry's `done` flag only matters for free text. `setFreeTextDone` rejects item entries.
-- **Swapping keeps the status.** Swapping on a confirmed plan leaves it confirmed. Duplicates are rejected, and so are items that aren't open.
-- **An empty plan can't be confirmed.** Confirming twice is a no-op.
+- **Tokens are whitespace-separated.** `#org` and `!slot` only count at the start of a token, so `Ship it!` keeps its `!`. A lone `#` or `!` stays in the title.
+- **Orgs:** the four ids plus `#ti` (theorem) and `#me` (personal), case-insensitive.
+- **Priority:** `!a|!b|!c` sets the priority. A slot sets the priority from the slot. `!b !a1` is an error (`priority_slot_conflict`).
+- **Dates:** `+Nd`/`+Nw` and `m/d`, `m/d/yyyy` are parsed by hand. Weekday names go through chrono with `forwardDate`.
+  - Only whitelisted words go to chrono (weekdays, today, tomorrow). Otherwise titles like "Plan may trip" or "Call 5 people" would turn into dates.
+  - A bare weekday that matches today means a week from now.
+  - `m/d` with no year that's already past means next year. Impossible dates (`2/30`) stay in the title.
+- **Errors** are typed codes: `unknown_org`, `bad_slot`, `slot_org_mismatch`, `connection_slot`, `duplicate` (second org, slot, priority or date), `priority_slot_conflict` and `empty_title`. Valid fields are still returned alongside errors.
+- **`!b10`–`!b14` parse but give `connection_slot`.** Those slots hold connections only (`checkSlot`), so an item can't go there. The task listed `!b1…!b14` as valid syntax, so please say if you'd rather it not error.
 
 ## Stubbed
 - Nothing.
 
 ## Found while working
+- Not supported yet: two-word dates (`next fri`, `in 3 days`) and times. Single-token only.
 - The note from T04 still stands: `editItem` doesn't re-check the A-slot org rule.
