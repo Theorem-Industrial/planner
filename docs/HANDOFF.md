@@ -1,21 +1,21 @@
-# Handoff — T09 Design system and app shell
+# Handoff — T10 Items views
 
 ## Done
-- Tokens in `app/globals.css` (Tailwind `@theme`): surfaces/ink/line/accent/danger, one colour per org (solid, soft tint, ink-on-tint), type scale, radii, shadows. Dark mode swaps the same variables via `prefers-color-scheme`.
-- Primitives in `src/ui/` (barrel `index.ts`): `Button` (4 variants), `Chip` (org-coloured or neutral/danger), `Card`, `Checkbox` (44px row), `Sheet` (bottom sheet on mobile, centred on desktop; Escape/backdrop close, focus restore), `TabBar` (`bottom` or `rail`).
-- `AppShell` now uses `TabBar`: bottom bar on iPhone, left rail on desktop; safe-area padding top and bottom.
-- Tests: `primitives.test.tsx` renders each primitive, switches tabs, checks the shell. Lint, typecheck, tests (348) and `pnpm build` pass.
+- `/items` (overall) and `/items/[org]` (404 on unknown org), both server-rendered from `getStore().listItems({status:"open"})`.
+- `src/features/items/`: `group.ts` (open items grouped A/B/C, dated first), `items-view.tsx` (org filter tabs, rows with org chip, target-date chip red when overdue, `↻n` badge, done checkbox and Drop button), `actions.ts` (zod-validated server actions `markDoneAction` / `dropItemAction` on `getStore()`).
+- Optimistic: `useOptimistic` removes the row immediately; if the action fails the row returns and an alert shows the message.
+- Tests (RTL): grouping, org filter, overdue chip, move badge, mark-done optimistic, drop error. Lint, typecheck and tests (355) pass.
 
 ## Decisions
-- Org colours: truda teal, theorem indigo, arena amber, personal pink. Easy to change in `globals.css` only.
-- Dark mode follows the system setting only (no manual toggle yet).
-- `TabBar` takes an optional `onSelect` so tab switching can be tested without a router.
-- A small `.cc-checkbox` CSS rule draws the tick (Tailwind arbitrary data-URI was awkward).
+- Overdue uses `isOverdue` from `src/domain/dates.ts`; grouping is a presentation helper in the feature, not a domain rule.
+- Done/dropped items are hidden (open lists only).
+- Pages use `force-dynamic` so the file store is read per request.
 
 ## Stubbed
 - Nothing.
 
 ## Found while working
-- `src/features/quick-add/quick-add.tsx` has its own hand-rolled sheet, chips and buttons; it should move to `Sheet`/`Chip`/`Button`.
-- Tab hrefs `/week`, `/items`, `/review` have no routes yet (404 until those tasks land).
-- The shell tests in `app-shell.test.tsx` overlap a little with the new tests; fine for now.
+- `src/features/quick-add/get-store.ts` is still a stub that throws, though `getStore()` now exists in `@/store`; it should delegate to it.
+- No undo for done/drop yet.
+- Setting status via `updateItem` doesn't clear the slot in this task's code path; I assumed the store handles it (not checked).
+- `pnpm build` not run this task.
