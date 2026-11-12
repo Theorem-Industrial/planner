@@ -1,0 +1,118 @@
+/**
+ * Item lifecycle (ARCHITECTURE §1): create, edit, status, target date moves,
+ * and applying priority changes from the slot rules. Every function returns a
+ * new item plus the ItemEvents it caused; inputs are never mutated.
+ *
+ * Moves: pushing `target_date` later increments `move_count`. Setting a first
+ * date, pulling it earlier or clearing it doesn't count.
+ */
+import { compareDates } from "./dates";
+import { itemEvent, type DomainContext } from "./events";
+import type { OrgId } from "./orgs";
+import type { PriorityChange } from "./slots";
+import type { Item, ItemEvent, ItemStatus, Priority } from "./types";
+
+export type ItemUpdate = { item: Item; events: ItemEvent[] };
+
+export type NewItem = {
+  title: string;
+  org: OrgId;
+  notes?: string;
+  /** Defaults to C. A and B normally come from assigning a slot. */
+  priority?: Priority;
+  target_date?: string | null;
+};
+
+/** A new open item with `move_count` 0, plus its `created` event. */
+export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
+  const item: Item = {
+    id: ctx.newId(),
+    title: input.title.trim(),
+    notes: input.notes ?? "",
+    org: input.org,
+    priority: input.priority ?? "C",
+    target_date: input.target_date ?? null,
+    status: "open",
+    move_count: 0,
+    created_at: ctx.now,
+    updated_at: ctx.now,
+    completed_at: null,
+  };
+  return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
+}
+
+/**
+ * Set or clear the target date.
+ * - Later than the current date → `move_count + 1`, `target_moved` event.
+ * - Earlier, first set, or cleared → `move_count` unchanged, `target_changed` event.
+ * - Same date → no change, no event.
+ */
+export function setTargetDate(item: Item, date: string | null, ctx: DomainContext): ItemUpdate {
+  const from = item.target_date;
+  if (from === date) return { item, events: [] };
+
+  const later = from !== null && date !== null && compareDates(date, from) > 0;
+  return {
+    item: {
+      ...item,
+      target_date: date,
+      move_count: later ? item.move_count + 1 : item.move_count,
+      updated_at: ctx.now,
+    },
+    events: [itemEvent(ctx, item.id, later ? "target_moved" : "target_changed", from, date)],
+  };
+}
+
+/**
+ * Change status. `completed_at` is set when an item becomes done and cleared
+ * when it leaves done. Same status → no change, no event.
+ * Slot assignments are untouched: a done item stays on its week as history.
+ */
+export function setStatus(item: Item, status: ItemStatus, ctx: DomainContext): ItemUpdate {
+  if (item.status === status) return { item, events: [] };
+  return {
+    item: {
+      ...item,
+      status,
+      completed_at: status === "done" ? ctx.now : null,
+      updated_at: ctx.now,
+    },
+    events: [itemEvent(ctx, item.id, "status_changed", item.status, status)],
+  };
+}
+
+export type ItemEdit = { title?: string; notes?: string; org?: OrgId };
+
+/**
+ * Edit title, notes or org. These have no event kind, so no events.
+ * Changing the org of an item in an A slot can break the business/personal
+ * rule: the caller re-checks with `checkSlot` before saving.
+ */
+export function editItem(item: Item, edit: ItemEdit, ctx: DomainContext): ItemUpdate {
+  const next: Item = {
+    ...item,
+    title: edit.title !== undefined ? edit.title.trim() : item.title,
+    notes: edit.notes ?? item.notes,
+    org: edit.org ?? item.org,
+  };
+  if (next.title === item.title && next.notes === item.notes && next.org === item.org) {
+    return { item, events: [] };
+  }
+  return { item: { ...next, updated_at: ctx.now }, events: [] };
+}
+
+/** Apply slot-rule priority changes to the item list, with a `priority_changed` event each. */
+export function applyPriorityChanges(
+  items: readonly Item[],
+  changes: readonly PriorityChange[],
+  ctx: DomainContext,
+): { items: Item[]; events: ItemEvent[] } {
+  const events: ItemEvent[] = [];
+  const next = items.map((item) => {
+    const change = changes.find((c) => c.item_id === item.id);
+    if (!change || item.priority === change.to) return item;
+    events.push(itemEvent(ctx, item.id, "priority_changed", item.priority, change.to));
+    return { ...item, priority: change.to, updated_at: ctx.now };
+  });
+  return { items: next, events };
+}
