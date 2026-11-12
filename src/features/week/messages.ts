@@ -13,6 +13,12 @@ export function describeError(e: StoreError): string {
       return `${e.slot} is for items, not connections.`;
     case "not_found":
       return "That item no longer exists.";
+    case "duplicate_item":
+      return `That item is already in top 3 position ${e.position}.`;
+    case "empty_text":
+      return "Type something first.";
+    case "empty_plan":
+      return "There's nothing to confirm yet. Pick at least one item.";
     case "invalid":
       return e.message;
     default:

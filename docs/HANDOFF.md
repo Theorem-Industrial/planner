@@ -1,22 +1,24 @@
-# Handoff — T13 Week drag and drop
+# Handoff — T14 Day view
 
 ## Done
-- `@dnd-kit/core` added (client-only, no network calls).
-- `src/features/week/drop.ts`: pure `dropToCommand` (drop on slot → `assignSlot`, drop on clear zone → `clearSlot`, own slot/outside → nothing) and `nextDropId` (keyboard order). Unit tests in `drop.test.ts`.
-- Week view: occupied slots get a drag handle ("Pick up X from A1", desktop only, `md:` up). Drop on any slot assigns it (store moves it, displaces the occupant to C, enforces A business/personal rules). A "clear" drop zone appears while dragging.
-- Keyboard: focus handle, Space picks up, arrows step through A1…B14 then the clear zone, Space drops, Esc cancels. RTL tests: valid move, wrong-kind rejection (inline error), clear via keyboard.
-- lint, typecheck, tests (367) and `pnpm build` pass.
+- `/day/[date]` and home (`/` = today) render `DayView` (`src/features/day/`). Invalid dates 404.
+- Top 3: three cards showing the suggested draft with a Draft chip and Confirm button (disabled when empty). After confirm: Confirmed chip.
+- Swap/Pick per position opens a sheet: search open items, or type free text and use it. Free-text entries and items both have checkboxes (items → open ⇄ done, free text → `setDayPlanTextDone`).
+- Rest of the day: open items due on or before the date, minus top-3 items, grouped by org (config order), most overdue first. Pure `restOfDay` in `src/domain/day.ts` with a unit test.
+- Server actions in `src/features/day/actions.ts` (zod-validated); added day error wording to `week/messages.ts`.
+- RTL tests: suggest → confirm, swap by search, free text + tick, tick item done, rest-of-day grouping, rejected swap error.
+- lint, typecheck, tests (373) and `pnpm build` pass.
 
 ## Decisions
-- Separate drag handle rather than dragging the whole slot button, so Space on the button keeps opening the Move to… sheet and clicks aren't swallowed.
-- Keyboard targeting uses slot order, not screen geometry (arrows = next/previous slot), which is deterministic and testable in jsdom.
-- Rule errors from a drop show in the page-level alert; the toast for displacement/clear is reused.
-- dnd-kit's live region also has `role="status"`, so the displacement test now finds the toast by text.
+- Home renders the Day view directly instead of redirecting to the week. Removed the old "redirects home to the current week" test in `app-shell.test.tsx`, since it asserted the behaviour this task replaces.
+- Unticking a done item reopens it. An item done on another day shows unticked in a past/future day's top 3 if it wasn't completed by then (uses `entryDone`).
+- Ticking a rest-of-day item marks it done and removes it from the list.
+- Shared loader `render-day.tsx` because Next pages can't export extra helpers.
 
 ## Stubbed
-- None. Mobile still uses the Move to… sheet only.
+- Quick-add field on Day (ARCHITECTURE §2) not added; quick-add is its own feature and wasn't part of this task.
 
 ## Found while working
-- Updates are still not optimistic (server result applied after the action).
-- A connection dragged onto a non-connection slot (or an item onto B10–B14) is only rejected by the store; no drop-target highlighting for invalid targets.
-- Dependency added: `@dnd-kit/core` (flagging per CLAUDE.md; no external network use).
+- Updates still aren't optimistic (state updates after the action returns).
+- Day tab links to `/`, so on a non-today date the tab shows today.
+- A swapped-out suggestion isn't re-suggested; the stored plan wins once saved.
