@@ -43,6 +43,35 @@ describe("groupItems", () => {
   });
 });
 
+describe("ItemsView keyboard", () => {
+  it("j/k move focus between rows and x marks the focused row done", async () => {
+    const user = userEvent.setup();
+    const onDone = vi.fn(ok);
+    render(<ItemsView items={ITEMS} today={TODAY} onDone={onDone} onDrop={ok} />);
+    const rows = screen.getAllByRole("listitem");
+
+    await user.keyboard("j");
+    expect(rows[0]).toHaveFocus();
+    await user.keyboard("j");
+    expect(rows[1]).toHaveFocus();
+    await user.keyboard("k");
+    expect(rows[0]).toHaveFocus();
+
+    await user.keyboard("j");
+    await user.keyboard("x");
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("b"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("x does nothing before a row is focused", async () => {
+    const user = userEvent.setup();
+    const onDone = vi.fn(ok);
+    render(<ItemsView items={ITEMS} today={TODAY} onDone={onDone} onDrop={ok} />);
+    await user.keyboard("x");
+    expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
 describe("ItemsView", () => {
   it("groups open items under A / B / C headings and hides done ones", () => {
     render(<ItemsView items={ITEMS} today={TODAY} onDone={ok} onDrop={ok} />);

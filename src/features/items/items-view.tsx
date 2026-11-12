@@ -5,7 +5,7 @@ import { startTransition, useOptimistic, useState } from "react";
 import { isOverdue } from "@/domain/dates";
 import { ORGS, type OrgId } from "@/domain/orgs";
 import type { Item, ItemEvent } from "@/domain/types";
-import { Button, Checkbox, Chip } from "@/ui";
+import { Button, Checkbox, Chip, useListKeys } from "@/ui";
 import { markDoneAction, dropItemAction, type ItemActionOutcome } from "./actions";
 import { GROUPS, groupItems } from "./group";
 import { ItemDetail } from "./item-detail";
@@ -31,6 +31,7 @@ export function ItemsView({
   onDone = markDoneAction,
   onDrop = dropItemAction,
 }: ItemsViewProps) {
+  useListKeys();
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Item | null>(null);
   // Done/dropped items leave the open lists immediately.
@@ -87,7 +88,7 @@ export function ItemsView({
             </h2>
             <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
               {groups[g].map((item) => (
-                <li key={item.id} className="flex items-center gap-2 px-3 py-1">
+                <li key={item.id} data-nav-row tabIndex={-1} className="flex items-center gap-2 px-3 py-1">
                   <Checkbox
                     label={<span className="font-medium">{item.title}</span>}
                     checked={false}

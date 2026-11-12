@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { ShortcutSheet } from "@/ui";
 import { QuickAddHost } from "@/features/quick-add/quick-add";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Command Center",
   description: "Weekly planner: A/B/C priorities, top 3, signal:noise.",
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Command", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -23,6 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body className="min-h-dvh font-sans">{children}
         <QuickAddHost />
+        <ShortcutSheet />
       </body>
     </html>
   );

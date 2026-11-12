@@ -86,6 +86,26 @@ describe("DayView", () => {
     expect((await store.getDayPlan(DATE)).status).toBe("confirmed");
   });
 
+  it("j/k move between rows and x marks the focused one done", async () => {
+    const user = userEvent.setup();
+    const { plan, items, handlers } = await setup();
+    render(<DayView date={DATE} plan={plan} items={items} {...handlers} />);
+    const top = screen.getByRole("region", { name: "Top 3" });
+    const rows = within(top).getAllByRole("listitem");
+
+    await user.keyboard("j");
+    expect(rows[0]).toHaveFocus();
+    await user.keyboard("j");
+    expect(rows[1]).toHaveFocus();
+    await user.keyboard("k");
+    expect(rows[0]).toHaveFocus();
+
+    await user.keyboard("x");
+    await waitFor(() => expect(handlers.onItemDone).toHaveBeenCalledTimes(1));
+    expect(handlers.onItemDone.mock.calls[0]![0]).toMatchObject({ done: true });
+    await waitFor(() => expect(within(rows[0]!).getByLabelText("Board deck")).toBeChecked());
+  });
+
   it("swaps a position for another open item found by search", async () => {
     const user = userEvent.setup();
     const { plan, items, handlers, store } = await setup();

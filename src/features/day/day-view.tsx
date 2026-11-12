@@ -5,7 +5,7 @@ import { addDays, isOverdue } from "@/domain/dates";
 import { entryDone, restOfDay, TOP_POSITIONS } from "@/domain/day";
 import { getOrg } from "@/domain/orgs";
 import type { DayPlan, DayPlanEntry, Item, TopPosition } from "@/domain/types";
-import { Button, Card, Checkbox, Chip, Sheet } from "@/ui";
+import { Button, Card, Checkbox, Chip, Sheet, useListKeys } from "@/ui";
 import {
   confirmDayAction,
   setItemDoneAction,
@@ -42,6 +42,7 @@ export function DayView({
   onTextDone = setTextDoneAction,
   onItemDone = setItemDoneAction,
 }: DayViewProps) {
+  useListKeys();
   const [plan, setPlan] = useState(initialPlan);
   const [items, setItems] = useState(initialItems);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +128,7 @@ export function DayView({
           {TOP_POSITIONS.map((position) => {
             const entry = entryAt(position);
             return (
-              <li key={position}>
+              <li key={position} data-nav-row tabIndex={-1} className="rounded-lg">
                 <Card className="flex items-center gap-3 p-3">
                   <span aria-hidden="true" className="w-5 text-center text-sm font-semibold text-ink-muted">
                     {position}
@@ -172,7 +173,7 @@ export function DayView({
             </h3>
             <ul className="flex flex-col">
               {g.items.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-2 border-b border-line last:border-0">
+                <li key={item.id} data-nav-row tabIndex={-1} className="flex items-center justify-between gap-2 border-b border-line last:border-0">
                   <Checkbox
                     label={item.title}
                     checked={false}
