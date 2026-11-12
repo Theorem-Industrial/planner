@@ -4,24 +4,35 @@ import Link from "next/link";
 import { startTransition, useOptimistic, useState } from "react";
 import { isOverdue } from "@/domain/dates";
 import { ORGS, type OrgId } from "@/domain/orgs";
-import type { Item } from "@/domain/types";
+import type { Item, ItemEvent } from "@/domain/types";
 import { Button, Checkbox, Chip } from "@/ui";
 import { markDoneAction, dropItemAction, type ItemActionOutcome } from "./actions";
 import { GROUPS, groupItems } from "./group";
+import { ItemDetail } from "./item-detail";
 
 export type ItemsViewProps = {
   items: Item[];
   /** Current org filter; undefined = overall. */
   org?: OrgId;
   today: string;
+  /** Events by item id, oldest first, for the detail panel. */
+  events?: Record<string, ItemEvent[]>;
   onDone?: (id: string) => Promise<ItemActionOutcome>;
   onDrop?: (id: string) => Promise<ItemActionOutcome>;
 };
 
 const GROUP_LABEL = { A: "A · Top priorities", B: "B · Focus", C: "C · Everything else" } as const;
 
-export function ItemsView({ items, org, today, onDone = markDoneAction, onDrop = dropItemAction }: ItemsViewProps) {
+export function ItemsView({
+  items,
+  org,
+  today,
+  events = {},
+  onDone = markDoneAction,
+  onDrop = dropItemAction,
+}: ItemsViewProps) {
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Item | null>(null);
   // Done/dropped items leave the open lists immediately.
   const [shown, removeItem] = useOptimistic(items, (state, id: string) => state.filter((i) => i.id !== id));
   const groups = groupItems(shown, org);
@@ -95,6 +106,9 @@ export function ItemsView({ items, org, today, onDone = markDoneAction, onDrop =
                       <Chip aria-label={`Moved ${item.move_count} times`}>↻{item.move_count}</Chip>
                     )}
                   </div>
+                  <Button variant="ghost" onClick={() => setSelected(item)} aria-label={`Details: ${item.title}`}>
+                    Details
+                  </Button>
                   <Button variant="ghost" onClick={() => run(item.id, onDrop)} aria-label={`Drop: ${item.title}`}>
                     Drop
                   </Button>
@@ -103,6 +117,15 @@ export function ItemsView({ items, org, today, onDone = markDoneAction, onDrop =
             </ul>
           </section>
         ),
+      )}
+
+      {selected && (
+        <ItemDetail
+          key={selected.id}
+          item={selected}
+          events={events[selected.id] ?? []}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );

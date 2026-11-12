@@ -9,10 +9,12 @@ export type SheetProps = {
   title: string;
   children: ReactNode;
   className?: string;
+  /** On desktop, dock to the right edge as a side panel instead of centring. */
+  side?: boolean;
 };
 
 /** Bottom sheet on mobile, centred dialog on desktop. Escape and backdrop close it. */
-export function Sheet({ open, onClose, title, children, className }: SheetProps) {
+export function Sheet({ open, onClose, title, children, className, side }: SheetProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -36,7 +38,7 @@ export function Sheet({ open, onClose, title, children, className }: SheetProps)
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center">
+    <div className={cx("fixed inset-0 z-40 flex items-end justify-center", side ? "md:justify-end" : "md:items-center")}>
       <div data-testid="sheet-backdrop" className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
       <div
         ref={panel}
@@ -46,7 +48,8 @@ export function Sheet({ open, onClose, title, children, className }: SheetProps)
         tabIndex={-1}
         className={cx(
           "relative max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-xl border border-line bg-surface-raised p-4 shadow-sheet outline-none",
-          "pb-[max(1rem,env(safe-area-inset-bottom))] md:rounded-xl md:pb-4",
+          "pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4",
+          side ? "md:h-full md:max-h-none md:max-w-md md:rounded-none md:border-y-0 md:border-r-0" : "md:rounded-xl",
           className,
         )}
       >

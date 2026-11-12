@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { idSchema } from "@/domain/types";
+import { idSchema, isoDateSchema, itemStatusSchema, orgIdSchema, type Item, type ItemEvent } from "@/domain/types";
 import { getStore } from "@/store";
 
 export type ItemActionOutcome = { ok: true } | { ok: false; message: string };
@@ -27,4 +27,32 @@ export async function markDoneAction(id: unknown): Promise<ItemActionOutcome> {
 /** Server action: drop an item. */
 export async function dropItemAction(id: unknown): Promise<ItemActionOutcome> {
   return setStatus(id, "dropped");
+}
+
+const patchSchema = z.object({
+  title: z.string().trim().min(1, "Title can't be empty").optional(),
+  notes: z.string().optional(),
+  org: orgIdSchema.optional(),
+  target_date: isoDateSchema.nullable().optional(),
+  status: itemStatusSchema.optional(),
+});
+
+export type ItemUpdateOutcome =
+  | { ok: true; item: Item; events: ItemEvent[] }
+  | { ok: false; message: string };
+
+/** Server action: edit title, notes, org, target date or status. Returns the item and its history. */
+export async function updateItemAction(id: unknown, patch: unknown): Promise<ItemUpdateOutcome> {
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) return { ok: false, message: z.prettifyError(parsedId.error) };
+  const parsedPatch = patchSchema.safeParse(patch);
+  if (!parsedPatch.success) return { ok: false, message: z.prettifyError(parsedPatch.error) };
+  const store = getStore();
+  const result = await store.updateItem(parsedId.data, parsedPatch.data);
+  if (!result.ok) {
+    const e = result.error;
+    return { ok: false, message: "message" in e ? e.message : "Could not update the item" };
+  }
+  revalidatePath("/items", "layout");
+  return { ok: true, item: result.value, events: await store.listItemEvents(parsedId.data) };
 }
