@@ -1,6 +1,6 @@
 /**
  * The only way the app reads or writes planner data (ARCHITECTURE §4).
- * Implementations: memory (tests), file (local dev), supabase (database phase).
+ * Implementations: memory (tests), file (local dev), d1 (backend phase).
  * All of them must pass the contract suite in `contract.ts`.
  *
  * Rule violations come back as a typed `StoreError` in a `Result`; methods only

@@ -88,7 +88,7 @@ The app has four tabs: Day, Week, Items and Review. On iPhone these sit in a bot
 - **Toolchain:** Next.js (App Router) + React + TypeScript (strict) + Tailwind v4, with pnpm. A single app, not a monorepo.
 - **Tooling:** ESLint (flat config), Vitest with React Testing Library and jsdom for logic and components, and `tsc --noEmit` for typechecking.
 - **Hosting:** Cloudflare via OpenNext (`@opennextjs/cloudflare`). Deploys happen later, from CI.
-- **Database:** Supabase (Postgres, Auth, RLS) in the database phase only. Locally it uses the Supabase CLI on ports **55321–55329** (`supabase/config.toml`), so it doesn't clash with Truda.
+- **Database:** Cloudflare D1 (SQLite), one database per app (`planner`; the CRM is a separate app with its own `crm` database). Auth is Cloudflare Access (Google, one allowed email), not in-app. No Supabase, Docker or LLM calls.
 
 ## 4. Code layout
 
@@ -100,16 +100,15 @@ src/store/                PlannerStore interface + implementations
   planner-store.ts        interface (async)
   memory-store.ts         in-memory, for tests
   file-store.ts           JSON file at .data/planner.json (git-ignored), for local dev
-  supabase-store.ts       database phase
+  d1-store.ts             backend phase (Cloudflare D1)
 src/ui/                   design tokens, primitives (Button, Sheet, Chip, Card, TabBar…)
 src/features/<feature>/   feature components and hooks
 docs/                     ARCHITECTURE.md, TASKS.md, HANDOFF.md, draft-sql/
-supabase/                 config.toml, migrations/, tests/ (database phase)
 ```
 
 **Rules:**
 - All domain rules live in `src/domain` and are unit-tested. Stores call the domain functions; UI code never reimplements a rule.
-- The app talks only to the `PlannerStore` interface. `PLANNER_STORE=memory|file|supabase` picks the implementation; the default is `file`.
+- The app talks only to the `PlannerStore` interface. `PLANNER_STORE=memory|file|d1` picks the implementation; the default is `file`.
 - Server actions run the writes, and the UI updates optimistically.
 
 ## 5. Data model (store-level, mirrored in Postgres later)
@@ -129,18 +128,16 @@ Unattended tasks can't read `.env*` files, so these are the names to use:
 
 | Name | Meaning |
 |---|---|
-| `PLANNER_STORE` | `memory`, `file` (default) or `supabase` |
+| `PLANNER_STORE` | `memory`, `file` (default) or `d1` |
 | `PLANNER_DATA_FILE` | Path for the file store (default `.data/planner.json`) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Local: `http://127.0.0.1:55321` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | From `supabase status` (local only) |
 | `ALLOWED_EMAIL` | The sign-in allowlist, seeded for local dev |
 
-## 6. Database phase (later)
+## 6. Backend phase (Cloudflare D1)
 
-- Migrations rebuild this model in Postgres. Use `docs/draft-sql/` as a reference: it's the earlier draft and was never applied. Rules that must always hold become constraints, triggers and RPCs, with pgTAP tests.
-- RLS is on for every table, with `user_id = auth.uid()`.
-- Sign-in uses Supabase Auth with Google, restricted to an email allowlist by a `before_user_created` hook.
-- `supabase-store.ts` implements `PlannerStore`, and the same contract tests run against all three stores.
+- A D1 migration rebuilds this model in SQLite. `docs/draft-sql/` is the old Postgres draft, reference only. Slot, week and signal:noise rules stay as plain code in `src/domain`.
+- Single user: no RLS, no in-app auth, no allowlist table.
+- Cloudflare Access (Google, one allowed email) sits in front of the app.
+- `d1-store.ts` implements `PlannerStore` and must pass the existing contract suite unchanged. Backups: scheduled export to the JSON store format.
 
 ## 7. Later (not scheduled)
 
@@ -153,4 +150,4 @@ Unattended tasks can't read `.env*` files, so these are the names to use:
 
 ## Open decisions
 
-- **D1** Supabase-hosted project and Cloudflare deploy pipeline. Nick sets these up; tasks stay local-only.
+- **D1** Whether Next/OpenNext fits Workers Free limits (task P1); fallback is a static SPA plus a thin API Worker.
