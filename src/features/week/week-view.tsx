@@ -43,16 +43,16 @@ import {
 } from "./actions";
 
 export type WeekViewProps = {
-  monday: string;
+  sunday: string;
   week: Week;
   assignments: SlotAssignment[];
   items: Item[];
-  onAssign?: (input: { monday: string; slot: Slot; id: string }) => Promise<WeekActionOutcome>;
-  onClear?: (input: { monday: string; slot: Slot }) => Promise<WeekActionOutcome>;
-  onRename?: (input: { monday: string; position: FocusAreaPosition; name: string }) => Promise<WeekActionOutcome>;
+  onAssign?: (input: { sunday: string; slot: Slot; id: string }) => Promise<WeekActionOutcome>;
+  onClear?: (input: { sunday: string; slot: Slot }) => Promise<WeekActionOutcome>;
+  onRename?: (input: { sunday: string; position: FocusAreaPosition; name: string }) => Promise<WeekActionOutcome>;
   /** Create an item (for B1–B5: person as title, the ask as sub) and put it in a slot. */
   onAddItem?: (input: {
-    monday: string;
+    sunday: string;
     slot: Slot;
     title: string;
     org: OrgId;
@@ -67,7 +67,7 @@ const FAILED = "Could not save that change.";
 const POSITIONS: FocusAreaPosition[] = [1, 2, 3];
 
 export function WeekView({
-  monday,
+  sunday,
   week: initialWeek,
   assignments: initialAssignments,
   items,
@@ -122,7 +122,7 @@ export function WeekView({
   function assign(slot: Slot, id: string, onError: (m: string) => void = setSheetError) {
     setSheetError(null);
     run(
-      () => onAssign({ monday, slot, id }),
+      () => onAssign({ sunday, slot, id }),
       onError,
       (outcome) => {
         setTarget(null);
@@ -137,7 +137,7 @@ export function WeekView({
     setSheetError(null);
     const id = occupant(slot);
     run(
-      () => onClear({ monday, slot }),
+      () => onClear({ sunday, slot }),
       onError,
       () => {
         setTarget(null);
@@ -149,7 +149,7 @@ export function WeekView({
   function addItem(slot: Slot, form: { title: string; org: OrgId; sub: string }) {
     setSheetError(null);
     run(
-      () => onAddItem({ monday, slot, ...form }),
+      () => onAddItem({ sunday, slot, ...form }),
       setSheetError,
       (outcome) => {
         // The new item isn't in the page's item list yet: find it as the slot's occupant.
@@ -167,7 +167,7 @@ export function WeekView({
 
   function rename(position: FocusAreaPosition, name: string) {
     setPageError(null);
-    run(() => onRename({ monday, position, name }), setPageError);
+    run(() => onRename({ sunday, position, name }), setPageError);
   }
 
   // Drag and drop: pointer on desktop; keyboard (space, arrows, space) everywhere.
@@ -269,12 +269,12 @@ export function WeekView({
     >
     <div className="flex flex-col gap-8">
       <header className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Week of {monday}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Week of {sunday}</h2>
         <nav aria-label="Week navigation" className="flex gap-1">
-          <Link href={`/week/${addDays(monday, -7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
+          <Link href={`/week/${addDays(sunday, -7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
             ← Prev
           </Link>
-          <Link href={`/week/${addDays(monday, 7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
+          <Link href={`/week/${addDays(sunday, 7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
             Next →
           </Link>
         </nav>
@@ -295,7 +295,7 @@ export function WeekView({
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Business</p>
             <ul className="flex flex-col gap-2">{BUSINESS_A_SLOTS.map(slotButton)}</ul>
             <div className="mt-3">
-              <BoardCheckCard monday={monday} boardCheck={week.board_check} onSave={onBoardCheck} />
+              <BoardCheckCard sunday={sunday} boardCheck={week.board_check} onSave={onBoardCheck} />
             </div>
           </div>
           <div>

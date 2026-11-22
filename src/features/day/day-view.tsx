@@ -179,8 +179,8 @@ export function DayView({
                     checked={false}
                     onChange={() => void setItemDone(item.id, true)}
                   />
-                  {item.target_date && (
-                    <Chip tone={isOverdue(item.target_date, date) ? "danger" : "neutral"}>{item.target_date}</Chip>
+                  {item.due_date && (
+                    <Chip tone={isOverdue(item.due_date, date) ? "danger" : "neutral"}>{item.due_date}</Chip>
                   )}
                 </li>
               ))}

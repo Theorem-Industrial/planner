@@ -1,13 +1,17 @@
 /**
- * Week lifecycle (ARCHITECTURE §1): starting a week with carry-over, renaming
+ * Week lifecycle (DIRECTIVES §4): starting a week with carry-over, renaming
  * focus areas, and slot writes that emit ItemEvents.
  *
- * Carry-over runs once, when the week is created. It copies every uncompleted
- * slotted item (open items in A1–A4 and B1–B14) from the
- * latest earlier week into the same slots, marked `carried: true`, along with
- * the focus-area names. Done and dropped items stay on the old week.
- * After that, carried assignments are ordinary: reassigning, clearing or
- * editing them sticks, and calling `startWeek` again never re-adds anything.
+ * Items belong to a week (`week_id`) and hold their own slot (`code`). Slot
+ * assignments are a read model derived from items (`assignmentsOf`).
+ *
+ * Carry-over preserves history. When a week is started, every open slotted
+ * item of the latest earlier week gets a NEW row in the new week: same slot,
+ * `carried_from` = the old row's id, `carried_weeks` + 1. The old rows are
+ * never touched, so a closed week's contents and signal never change. Carry-over
+ * runs once, when the week is created; after that carried rows are ordinary
+ * rows that can be reassigned, cleared (→ C) or edited, and `startWeek` on an
+ * existing week adds nothing.
  */
 import { compareDates, weekEnd, weekday } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
@@ -18,33 +22,46 @@ import {
   checkSlot,
   clearSlot,
   priorityFor,
-  type PriorityChange,
   type SlotChange,
   type SlotError,
 } from "./slots";
-import type {
-  FocusAreaPosition,
-  Item,
-  ItemEvent,
-  Slot,
-  SlotAssignment,
-  Week,
-} from "./types";
+import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "./types";
 
 /** Everything the week rules read and write. */
 export type PlannerState = {
   weeks: readonly Week[];
-  assignments: readonly SlotAssignment[];
   items: readonly Item[];
 };
 
 /** The full state after a change (so it can be fed straight back in) plus its events. */
 export type PlannerUpdate = {
   weeks: Week[];
-  assignments: SlotAssignment[];
   items: Item[];
   events: ItemEvent[];
 };
+
+// ---------- derived assignments ----------
+
+/**
+ * The slot assignments of every week, derived from items: an item holds a slot
+ * when it has a week and a code. `carried` is true for rows carried over.
+ */
+export function assignmentsOf(state: PlannerState): SlotAssignment[] {
+  const startById = new Map(state.weeks.map((w) => [w.id, w.start_date]));
+  const out: SlotAssignment[] = [];
+  for (const item of state.items) {
+    if (item.week_id === null || item.code === null) continue;
+    const start_date = startById.get(item.week_id);
+    if (start_date === undefined) continue;
+    out.push({ start_date, slot: item.code, item_id: item.id, carried: item.carried_from !== null });
+  }
+  return out;
+}
+
+/** One week's assignments, or [] when the week isn't in `state`. */
+export function weekAssignments(state: PlannerState, start_date: string): SlotAssignment[] {
+  return assignmentsOf(state).filter((a) => a.start_date === start_date);
+}
 
 // ---------- startWeek ----------
 
@@ -53,20 +70,13 @@ export type StartWeekResult = PlannerUpdate & {
   created: boolean;
   /** The Sunday carried from, or null when there was no earlier week. */
   carriedFrom: string | null;
-  /** The new week's carried assignments. */
-  carried: SlotAssignment[];
+  /** The new rows created in the new week by carry-over. */
+  carried: Item[];
 };
 
 export type StartWeekError = { code: "not_a_sunday"; date: string };
 
-function weekExists(state: PlannerState, sunday: string): boolean {
-  return (
-    state.weeks.some((w) => w.start_date === sunday) ||
-    state.assignments.some((a) => a.monday === sunday)
-  );
-}
-
-/** The latest existing week strictly before `monday`, or null. */
+/** The latest existing week strictly before `sunday`, or null. */
 export function previousWeek(weeks: readonly Week[], sunday: string): Week | null {
   let best: Week | null = null;
   for (const w of weeks) {
@@ -76,25 +86,12 @@ export function previousWeek(weeks: readonly Week[], sunday: string): Week | nul
   return best;
 }
 
-/** Whether an assignment on the old week is still uncompleted and may carry. */
-function shouldCarry(state: PlannerState, a: SlotAssignment): boolean {
-  // checkSlot rejects done/dropped items and A-slot org-kind violations.
-  return (
-    checkSlot(
-      { monday: a.monday, assignments: state.assignments, items: state.items },
-      a.slot,
-      a.item_id,
-    ) === null
-  );
-}
-
 /**
- * Create the week starting `monday`, carrying over from the latest earlier week.
- * If the week already exists, nothing changes (`created: false`): carry-over
- * runs only once, so cleared or reassigned carried items are never re-added.
+ * Create the week starting `sunday`, carrying over from the latest earlier week.
+ * If the week already exists, nothing changes (`created: false`).
  *
- * An open item left on the old week that can't carry (its org no longer fits
- * its A slot) loses its slot and becomes C, with events.
+ * Only open items that still hold a slot are carried; an open item whose org no
+ * longer fits its A slot is not carried (its old row is left as it was).
  */
 export function startWeek(
   prev: PlannerState,
@@ -105,11 +102,10 @@ export function startWeek(
 
   const unchanged = {
     weeks: [...prev.weeks],
-    assignments: [...prev.assignments],
     items: [...prev.items],
     events: [],
   };
-  if (weekExists(prev, sunday)) {
+  if (prev.weeks.some((w) => w.start_date === sunday)) {
     return ok({ ...unchanged, created: false, carriedFrom: null, carried: [] });
   }
 
@@ -122,37 +118,34 @@ export function startWeek(
     board_check: null,
   };
 
-  const carried: SlotAssignment[] = [];
-  const priorityChanges: PriorityChange[] = [];
+  const carried: Item[] = [];
   const events: ItemEvent[] = [];
-
   if (source) {
-    for (const a of prev.assignments) {
-      if (a.monday !== source.start_date) continue;
-      if (shouldCarry(prev, a)) {
-        carried.push({ monday: sunday, slot: a.slot, item_id: a.item_id, carried: true });
-        // Normally a no-op: the item already has its slot's priority.
-        const item = prev.items.find((i) => i.id === a.item_id);
-        if (item) {
-          priorityChanges.push({ item_id: item.id, from: item.priority, to: priorityFor(a.slot) });
-        }
-        continue;
-      }
-      // Open item that can't keep its slot: drops to C.
-      const item = prev.items.find((i) => i.id === a.item_id);
-      if (item && item.status === "open") {
-        events.push(itemEvent(ctx, item.id, "slot_changed", a.slot, null));
-        priorityChanges.push({ item_id: item.id, from: item.priority, to: "C" });
-      }
+    const slotState = { start_date: source.start_date, assignments: assignmentsOf(prev), items: prev.items };
+    for (const old of prev.items) {
+      if (old.week_id !== source.id || old.code === null || old.status !== "open") continue;
+      if (checkSlot(slotState, old.code, old.id) !== null) continue;
+      const row: Item = {
+        ...old,
+        id: ctx.newId(),
+        week_id: week.id,
+        priority: priorityFor(old.code),
+        carried_from: old.id,
+        carried_weeks: old.carried_weeks + 1,
+        status: "open",
+        completed_at: null,
+        created_at: ctx.now,
+        updated_at: ctx.now,
+      };
+      carried.push(row);
+      events.push(itemEvent(ctx, row.id, "created", null, row.priority));
     }
   }
 
-  const applied = applyPriorityChanges(prev.items, priorityChanges, ctx);
   return ok({
     weeks: [...prev.weeks, week],
-    assignments: [...prev.assignments, ...carried],
-    items: applied.items,
-    events: [...events, ...applied.events],
+    items: [...prev.items, ...carried],
+    events,
     created: true,
     carriedFrom: source?.start_date ?? null,
     carried,
@@ -179,62 +172,86 @@ export function renameFocusArea(
 
 // ---------- slot writes with events ----------
 
+export type WeekWriteError =
+  | SlotError
+  | { code: "week_not_found"; start_date: string }
+  | { code: "item_in_other_week"; item_id: string; week_id: string };
+
+/**
+ * Write the result of a slot change back onto items: every item of the week
+ * (and the item being assigned) takes the slot the change gives it, or none.
+ * Items of other weeks are never touched.
+ */
 function applySlotChange(
   state: PlannerState,
+  week: Week,
   change: SlotChange,
+  assignedId: string | null,
   slotEvents: Array<[id: string, from: Slot | null, to: Slot | null]>,
   ctx: DomainContext,
 ): PlannerUpdate {
-  const isItem = (id: string) => state.items.some((i) => i.id === id);
-  const events = slotEvents
-    .filter(([id]) => isItem(id))
-    .map(([id, from, to]) => itemEvent(ctx, id, "slot_changed", from, to));
-  const applied = applyPriorityChanges(state.items, change.priorityChanges, ctx);
+  const slotOfId = new Map(
+    change.assignments.filter((a) => a.start_date === week.start_date).map((a) => [a.item_id, a.slot]),
+  );
+  const items = state.items.map((item) => {
+    if (item.week_id !== week.id && item.id !== assignedId) return item;
+    const code = slotOfId.get(item.id) ?? null;
+    if (item.week_id === week.id && item.code === code) return item;
+    return { ...item, week_id: week.id, code, updated_at: ctx.now };
+  });
+  const events = slotEvents.map(([id, from, to]) => itemEvent(ctx, id, "slot_changed", from, to));
+  const applied = applyPriorityChanges(items, change.priorityChanges, ctx);
   return {
     weeks: [...state.weeks],
-    assignments: change.assignments,
     items: applied.items,
     events: [...events, ...applied.events],
   };
 }
 
 /**
- * Assign `id` to `slot` on week `monday` (see `assignSlot`), apply the
- * priority changes and emit `slot_changed` / `priority_changed` events.
+ * Put item `id` into `slot` on the week starting `sunday` (see `assignSlot`),
+ * apply the priority changes and emit `slot_changed` / `priority_changed`
+ * events. An item that belongs to another week can't be assigned here (carry-over
+ * makes a new row for it); an item with no week joins this week.
  */
 export function assignToSlot(
   state: PlannerState,
-  monday: string,
+  sunday: string,
   slot: Slot,
   id: string,
   ctx: DomainContext,
-): Result<PlannerUpdate, SlotError> {
-  const result = assignSlot({ monday, ...state }, slot, id);
+): Result<PlannerUpdate, WeekWriteError> {
+  const week = state.weeks.find((w) => w.start_date === sunday);
+  if (!week) return err({ code: "week_not_found", start_date: sunday });
+  const item = state.items.find((i) => i.id === id);
+  if (item && item.week_id !== null && item.week_id !== week.id) {
+    return err({ code: "item_in_other_week", item_id: id, week_id: item.week_id });
+  }
+
+  const result = assignSlot({ start_date: sunday, assignments: assignmentsOf(state), items: state.items }, slot, id);
   if (!result.ok) return result;
   const change = result.value;
-  const alreadyThere = state.assignments.some(
-    (a) => a.monday === monday && a.slot === slot && a.item_id === id,
-  );
+  const alreadyThere = item?.week_id === week.id && item.code === slot;
 
   const slotEvents: Array<[string, Slot | null, Slot | null]> = [];
   if (change.displaced) slotEvents.push([change.displaced, slot, null]);
   if (!alreadyThere) slotEvents.push([id, change.movedFrom, slot]);
-  return ok(applySlotChange(state, change, slotEvents, ctx));
+  return ok(applySlotChange(state, week, change, id, slotEvents, ctx));
 }
 
-/** Clear `slot` on week `monday`; the item there becomes C, with events. */
+/** Clear `slot` on the week starting `sunday`; the item there becomes C, with events. */
 export function clearFromSlot(
   state: PlannerState,
-  monday: string,
+  sunday: string,
   slot: Slot,
   ctx: DomainContext,
-): Result<PlannerUpdate, SlotError> {
-  const occupant =
-    state.assignments.find((a) => a.monday === monday && a.slot === slot)?.item_id ?? null;
-  const result = clearSlot({ monday, ...state }, slot);
+): Result<PlannerUpdate, WeekWriteError> {
+  const week = state.weeks.find((w) => w.start_date === sunday);
+  if (!week) return err({ code: "week_not_found", start_date: sunday });
+  const assignments = assignmentsOf(state);
+  const occupant = assignments.find((a) => a.start_date === sunday && a.slot === slot)?.item_id ?? null;
+  const result = clearSlot({ start_date: sunday, assignments, items: state.items }, slot);
   if (!result.ok) return result;
-  const slotEvents: Array<[string, Slot | null, Slot | null]> = occupant
-    ? [[occupant, slot, null]]
-    : [];
-  return ok(applySlotChange(state, result.value, slotEvents, ctx));
+  const slotEvents: Array<[string, Slot | null, Slot | null]> = occupant ? [[occupant, slot, null]] : [];
+  return ok(applySlotChange(state, week, result.value, null, slotEvents, ctx));
 }

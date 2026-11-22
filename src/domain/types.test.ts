@@ -15,10 +15,14 @@ const item: Item = {
   id: "i1",
   title: "Ship board deck",
   sub: "",
+  week_id: null,
+  code: null,
+  carried_from: null,
+  carried_weeks: 0,
   notes: "",
   org: "truda",
   priority: "A",
-  target_date: "2026-11-13",
+  due_date: "2026-11-13",
   status: "open",
   move_count: 0,
   created_at: ts,
@@ -30,8 +34,8 @@ describe("itemSchema", () => {
   it("accepts a valid item", () => {
     expect(itemSchema.parse(item)).toEqual(item);
   });
-  it("accepts a null target date and an offset timestamp", () => {
-    expect(itemSchema.safeParse({ ...item, target_date: null, created_at: "2026-11-12T10:20:00-05:00" }).success).toBe(
+  it("accepts a null due date and an offset timestamp", () => {
+    expect(itemSchema.safeParse({ ...item, due_date: null, created_at: "2026-11-12T10:20:00-05:00" }).success).toBe(
       true,
     );
   });
@@ -40,7 +44,7 @@ describe("itemSchema", () => {
     ["unknown org", { org: "work" }],
     ["bad priority", { priority: "D" }],
     ["bad status", { status: "archived" }],
-    ["impossible date", { target_date: "2026-02-30" }],
+    ["impossible date", { due_date: "2026-02-30" }],
     ["negative move_count", { move_count: -1 }],
     ["fractional move_count", { move_count: 1.5 }],
     ["bad timestamp", { updated_at: "yesterday" }],
@@ -83,7 +87,7 @@ describe("slotAssignmentSchema", () => {
     expect(SLOTS[17]).toBe("B14");
   });
   it("accepts a valid assignment and rejects a bad slot", () => {
-    const a = { monday: "2026-11-08", slot: "B10", item_id: "c1", carried: false };
+    const a = { start_date: "2026-11-08", slot: "B10", item_id: "c1", carried: false };
     expect(slotAssignmentSchema.safeParse(a).success).toBe(true);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "A5" }).success).toBe(false);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "B15" }).success).toBe(false);
@@ -116,7 +120,7 @@ describe("dayPlanSchema", () => {
 
 describe("itemEventSchema", () => {
   it("validates kinds", () => {
-    const e = { id: "e1", item_id: "i1", kind: "target_moved", from: "2026-11-12", to: "2026-11-14", at: ts };
+    const e = { id: "e1", item_id: "i1", kind: "due_moved", from: "2026-11-12", to: "2026-11-14", at: ts };
     expect(itemEventSchema.safeParse(e).success).toBe(true);
     expect(itemEventSchema.safeParse({ ...e, kind: "created", from: null, to: null }).success).toBe(true);
     expect(itemEventSchema.safeParse({ ...e, kind: "deleted" }).success).toBe(false);

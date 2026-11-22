@@ -5,7 +5,7 @@
  *   #truda #theorem #arena #personal   org (aliases: #ti = theorem, #me = personal)
  *   !a !b !c                           priority
  *   !a1…!a4, !b1…!b14                  slot (priority follows the slot)
- *   fri, tomorrow, 11/20, +3d          target date
+ *   fri, tomorrow, 11/20, +3d          due date
  *
  * Anything else is the title. Problems come back in `errors`; nothing throws.
  * Tokens are whitespace-separated, so `Wow!` or `a+b` stay in the title.
@@ -20,7 +20,7 @@ export type QuickAddError =
   | { code: "unknown_org"; token: string }
   | { code: "bad_slot"; token: string }
   | { code: "slot_org_mismatch"; slot: Slot; org: OrgId; required: OrgKind }
-  | { code: "duplicate"; field: "org" | "priority" | "slot" | "target_date"; token: string }
+  | { code: "duplicate"; field: "org" | "priority" | "slot" | "due_date"; token: string }
   | { code: "priority_slot_conflict"; priority: Priority; slot: Slot }
   | { code: "empty_title" };
 
@@ -29,7 +29,7 @@ export type QuickAddResult = {
   org: OrgId | null;
   priority: Priority | null;
   slot: Slot | null;
-  target_date: IsoDate | null;
+  due_date: IsoDate | null;
   errors: QuickAddError[];
 };
 
@@ -38,7 +38,7 @@ const ALL_SLOTS: readonly string[] = [...A_SLOTS, ...B_SLOTS];
 
 /** Words handed to chrono. Whitelisted so ordinary title words aren't read as dates. */
 const WEEKDAY_RE =
-  /^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
+  /^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|sunday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
 const RELATIVE_RE = /^(today|tomorrow|tmr|tmrw)$/i;
 const OFFSET_RE = /^\+(\d{1,3})([dw])$/i;
 const MD_RE = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/;
@@ -119,7 +119,7 @@ export function parseQuickAdd(input: string, today: IsoDate): QuickAddResult {
 
     const date = parseDateToken(token, today);
     if (date) {
-      if (target) errors.push({ code: "duplicate", field: "target_date", token });
+      if (target) errors.push({ code: "duplicate", field: "due_date", token });
       else target = date;
       continue;
     }
@@ -142,5 +142,5 @@ export function parseQuickAdd(input: string, today: IsoDate): QuickAddResult {
   const joined = title.join(" ");
   if (!joined) errors.push({ code: "empty_title" });
 
-  return { title: joined, org, priority, slot, target_date: target, errors };
+  return { title: joined, org, priority, slot, due_date: target, errors };
 }

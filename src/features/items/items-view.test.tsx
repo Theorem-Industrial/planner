@@ -12,10 +12,14 @@ const TODAY = "2026-11-12";
 function item(over: Partial<Item> & Pick<Item, "id" | "title">): Item {
   return {
     sub: "",
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
     notes: "",
     org: "truda",
     priority: "C",
-    target_date: null,
+    due_date: null,
     status: "open",
     move_count: 0,
     created_at: "2026-11-01T00:00:00.000Z",
@@ -26,9 +30,9 @@ function item(over: Partial<Item> & Pick<Item, "id" | "title">): Item {
 }
 
 const ITEMS: Item[] = [
-  item({ id: "a", title: "Board deck", priority: "A", org: "theorem", target_date: "2026-11-10", move_count: 2 }),
-  item({ id: "b", title: "Hire designer", priority: "B", org: "truda", target_date: "2026-11-20" }),
-  item({ id: "c", title: "Buy shoes", priority: "C", org: "personal", target_date: TODAY }),
+  item({ id: "a", title: "Board deck", priority: "A", org: "theorem", due_date: "2026-11-10", move_count: 2 }),
+  item({ id: "b", title: "Hire designer", priority: "B", org: "truda", due_date: "2026-11-20" }),
+  item({ id: "c", title: "Buy shoes", priority: "C", org: "personal", due_date: TODAY }),
   item({ id: "d", title: "Old thing", priority: "C", status: "done" }),
 ];
 
@@ -98,7 +102,7 @@ describe("ItemsView", () => {
     expect(within(nav).getByRole("link", { name: "All" })).toHaveAttribute("href", "/items");
   });
 
-  it("marks overdue target dates red, but not today or future", () => {
+  it("marks overdue due dates red, but not today or future", () => {
     render(<ItemsView items={ITEMS} today={TODAY} onDone={ok} onDrop={ok} />);
     const chips = screen.getAllByTestId("target-chip");
     const byText = (t: string) => chips.find((c) => c.textContent === t)!;

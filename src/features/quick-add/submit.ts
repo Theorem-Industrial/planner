@@ -33,15 +33,15 @@ export async function submitQuickAdd(
   const created = await store.createItem({
     title: parsed.title,
     org: parsed.org ?? defaultOrg,
-    target_date: parsed.target_date,
+    due_date: parsed.due_date,
   });
   if (!created.ok) return { ok: false, errors: [], storeError: created.error };
 
   if (parsed.slot) {
-    const monday = sundayOf(today);
-    const started = await store.startWeek(monday); // no-op when the week exists
+    const sunday = sundayOf(today);
+    const started = await store.startWeek(sunday); // no-op when the week exists
     const assigned = started.ok
-      ? await store.assignSlot(monday, parsed.slot, created.value.id)
+      ? await store.assignSlot(sunday, parsed.slot, created.value.id)
       : started;
     if (!assigned.ok) {
       // Don't leave a half-created item behind when the slot is refused.

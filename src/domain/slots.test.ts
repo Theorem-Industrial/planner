@@ -19,8 +19,8 @@ import {
 import { SLOTS, type Item, type Slot, type SlotAssignment } from "./types";
 import type { OrgId } from "./orgs";
 
-const MONDAY = "2026-11-09";
-const NEXT_MONDAY = "2026-11-16";
+const SUNDAY = "2026-11-09";
+const NEXT_SUNDAY = "2026-11-16";
 const TS = "2026-11-09T09:00:00.000Z";
 
 function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
@@ -28,10 +28,14 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
     id,
     title: id,
     sub: "",
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
     notes: "",
     org,
     priority: "C",
-    target_date: null,
+    due_date: null,
     status: "open",
     move_count: 0,
     created_at: TS,
@@ -42,7 +46,7 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
 }
 
 function at(slot: Slot, id: string, extra: Partial<SlotAssignment> = {}): SlotAssignment {
-  return { monday: MONDAY, slot, item_id: id, carried: false, ...extra };
+  return { start_date: SUNDAY, slot, item_id: id, carried: false, ...extra };
 }
 
 const ITEMS: Item[] = [
@@ -56,7 +60,7 @@ const ITEMS: Item[] = [
 ];
 
 function state(assignments: SlotAssignment[] = [], items: Item[] = ITEMS): WeekSlotState {
-  return { monday: MONDAY, assignments, items };
+  return { start_date: SUNDAY, assignments, items };
 }
 
 /** Narrow a result to its value, failing the test if it's an error. */
@@ -67,7 +71,7 @@ function value(r: SlotResult) {
 
 function slotsOf(assignments: SlotAssignment[]) {
   return Object.fromEntries(
-    assignments.filter((a) => a.monday === MONDAY).map((a) => [a.slot, a.item_id]),
+    assignments.filter((a) => a.start_date === SUNDAY).map((a) => [a.slot, a.item_id]),
   );
 }
 
@@ -228,7 +232,7 @@ describe("assignSlot", () => {
     });
 
     it("leaves other weeks alone", () => {
-      const other = { monday: NEXT_MONDAY, slot: "A1" as const, item_id: "biz1", carried: true };
+      const other = { start_date: NEXT_SUNDAY, slot: "A1" as const, item_id: "biz1", carried: true };
       const v = value(assignSlot(state([other, at("A1", "biz2")]), "A2", "biz1"));
       expect(v.assignments).toContainEqual(other);
       expect(v.movedFrom).toBeNull();
@@ -319,7 +323,7 @@ describe("clearSlot", () => {
   });
 
   it("only clears the given week", () => {
-    const other = { monday: NEXT_MONDAY, slot: "A1" as const, item_id: "biz1", carried: true };
+    const other = { start_date: NEXT_SUNDAY, slot: "A1" as const, item_id: "biz1", carried: true };
     const v = value(clearSlot(state([at("A1", "biz1"), other]), "A1"));
     expect(v.assignments).toEqual([other]);
   });
@@ -327,7 +331,7 @@ describe("clearSlot", () => {
 
 describe("lookups and checkSlot", () => {
   it("finds an id's slot and a slot's occupant this week", () => {
-    const s = state([at("A1", "biz1"), { monday: NEXT_MONDAY, slot: "B1", item_id: "me1", carried: false }]);
+    const s = state([at("A1", "biz1"), { start_date: NEXT_SUNDAY, slot: "B1", item_id: "me1", carried: false }]);
     expect(slotOf(s, "biz1")).toBe("A1");
     expect(slotOf(s, "me1")).toBeNull();
     expect(occupantOf(s, "A1")).toBe("biz1");

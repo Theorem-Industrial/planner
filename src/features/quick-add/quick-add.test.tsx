@@ -65,7 +65,7 @@ describe("QuickAdd", () => {
   it("keeps the sheet open and shows the error when saving is refused", async () => {
     const onSave = vi
       .fn<() => Promise<QuickAddOutcome>>()
-      .mockResolvedValue({ ok: false, errors: [], storeError: { code: "week_not_found", monday: "x" } });
+      .mockResolvedValue({ ok: false, errors: [], storeError: { code: "week_not_found", start_date: "x" } });
     const { user } = setup(onSave);
     await user.keyboard("n");
     await user.type(screen.getByRole("textbox", { name: "Quick add" }), "Thing");

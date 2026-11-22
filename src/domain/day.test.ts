@@ -31,10 +31,14 @@ function item(id: string, extra: Partial<Item> = {}, org: OrgId = "theorem"): It
     id,
     title: id,
     sub: "",
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
     notes: "",
     org,
     priority: "C",
-    target_date: null,
+    due_date: null,
     status: "open",
     move_count: 0,
     created_at: TS,
@@ -44,8 +48,8 @@ function item(id: string, extra: Partial<Item> = {}, org: OrgId = "theorem"): It
   };
 }
 
-function at(slot: Slot, id: string, monday = MON): SlotAssignment {
-  return { monday, slot, item_id: id, carried: false };
+function at(slot: Slot, id: string, sunday = MON): SlotAssignment {
+  return { start_date: sunday, slot, item_id: id, carried: false };
 }
 
 function done(id: string, completedAt: string, extra: Partial<Item> = {}): Item {
@@ -71,11 +75,11 @@ const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
 describe("suggestTop3 order", () => {
   // One item per bucket, assigned so slot order alone would give the reverse.
   const items = [
-    item("otherB", { target_date: null }),
-    item("dueB", { target_date: THU }),
-    item("otherA", { target_date: "2026-11-20" }, "personal"),
-    item("todayA", { target_date: THU }, "personal"),
-    item("overdueA", { target_date: "2026-11-10" }),
+    item("otherB", { due_date: null }),
+    item("dueB", { due_date: THU }),
+    item("otherA", { due_date: "2026-11-20" }, "personal"),
+    item("todayA", { due_date: THU }, "personal"),
+    item("overdueA", { due_date: "2026-11-10" }),
   ];
   const assignments = [
     at("A1", "otherA"), // org doesn't matter to the suggestion; slot does
@@ -107,7 +111,7 @@ describe("suggestTop3 order", () => {
   });
 
   it("puts B due today or overdue ahead of other B", () => {
-    const bs = [item("b1"), item("b2", { target_date: "2026-11-05" }), item("b3", { target_date: THU })];
+    const bs = [item("b1"), item("b2", { due_date: "2026-11-05" }), item("b3", { due_date: THU })];
     const as = [at("B1", "b1"), at("B5", "b2"), at("B9", "b3")];
     expect(ids(suggestTop3(bs, as, THU))).toEqual(["b2", "b3", "b1"]);
   });
@@ -119,7 +123,7 @@ describe("suggestTop3 order", () => {
   });
 
   it("treats a future-dated A as other A, still ahead of any B", () => {
-    const xs = [item("a", { target_date: "2026-12-01" }), item("b", { target_date: "2026-11-01" })];
+    const xs = [item("a", { due_date: "2026-12-01" }), item("b", { due_date: "2026-11-01" })];
     expect(ids(suggestTop3(xs, [at("A1", "a"), at("B1", "b")], THU))).toEqual(["a", "b"]);
   });
 });
@@ -127,29 +131,29 @@ describe("suggestTop3 order", () => {
 describe("suggestTop3 ties", () => {
   it("overdue A: most overdue first, then slot order", () => {
     const xs = [
-      item("x", { target_date: "2026-11-11" }),
-      item("y", { target_date: "2026-11-01" }),
-      item("z", { target_date: "2026-11-11" }),
+      item("x", { due_date: "2026-11-11" }),
+      item("y", { due_date: "2026-11-01" }),
+      item("z", { due_date: "2026-11-11" }),
     ];
     const as = [at("A1", "z"), at("A2", "x"), at("A4", "y")];
     expect(ids(suggestTop3(xs, as, THU))).toEqual(["y", "z", "x"]);
   });
 
   it("A due today: slot order", () => {
-    const xs = [item("p", { target_date: THU }), item("q", { target_date: THU })];
+    const xs = [item("p", { due_date: THU }), item("q", { due_date: THU })];
     expect(ids(suggestTop3(xs, [at("A4", "p"), at("A2", "q")], THU))).toEqual(["q", "p"]);
   });
 
   it("other A: slot order regardless of date", () => {
-    const xs = [item("late", { target_date: "2026-11-14" }), item("nodate")];
+    const xs = [item("late", { due_date: "2026-11-14" }), item("nodate")];
     expect(ids(suggestTop3(xs, [at("A3", "late"), at("A1", "nodate")], THU))).toEqual(["nodate", "late"]);
   });
 
   it("B due/overdue: earliest date first, then slot order", () => {
     const xs = [
-      item("m", { target_date: THU }),
-      item("n", { target_date: "2026-11-10" }),
-      item("o", { target_date: THU }),
+      item("m", { due_date: THU }),
+      item("n", { due_date: "2026-11-10" }),
+      item("o", { due_date: THU }),
     ];
     const as = [at("B8", "m"), at("B9", "n"), at("B3", "o")];
     expect(ids(suggestTop3(xs, as, THU))).toEqual(["n", "o", "m"]);
@@ -169,7 +173,7 @@ describe("suggestTop3 filters", () => {
       item("doneA", { status: "done", completed_at: TS }),
       item("droppedA", { status: "dropped" }),
       item("lastWeek"),
-      item("unslotted", { priority: "A", target_date: "2026-11-01" }),
+      item("unslotted", { priority: "A", due_date: "2026-11-01" }),
       item("keep"),
     ];
     const as = [
@@ -391,9 +395,9 @@ describe("recentWeekAverages", () => {
     ];
     const r = recentWeekAverages(plans, MON, []);
     expect(r).toHaveLength(8);
-    expect(r[0]!.monday).toBe("2026-09-20");
-    expect(r[7]).toEqual({ monday: MON, average: 0.5 });
-    expect(r[6]).toEqual({ monday: "2026-11-01", average: 1 });
+    expect(r[0]!.sunday).toBe("2026-09-20");
+    expect(r[7]).toEqual({ sunday: MON, average: 0.5 });
+    expect(r[6]).toEqual({ sunday: "2026-11-01", average: 1 });
     expect(r[5]!.average).toBeNull();
   });
 });
@@ -403,10 +407,14 @@ describe("restOfDay", () => {
     id,
     title: id,
     sub: "",
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
     notes: "",
     org,
     priority: "C",
-    target_date: target,
+    due_date: target,
     status,
     move_count: 0,
     created_at: TS,

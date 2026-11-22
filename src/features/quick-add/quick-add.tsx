@@ -149,7 +149,7 @@ export function QuickAdd({ defaultOrg, onSave = quickAddAction, today }: Props) 
                   <span className={chip}>{getOrg(org).label}</span>
                   {parsed.slot && <span className={chip}>{parsed.slot}</span>}
                   {parsed.priority && !parsed.slot && <span className={chip}>Priority {parsed.priority}</span>}
-                  {parsed.target_date && <span className={chip}>{parsed.target_date}</span>}
+                  {parsed.due_date && <span className={chip}>{parsed.due_date}</span>}
                 </>
               )}
             </div>

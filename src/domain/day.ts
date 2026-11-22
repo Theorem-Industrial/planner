@@ -42,7 +42,7 @@ const slotRank = (slot: Slot) => SLOTS.indexOf(slot);
 
 /**
  * Ties inside a bucket:
- * - overdue A and B due/overdue: earliest target date first (most overdue
+ * - overdue A and B due/overdue: earliest due date first (most overdue
  *   leads), then slot order;
  * - everything else: slot order (A1 → A4, and B1 → B9 is F1 → F3).
  * Slots are unique per week, so slot order always settles the tie.
@@ -51,8 +51,8 @@ function compareSuggestions(a: Suggestion, b: Suggestion): number {
   const byBucket = SUGGESTION_BUCKETS.indexOf(a.bucket) - SUGGESTION_BUCKETS.indexOf(b.bucket);
   if (byBucket !== 0) return byBucket;
   if (a.bucket === "overdue_a" || a.bucket === "b_due_or_overdue") {
-    // Both have a target date in these buckets.
-    const byDate = compareDates(a.item.target_date!, b.item.target_date!);
+    // Both have a due date in these buckets.
+    const byDate = compareDates(a.item.due_date!, b.item.due_date!);
     if (byDate !== 0) return byDate;
   }
   return slotRank(a.slot) - slotRank(b.slot);
@@ -67,14 +67,14 @@ export function rankCandidates(
   assignments: readonly SlotAssignment[],
   date: string,
 ): Suggestion[] {
-  const monday = sundayOf(date);
+  const sunday = sundayOf(date);
   const byId = new Map(items.map((i) => [i.id, i]));
   const out: Suggestion[] = [];
   for (const a of assignments) {
-    if (a.monday !== monday) continue;
+    if (a.start_date !== sunday) continue;
     const item = byId.get(a.item_id);
     if (!item || item.status !== "open") continue;
-    out.push({ item, slot: a.slot, bucket: bucketFor(a.slot, item.target_date, date) });
+    out.push({ item, slot: a.slot, bucket: bucketFor(a.slot, item.due_date, date) });
   }
   return out.sort(compareSuggestions);
 }
@@ -234,7 +234,7 @@ export function isFlagged(value: number | null): boolean {
 
 export type TrendDay = { date: string; value: number | null; flagged: boolean };
 export type WeekTrend = {
-  monday: string;
+  sunday: string;
   /** Sunday … Saturday; `value` is null for "no plan". */
   days: TrendDay[];
   /** Mean of the planned days, or null when no day has a plan. */
@@ -244,16 +244,16 @@ export type WeekTrend = {
 };
 
 /**
- * The 7 daily signal:noise values for the week starting `monday`, the average
+ * The 7 daily signal:noise values for the week starting `sunday`, the average
  * of the planned days and the flagged days. "No plan" days are null and don't
  * pull the average down. Needs `items` to tell when each item was completed.
  */
 export function weekTrend(
   plans: readonly DayPlan[],
-  monday: string,
+  sunday: string,
   items: readonly Item[],
 ): WeekTrend {
-  const days = weekDays(monday).map((date): TrendDay => {
+  const days = weekDays(sunday).map((date): TrendDay => {
     const plan = plans.find((p) => p.date === date && p.status === "confirmed");
     const value = signalNoise(plan, items, date);
     return { date, value, flagged: isFlagged(value) };
@@ -261,7 +261,7 @@ export function weekTrend(
   const planned = days.flatMap((d) => (d.value === null ? [] : [d.value]));
   const average = planned.length ? planned.reduce((s, v) => s + v, 0) / planned.length : null;
   return {
-    monday,
+    sunday,
     days,
     average,
     flagged: days.filter((d) => d.flagged).map((d) => d.date),
@@ -271,18 +271,18 @@ export function weekTrend(
 export const TREND_WEEKS = 8;
 
 /**
- * Weekly averages for the `count` weeks ending with the week of `monday`
+ * Weekly averages for the `count` weeks ending with the week of `sunday`
  * (oldest first). Weeks without any confirmed plan have a null average.
  */
 export function recentWeekAverages(
   plans: readonly DayPlan[],
-  monday: string,
+  sunday: string,
   items: readonly Item[],
   count: number = TREND_WEEKS,
-): { monday: string; average: number | null }[] {
+): { sunday: string; average: number | null }[] {
   return Array.from({ length: count }, (_, i) => {
-    const m = addDays(monday, -7 * (count - 1 - i));
-    return { monday: m, average: weekTrend(plans, m, items).average };
+    const m = addDays(sunday, -7 * (count - 1 - i));
+    return { sunday: m, average: weekTrend(plans, m, items).average };
   });
 }
 
@@ -291,20 +291,20 @@ export function recentWeekAverages(
 export type OrgGroup = { org: OrgId; items: Item[] };
 
 /**
- * "The rest of the day" (§2): open items with a target date on or before
+ * "The rest of the day" (§2): open items with a due date on or before
  * `date`, minus anything already in the plan's top 3, grouped by org in config
- * order. Within a group the oldest target date leads (most overdue first).
+ * order. Within a group the oldest due date leads (most overdue first).
  * Empty orgs are left out.
  */
 export function restOfDay(items: readonly Item[], plan: DayPlan | null | undefined, date: string): OrgGroup[] {
   const inTop = new Set((plan?.entries ?? []).flatMap((e) => (e.item_id ? [e.item_id] : [])));
   const due = items.filter(
-    (i) => i.status === "open" && i.target_date != null && compareDates(i.target_date, date) <= 0 && !inTop.has(i.id),
+    (i) => i.status === "open" && i.due_date != null && compareDates(i.due_date, date) <= 0 && !inTop.has(i.id),
   );
   return ORGS.flatMap((o) => {
     const group = due
       .filter((i) => i.org === o.id)
-      .sort((a, b) => compareDates(a.target_date!, b.target_date!));
+      .sort((a, b) => compareDates(a.due_date!, b.due_date!));
     return group.length ? [{ org: o.id, items: group }] : [];
   });
 }

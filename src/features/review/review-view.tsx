@@ -5,7 +5,7 @@ import type { DayPlan, Item, Week } from "@/domain/types";
 import { Card, Chip } from "@/ui";
 
 export type ReviewViewProps = {
-  monday: string;
+  sunday: string;
   /** Day plans covering at least the last 8 weeks up to the end of this week. */
   plans: DayPlan[];
   items: Item[];
@@ -22,9 +22,9 @@ const BAR_H = 100;
 const SLOT = W / 7;
 const BAR_W = 28;
 
-export function ReviewView({ monday, plans, items, weeks }: ReviewViewProps) {
-  const trend = weekTrend(plans, monday, items);
-  const recent = recentWeekAverages(plans, monday, items);
+export function ReviewView({ sunday, plans, items, weeks }: ReviewViewProps) {
+  const trend = weekTrend(plans, sunday, items);
+  const recent = recentWeekAverages(plans, sunday, items);
   const history = weeks
     .filter((w) => w.board_check !== null)
     .sort((a, b) => b.start_date.localeCompare(a.start_date));
@@ -32,12 +32,12 @@ export function ReviewView({ monday, plans, items, weeks }: ReviewViewProps) {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Review · week of {monday}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Review · week of {sunday}</h2>
         <nav aria-label="Review navigation" className="flex gap-1">
-          <Link href={`/review/${addDays(monday, -7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
+          <Link href={`/review/${addDays(sunday, -7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
             ← Prev
           </Link>
-          <Link href={`/review/${addDays(monday, 7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
+          <Link href={`/review/${addDays(sunday, 7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
             Next →
           </Link>
         </nav>
@@ -119,8 +119,8 @@ export function ReviewView({ monday, plans, items, weeks }: ReviewViewProps) {
         </h3>
         <ul className="flex flex-col gap-1">
           {[...recent].reverse().map((w) => (
-            <li key={w.monday} className="flex min-h-11 items-center justify-between rounded-lg border border-line bg-surface px-3 text-sm">
-              <Link href={`/review/${w.monday}`}>{w.monday}</Link>
+            <li key={w.sunday} className="flex min-h-11 items-center justify-between rounded-lg border border-line bg-surface px-3 text-sm">
+              <Link href={`/review/${w.sunday}`}>{w.sunday}</Link>
               <span className={w.average === null ? "text-ink-muted" : w.average < FLAG_THRESHOLD ? "text-danger" : ""}>
                 {pct(w.average)}
               </span>

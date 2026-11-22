@@ -8,13 +8,13 @@ import { setBoardCheckAction, type BoardCheckOutcome } from "./actions";
 export const BOARD_QUESTION = "Would I be embarrassed to share my top 2 business A's with my board?";
 
 export type BoardCheckCardProps = {
-  monday: string;
+  sunday: string;
   boardCheck: BoardCheck | null;
-  onSave?: (input: { monday: string; passed: boolean; notes: string }) => Promise<BoardCheckOutcome>;
+  onSave?: (input: { sunday: string; passed: boolean; notes: string }) => Promise<BoardCheckOutcome>;
 };
 
 /** The weekly board check, shown next to A1–A2: pass or fail plus notes. */
-export function BoardCheckCard({ monday, boardCheck: initial, onSave = setBoardCheckAction }: BoardCheckCardProps) {
+export function BoardCheckCard({ sunday, boardCheck: initial, onSave = setBoardCheckAction }: BoardCheckCardProps) {
   const [saved, setSaved] = useState(initial);
   const [passed, setPassed] = useState<boolean | null>(initial ? initial.passed : null);
   const [notes, setNotes] = useState(initial?.notes ?? "");
@@ -27,7 +27,7 @@ export function BoardCheckCard({ monday, boardCheck: initial, onSave = setBoardC
     setError(null);
     setBusy(true);
     try {
-      const r = await onSave({ monday, passed, notes });
+      const r = await onSave({ sunday, passed, notes });
       if (!r.ok) return setError(r.message);
       setSaved(r.boardCheck);
     } catch {

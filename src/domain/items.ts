@@ -1,9 +1,9 @@
 /**
- * Item lifecycle (ARCHITECTURE §1): create, edit, status, target date moves,
+ * Item lifecycle (ARCHITECTURE §1): create, edit, status, due date moves,
  * and applying priority changes from the slot rules. Every function returns a
  * new item plus the ItemEvents it caused; inputs are never mutated.
  *
- * Moves: pushing `target_date` later increments `move_count`. Setting a first
+ * Moves: pushing `due_date` later increments `move_count`. Setting a first
  * date, pulling it earlier or clearing it doesn't count.
  */
 import { compareDates } from "./dates";
@@ -21,7 +21,7 @@ export type NewItem = {
   notes?: string;
   /** Defaults to C. A and B normally come from assigning a slot. */
   priority?: Priority;
-  target_date?: string | null;
+  due_date?: string | null;
 };
 
 /** A new open item with `move_count` 0, plus its `created` event. */
@@ -33,35 +33,39 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
     notes: input.notes ?? "",
     org: input.org,
     priority: input.priority ?? "C",
-    target_date: input.target_date ?? null,
+    due_date: input.due_date ?? null,
     status: "open",
     move_count: 0,
     created_at: ctx.now,
     updated_at: ctx.now,
     completed_at: null,
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
   };
   return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
 }
 
 /**
- * Set or clear the target date.
- * - Later than the current date → `move_count + 1`, `target_moved` event.
- * - Earlier, first set, or cleared → `move_count` unchanged, `target_changed` event.
+ * Set or clear the due date.
+ * - Later than the current date → `move_count + 1`, `due_moved` event.
+ * - Earlier, first set, or cleared → `move_count` unchanged, `due_changed` event.
  * - Same date → no change, no event.
  */
-export function setTargetDate(item: Item, date: string | null, ctx: DomainContext): ItemUpdate {
-  const from = item.target_date;
+export function setDueDate(item: Item, date: string | null, ctx: DomainContext): ItemUpdate {
+  const from = item.due_date;
   if (from === date) return { item, events: [] };
 
   const later = from !== null && date !== null && compareDates(date, from) > 0;
   return {
     item: {
       ...item,
-      target_date: date,
+      due_date: date,
       move_count: later ? item.move_count + 1 : item.move_count,
       updated_at: ctx.now,
     },
-    events: [itemEvent(ctx, item.id, later ? "target_moved" : "target_changed", from, date)],
+    events: [itemEvent(ctx, item.id, later ? "due_moved" : "due_changed", from, date)],
   };
 }
 

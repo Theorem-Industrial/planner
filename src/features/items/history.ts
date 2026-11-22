@@ -21,12 +21,12 @@ export function describeEvent(e: ItemEvent): string {
   switch (e.kind) {
     case "created":
       return "Created";
-    case "target_moved":
+    case "due_moved":
       return `pushed from ${shortDate(e.from)} → ${shortDate(e.to)}`;
-    case "target_changed":
-      if (!e.to) return "Target date cleared";
-      if (!e.from) return `Target date set to ${shortDate(e.to)}`;
-      return `Target date changed ${shortDate(e.from)} → ${shortDate(e.to)}`;
+    case "due_changed":
+      if (!e.to) return "Due date cleared";
+      if (!e.from) return `Due date set to ${shortDate(e.to)}`;
+      return `Due date changed ${shortDate(e.from)} → ${shortDate(e.to)}`;
     case "priority_changed":
       return `Priority ${e.from ?? "none"} → ${e.to ?? "none"}`;
     case "status_changed":

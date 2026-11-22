@@ -98,9 +98,9 @@ export function ItemsView({
                   />
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                     <Chip org={item.org} />
-                    {item.target_date && (
-                      <Chip tone={isOverdue(item.target_date, today) ? "danger" : "neutral"} data-testid="target-chip">
-                        {item.target_date}
+                    {item.due_date && (
+                      <Chip tone={isOverdue(item.due_date, today) ? "danger" : "neutral"} data-testid="target-chip">
+                        {item.due_date}
                       </Chip>
                     )}
                     {item.move_count > 0 && (

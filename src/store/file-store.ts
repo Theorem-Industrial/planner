@@ -15,13 +15,13 @@ import {
   dayPlanSchema,
   itemEventSchema,
   itemSchema,
-  slotAssignmentSchema,
   weekSchema,
 } from "../domain/types";
 import { createMemoryStore, type MemorySnapshot, type MemoryStoreOptions } from "./memory-store";
 import type { PlannerStore } from "./planner-store";
 
-export const FILE_SCHEMA_VERSION = 1;
+/** 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored. */
+export const FILE_SCHEMA_VERSION = 2;
 export const DEFAULT_DATA_FILE = ".data/planner.json";
 
 export class StoreFileError extends Error {
@@ -39,7 +39,6 @@ const fileSchema = z.object({
   counter: z.number().int().nonnegative(),
   items: z.array(itemSchema),
   weeks: z.array(weekSchema),
-  assignments: z.array(slotAssignmentSchema),
   events: z.array(itemEventSchema),
   plans: z.array(dayPlanSchema),
 });
@@ -52,7 +51,6 @@ export type FileStoreOptions = MemoryStoreOptions & {
 const EMPTY: MemorySnapshot = {
   items: [],
   weeks: [],
-  assignments: [],
   events: [],
   plans: [],
   counter: 0,

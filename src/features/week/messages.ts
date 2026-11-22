@@ -7,6 +7,8 @@ export function describeError(e: StoreError): string {
       return `${e.slot} only takes ${e.required} items, and this one is ${e.actual}.`;
     case "item_not_open":
       return `That item is ${"status" in e ? e.status : "not open"}, so it can't hold a slot.`;
+    case "item_in_other_week":
+      return "That item belongs to another week. Open items carry over when a week starts.";
     case "not_found":
       return "That item no longer exists.";
     case "duplicate_item":

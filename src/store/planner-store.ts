@@ -31,7 +31,8 @@ export type StoreError =
   | StartWeekError
   | DayPlanError
   | { code: "invalid"; message: string }
-  | { code: "week_not_found"; monday: string }
+  | { code: "week_not_found"; start_date: string }
+  | { code: "item_in_other_week"; item_id: string; week_id: string }
   | { code: "plan_not_found"; date: string };
 
 export type StoreResult<T> = Result<T, StoreError>;
@@ -45,7 +46,7 @@ export type NewItemInput = {
   /** Sub line; for a B1–B5 connection, the ask. */
   sub?: string;
   notes?: string;
-  target_date?: string | null;
+  due_date?: string | null;
 };
 
 /**
@@ -57,7 +58,7 @@ export type ItemPatch = {
   sub?: string;
   notes?: string;
   org?: OrgId;
-  target_date?: string | null;
+  due_date?: string | null;
   status?: ItemStatus;
 };
 
@@ -65,11 +66,11 @@ export type ItemFilter = {
   org?: OrgId;
   priority?: Priority;
   status?: ItemStatus;
-  /** Inclusive bounds on `target_date`. Items without a date never match a bound. */
-  target_from?: string;
-  target_to?: string;
-  /** true: only items with no target date. */
-  no_target_date?: boolean;
+  /** Inclusive bounds on `due_date`. Items without a date never match a bound. */
+  due_from?: string;
+  due_to?: string;
+  /** true: only items with no due date. */
+  no_due_date?: boolean;
 };
 
 // ---------- weeks ----------
@@ -101,24 +102,24 @@ export interface PlannerStore {
 
   // weeks and slots
   /** null when the week hasn't been started. */
-  getWeek(monday: string): Promise<WeekView | null>;
+  getWeek(sunday: string): Promise<WeekView | null>;
   /** Oldest first. */
   listWeeks(): Promise<Week[]>;
   /** Creates the week with carry-over; a no-op when it already exists. */
-  startWeek(monday: string): Promise<StoreResult<StartedWeek>>;
+  startWeek(sunday: string): Promise<StoreResult<StartedWeek>>;
   /** Moves the item into the slot; displaced items become C. */
-  assignSlot(monday: string, slot: Slot, id: string): Promise<StoreResult<WeekView>>;
+  assignSlot(sunday: string, slot: Slot, id: string): Promise<StoreResult<WeekView>>;
   /** Empties the slot; its item becomes C. */
-  clearSlot(monday: string, slot: Slot): Promise<StoreResult<WeekView>>;
+  clearSlot(sunday: string, slot: Slot): Promise<StoreResult<WeekView>>;
   /** An empty or null name removes the focus area. */
   setFocusAreaName(
-    monday: string,
+    sunday: string,
     position: FocusAreaPosition,
     name: string | null,
   ): Promise<StoreResult<WeekView>>;
   /** Pass/fail plus notes; answering again replaces the earlier answer. */
   setBoardCheck(
-    monday: string,
+    sunday: string,
     answer: { passed: boolean; notes: string },
   ): Promise<StoreResult<BoardCheck>>;
 

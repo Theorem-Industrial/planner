@@ -16,7 +16,7 @@ vi.mock("./actions", () => ({
   setBoardCheckAction: vi.fn(),
 }));
 
-const MONDAY = "2026-11-08";
+const SUNDAY = "2026-11-08";
 
 async function setup() {
   const store: PlannerStore = createMemoryStore();
@@ -30,7 +30,7 @@ async function setup() {
     await mk("Ship invoices", "truda"),
     await mk("Dentist", "personal"),
   ];
-  const started = await store.startWeek(MONDAY);
+  const started = await store.startWeek(SUNDAY);
   if (!started.ok) throw new Error("setup");
 
   const out = async (
@@ -40,23 +40,23 @@ async function setup() {
     r.ok ? { ok: true, ...(r.value as StoreWeek), displacedId } : { ok: false, message: describeError(r.error) };
 
   const props = {
-    monday: MONDAY,
+    sunday: SUNDAY,
     week: started.value.week,
     assignments: started.value.assignments,
     items,
-    onAssign: async ({ slot, id }: { monday: string; slot: never; id: string }) => {
-      const before = await store.getWeek(MONDAY);
+    onAssign: async ({ slot, id }: { sunday: string; slot: never; id: string }) => {
+      const before = await store.getWeek(SUNDAY);
       const occ = before?.assignments.find((a) => a.slot === slot)?.item_id ?? null;
-      return out(await store.assignSlot(MONDAY, slot, id), occ && occ !== id ? occ : null);
+      return out(await store.assignSlot(SUNDAY, slot, id), occ && occ !== id ? occ : null);
     },
-    onClear: async ({ slot }: { monday: string; slot: Slot }) => out(await store.clearSlot(MONDAY, slot)),
-    onAddItem: async ({ slot, title, org, sub }: { monday: string; slot: Slot; title: string; org: "truda" | "theorem" | "arena" | "personal"; sub: string }) => {
+    onClear: async ({ slot }: { sunday: string; slot: Slot }) => out(await store.clearSlot(SUNDAY, slot)),
+    onAddItem: async ({ slot, title, org, sub }: { sunday: string; slot: Slot; title: string; org: "truda" | "theorem" | "arena" | "personal"; sub: string }) => {
       const created = await store.createItem({ title, org, sub });
       if (!created.ok) return { ok: false as const, message: describeError(created.error) };
-      return out(await store.assignSlot(MONDAY, slot, created.value.id));
+      return out(await store.assignSlot(SUNDAY, slot, created.value.id));
     },
-    onRename: async ({ position, name }: { monday: string; position: 1 | 2 | 3; name: string }) =>
-      out(await store.setFocusAreaName(MONDAY, position, name || null)),
+    onRename: async ({ position, name }: { sunday: string; position: 1 | 2 | 3; name: string }) =>
+      out(await store.setFocusAreaName(SUNDAY, position, name || null)),
   };
   return { store, items, props };
 }
@@ -80,7 +80,7 @@ describe("WeekView", () => {
     await user.click(within(dialog).getByRole("button", { name: /Board deck/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /^A1: Board deck/ })).toBeInTheDocument();
-    expect((await store.getWeek(MONDAY))?.assignments).toEqual([
+    expect((await store.getWeek(SUNDAY))?.assignments).toEqual([
       expect.objectContaining({ slot: "A1" }),
     ]);
   });
@@ -110,7 +110,7 @@ describe("WeekView", () => {
   });
 
   async function seedA1(props: Awaited<ReturnType<typeof setup>>["props"], items: Item[]) {
-    const w = await props.onAssign({ monday: MONDAY, slot: "A1" as never, id: items[0]!.id });
+    const w = await props.onAssign({ sunday: SUNDAY, slot: "A1" as never, id: items[0]!.id });
     if (!w.ok) throw new Error("setup");
     return { ...props, assignments: w.assignments, week: w.week };
   }
@@ -133,7 +133,7 @@ describe("WeekView", () => {
     await user.keyboard("{ArrowDown}");
     await user.keyboard(" ");
     expect(await screen.findByRole("button", { name: /^A2: Board deck/ })).toBeInTheDocument();
-    expect((await store.getWeek(MONDAY))?.assignments).toEqual([expect.objectContaining({ slot: "A2" })]);
+    expect((await store.getWeek(SUNDAY))?.assignments).toEqual([expect.objectContaining({ slot: "A2" })]);
   });
 
   it("clears a slot by moving to the clear zone with the keyboard", async () => {
@@ -146,7 +146,7 @@ describe("WeekView", () => {
     await user.keyboard("{ArrowDown>20/}");
     await user.keyboard(" ");
     expect(await screen.findByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
-    expect((await store.getWeek(MONDAY))?.assignments).toEqual([]);
+    expect((await store.getWeek(SUNDAY))?.assignments).toEqual([]);
   });
 
   it("lists connections (B1–B5) before the focus areas (B6–B14)", async () => {
@@ -175,7 +175,7 @@ describe("WeekView", () => {
     expect(row).toHaveTextContent("Intro to the CFO");
     const created = (await store.listItems()).find((i) => i.title === "Sam Lee")!;
     expect(created).toMatchObject({ sub: "Intro to the CFO", priority: "B" });
-    expect((await store.getWeek(MONDAY))?.assignments).toEqual([expect.objectContaining({ slot: "B1", item_id: created.id })]);
+    expect((await store.getWeek(SUNDAY))?.assignments).toEqual([expect.objectContaining({ slot: "B1", item_id: created.id })]);
   });
 
   it("edits a focus-area name", async () => {
@@ -185,7 +185,7 @@ describe("WeekView", () => {
     const input = screen.getByLabelText("Focus area 2 name");
     await user.type(input, "Hiring{Enter}");
     await waitFor(async () =>
-      expect((await store.getWeek(MONDAY))?.week.focus_areas).toEqual([{ position: 2, name: "Hiring" }]),
+      expect((await store.getWeek(SUNDAY))?.week.focus_areas).toEqual([{ position: 2, name: "Hiring" }]),
     );
     expect(input).toHaveValue("Hiring");
   });

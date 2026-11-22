@@ -77,7 +77,7 @@ const cases: Case[] = [
   { name: "+2w", input: "x +2w", date: "2026-11-26" },
   { name: "+0d is today", input: "x +0d", date: "2026-11-12" },
   { name: "+3d crosses a month", input: "x +20d", date: "2026-12-02" },
-  { name: "second date is a duplicate", input: "x fri tomorrow", date: "2026-11-13", errors: [{ code: "duplicate", field: "target_date" }] },
+  { name: "second date is a duplicate", input: "x fri tomorrow", date: "2026-11-13", errors: [{ code: "duplicate", field: "due_date" }] },
   { name: "month names stay in the title", input: "Plan may trip", title: "Plan may trip", date: null },
   { name: "bare numbers stay in the title", input: "Call 5 people", title: "Call 5 people", date: null },
 
@@ -95,7 +95,7 @@ describe("parseQuickAdd", () => {
     if (c.org !== undefined) expect(r.org).toBe(c.org);
     if (c.priority !== undefined) expect(r.priority).toBe(c.priority);
     if (c.slot !== undefined) expect(r.slot).toBe(c.slot);
-    if (c.date !== undefined) expect(r.target_date).toBe(c.date);
+    if (c.date !== undefined) expect(r.due_date).toBe(c.date);
     if (c.errors !== undefined) {
       expect(r.errors).toHaveLength(c.errors.length);
       c.errors.forEach((e, i) => expect(r.errors[i]).toMatchObject(e));
@@ -103,8 +103,8 @@ describe("parseQuickAdd", () => {
   });
 
   it("resolves dates against the given today, not the clock", () => {
-    expect(parseQuickAdd("x fri", "2027-01-01").target_date).toBe("2027-01-08");
-    expect(parseQuickAdd("x 12/31", "2026-12-31").target_date).toBe("2026-12-31");
+    expect(parseQuickAdd("x fri", "2027-01-01").due_date).toBe("2027-01-08");
+    expect(parseQuickAdd("x 12/31", "2026-12-31").due_date).toBe("2026-12-31");
   });
 
   it("rolls 2/29 forward only when the next year has one", () => {

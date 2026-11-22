@@ -61,12 +61,20 @@ export const itemSchema = z.object({
   notes: z.string(),
   org: orgIdSchema,
   priority: prioritySchema,
-  target_date: isoDateSchema.nullable(),
+  due_date: isoDateSchema.nullable(),
   status: itemStatusSchema,
   move_count: z.number().int().nonnegative(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
   completed_at: timestampSchema.nullable(),
+  /** The week this row belongs to, or null for an item not yet planned into a week. */
+  week_id: idSchema.nullable(),
+  /** The slot (A1…B14) the item holds in its week, or null for C. Priority follows it. */
+  code: slotSchema.nullable(),
+  /** The item this row was carried over from (the previous week's row), or null. */
+  carried_from: idSchema.nullable(),
+  /** How many week-ends this item has been carried across: 0 for an original row. */
+  carried_weeks: z.number().int().nonnegative(),
 });
 export type Item = z.infer<typeof itemSchema>;
 
@@ -109,12 +117,14 @@ export type Week = z.infer<typeof weekSchema>;
 // ---------- SlotAssignment ----------
 
 /**
- * One slot on one week. `item_id` is an Item id (B1–B5 hold connections as
- * ordinary items: the person is the title, the ask is `sub`). Uniqueness per (monday, slot) and (monday, item_id) is enforced
- * by the slot rules and the store, not by this schema.
+ * One slot on one week, as a read model derived from items (`week_id` + `code`);
+ * it is not stored. `item_id` is an Item id (B1–B5 hold connections as ordinary
+ * items: the person is the title, the ask is `sub`). `carried` is true when the
+ * item row was carried over from a previous week. Uniqueness per
+ * (start_date, slot) and (start_date, item_id) is enforced by the slot rules.
  */
 export const slotAssignmentSchema = z.object({
-  monday: sundaySchema,
+  start_date: sundaySchema,
   slot: slotSchema,
   item_id: idSchema,
   carried: z.boolean(),
@@ -150,8 +160,8 @@ export type DayPlan = z.infer<typeof dayPlanSchema>;
 
 export const ITEM_EVENT_KINDS = [
   "created",
-  "target_moved",
-  "target_changed",
+  "due_moved",
+  "due_changed",
   "priority_changed",
   "status_changed",
   "slot_changed",

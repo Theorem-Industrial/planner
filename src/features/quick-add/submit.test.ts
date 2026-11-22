@@ -24,7 +24,7 @@ describe("submitQuickAdd", () => {
     expect(store.createItem).toHaveBeenCalledWith({
       title: "Call Sam",
       org: "arena",
-      target_date: "2026-11-13",
+      due_date: "2026-11-13",
     });
     expect(store.assignSlot).not.toHaveBeenCalled();
   });

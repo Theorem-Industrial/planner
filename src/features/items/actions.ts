@@ -33,7 +33,7 @@ const patchSchema = z.object({
   title: z.string().trim().min(1, "Title can't be empty").optional(),
   notes: z.string().optional(),
   org: orgIdSchema.optional(),
-  target_date: isoDateSchema.nullable().optional(),
+  due_date: isoDateSchema.nullable().optional(),
   status: itemStatusSchema.optional(),
 });
 
@@ -41,7 +41,7 @@ export type ItemUpdateOutcome =
   | { ok: true; item: Item; events: ItemEvent[] }
   | { ok: false; message: string };
 
-/** Server action: edit title, notes, org, target date or status. Returns the item and its history. */
+/** Server action: edit title, notes, org, due date or status. Returns the item and its history. */
 export async function updateItemAction(id: unknown, patch: unknown): Promise<ItemUpdateOutcome> {
   const parsedId = idSchema.safeParse(id);
   if (!parsedId.success) return { ok: false, message: z.prettifyError(parsedId.error) };

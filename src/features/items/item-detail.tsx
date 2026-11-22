@@ -27,7 +27,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
   const [title, setTitle] = useState(item.title);
   const [notes, setNotes] = useState(item.notes);
   const [org, setOrg] = useState<OrgId>(item.org);
-  const [target, setTarget] = useState(item.target_date ?? "");
+  const [target, setTarget] = useState(item.due_date ?? "");
   const [status, setStatus] = useState<ItemStatus>(item.status);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
     if (title !== saved.title) patch.title = title;
     if (notes !== saved.notes) patch.notes = notes;
     if (org !== saved.org) patch.org = org;
-    if ((target || null) !== saved.target_date) patch.target_date = target || null;
+    if ((target || null) !== saved.due_date) patch.due_date = target || null;
     if (status !== saved.status) patch.status = status;
     setError(null);
     setJustSaved(false);
@@ -96,7 +96,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
           </label>
         </div>
         <label className={LABEL}>
-          Target date
+          Due date
           <input type="date" className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)} />
         </label>
         <div className="flex items-center gap-2 text-xs text-ink-muted">

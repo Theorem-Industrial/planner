@@ -12,7 +12,7 @@ vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), 
 
 async function setup(target: string | null = "2026-11-12") {
   const store: MemoryStore = createMemoryStore();
-  const created = await store.createItem({ title: "Board deck", org: "truda", notes: "v1", target_date: target });
+  const created = await store.createItem({ title: "Board deck", org: "truda", notes: "v1", due_date: target });
   if (!created.ok) throw new Error("create failed");
   const id = created.value.id;
   const onSave = vi.fn(async (itemId: string, patch: Record<string, unknown>) => {
@@ -62,13 +62,13 @@ describe("ItemDetail", () => {
     expect(await screen.findByText("Status open → done")).toBeInTheDocument();
   });
 
-  it("edits the target date and shows the push in history", async () => {
+  it("edits the due date and shows the push in history", async () => {
     const { user, onSave, id, store } = await setup("2026-11-12");
-    const field = screen.getByLabelText("Target date");
+    const field = screen.getByLabelText("Due date");
     await user.clear(field);
     await user.type(field, "2026-11-14");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { target_date: "2026-11-14" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { due_date: "2026-11-14" }));
     const history = within(screen.getByRole("region", { name: "History" }));
     expect(await history.findByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
     expect(history.getByText("Created")).toBeInTheDocument();
@@ -77,9 +77,9 @@ describe("ItemDetail", () => {
 
   it("shows an existing move in history on open", async () => {
     const store = createMemoryStore();
-    const created = await store.createItem({ title: "X", org: "truda", target_date: "2026-11-12" });
+    const created = await store.createItem({ title: "X", org: "truda", due_date: "2026-11-12" });
     if (!created.ok) throw new Error("create failed");
-    await store.updateItem(created.value.id, { target_date: "2026-11-14" });
+    await store.updateItem(created.value.id, { due_date: "2026-11-14" });
     const events = await store.listItemEvents(created.value.id);
     render(<ItemDetail item={created.value} events={events} onClose={() => {}} />);
     expect(screen.getByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
@@ -102,10 +102,14 @@ describe("ItemsView details", () => {
       id: "i1",
       title: "Ship it",
       sub: "",
+      week_id: null,
+      code: null,
+      carried_from: null,
+      carried_weeks: 0,
       notes: "",
       org: "theorem",
       priority: "C",
-      target_date: "2026-11-14",
+      due_date: "2026-11-14",
       status: "open",
       move_count: 1,
       created_at: "2026-11-01T00:00:00.000Z",
@@ -113,7 +117,7 @@ describe("ItemsView details", () => {
       completed_at: null,
     };
     const events = eventsByItem([
-      { id: "e1", item_id: "i1", kind: "target_moved", from: "2026-11-12", to: "2026-11-14", at: "2026-11-12T09:00:00.000Z" },
+      { id: "e1", item_id: "i1", kind: "due_moved", from: "2026-11-12", to: "2026-11-14", at: "2026-11-12T09:00:00.000Z" },
     ]);
     const user = userEvent.setup();
     render(<ItemsView items={[item]} today="2026-11-12" events={events} />);
@@ -135,9 +139,9 @@ describe("history wording", () => {
   });
   it("describes each kind", () => {
     expect(shortDate("2026-11-05")).toBe("Nov 5");
-    expect(describeEvent(e("target_changed", null, "2026-11-14"))).toBe("Target date set to Nov 14");
-    expect(describeEvent(e("target_changed", "2026-11-14", null))).toBe("Target date cleared");
-    expect(describeEvent(e("target_changed", "2026-11-14", "2026-11-13"))).toBe("Target date changed Nov 14 → Nov 13");
+    expect(describeEvent(e("due_changed", null, "2026-11-14"))).toBe("Due date set to Nov 14");
+    expect(describeEvent(e("due_changed", "2026-11-14", null))).toBe("Due date cleared");
+    expect(describeEvent(e("due_changed", "2026-11-14", "2026-11-13"))).toBe("Due date changed Nov 14 → Nov 13");
     expect(describeEvent(e("priority_changed", "C", "A"))).toBe("Priority C → A");
     expect(describeEvent(e("slot_changed", null, "A1"))).toBe("Slot none → A1");
   });

@@ -128,7 +128,7 @@ describe("isOverdue", () => {
   it("is false when due later", () => {
     expect(isOverdue("2026-11-13", today)).toBe(false);
   });
-  it("is false with no target date", () => {
+  it("is false with no due date", () => {
     expect(isOverdue(null, today)).toBe(false);
     expect(isOverdue(undefined, today)).toBe(false);
   });

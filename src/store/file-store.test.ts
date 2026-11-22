@@ -29,7 +29,7 @@ describe("file store persistence", () => {
   it("writes a versioned file and leaves no temp files", async () => {
     const file = freshFile();
     await createFileStore({ file }).createItem({ title: "x", org: "theorem" });
-    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(1);
+    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(2);
     expect(readdirSync(dirname(file)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
@@ -37,6 +37,25 @@ describe("file store persistence", () => {
     const file = freshFile();
     expect(await createFileStore({ file }).listItems()).toEqual([]);
     expect(() => readFileSync(file)).toThrow();
+  });
+
+  it("keeps week-scoped items and carry-over rows across a reload", async () => {
+    const file = freshFile();
+    const s = createFileStore({ file });
+    const item = await s.createItem({ title: "Plan", org: "truda" });
+    if (!item.ok) throw new Error("setup");
+    await s.startWeek("2026-11-08");
+    await s.assignSlot("2026-11-08", "A1", item.value.id);
+    await s.startWeek("2026-11-15");
+    const reloaded = createFileStore({ file });
+    const rows = await reloaded.listItems();
+    expect(rows).toHaveLength(2);
+    const carried = rows.find((r) => r.carried_from === item.value.id)!;
+    expect(carried).toMatchObject({ code: "A1", carried_weeks: 1, status: "open" });
+    expect((await reloaded.getItem(item.value.id))!.week_id).not.toBe(carried.week_id);
+    expect((await reloaded.getWeek("2026-11-15"))!.assignments).toEqual([
+      { start_date: "2026-11-15", slot: "A1", item_id: carried.id, carried: true },
+    ]);
   });
 
   it("serialises concurrent writes", async () => {
@@ -48,10 +67,11 @@ describe("file store persistence", () => {
 });
 
 describe("file store corrupt files", () => {
-  const valid = { version: 1, counter: 0, weeks: [], assignments: [], events: [], plans: [] };
+  const valid = { version: 2, counter: 0, weeks: [], events: [], plans: [] };
   const cases: [string, string][] = [
     ["invalid JSON", "{not json"],
     ["an unsupported version", JSON.stringify({ version: 99 })],
+    ["an old version-1 file (Monday weeks, stored assignments)", JSON.stringify({ ...valid, version: 1 })],
     ["data failing validation", JSON.stringify({ ...valid, items: [{ id: "x" }] })],
   ];
   for (const [name, content] of cases) {

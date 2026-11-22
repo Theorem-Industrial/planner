@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DomainContext } from "./events";
-import { applyPriorityChanges, createItem, editItem, setStatus, setTargetDate } from "./items";
+import { applyPriorityChanges, createItem, editItem, setStatus, setDueDate } from "./items";
 import { itemEventSchema, itemSchema, type Item } from "./types";
 
 const T0 = "2026-11-09T09:00:00.000Z";
@@ -16,10 +16,14 @@ function item(extra: Partial<Item> = {}): Item {
     id: "i1",
     title: "Ship it",
     sub: "",
+    week_id: null,
+    code: null,
+    carried_from: null,
+    carried_weeks: 0,
     notes: "",
     org: "truda",
     priority: "C",
-    target_date: "2026-11-13",
+    due_date: "2026-11-13",
     status: "open",
     move_count: 0,
     created_at: T0,
@@ -38,7 +42,7 @@ describe("createItem", () => {
       priority: "C",
       status: "open",
       move_count: 0,
-      target_date: null,
+      due_date: null,
       created_at: T0,
       updated_at: T0,
     });
@@ -52,58 +56,58 @@ describe("createItem", () => {
     });
   });
 
-  it("accepts a priority and target date", () => {
+  it("accepts a priority and due date", () => {
     const { item: it1 } = createItem(
-      { title: "x", org: "arena", priority: "A", target_date: "2026-11-20" },
+      { title: "x", org: "arena", priority: "A", due_date: "2026-11-20" },
       ctx(),
     );
     expect(it1.priority).toBe("A");
-    expect(it1.target_date).toBe("2026-11-20");
+    expect(it1.due_date).toBe("2026-11-20");
   });
 });
 
-describe("setTargetDate (moves)", () => {
-  it("pushing later increments move_count and emits target_moved", () => {
-    const { item: next, events } = setTargetDate(item(), "2026-11-16", ctx());
+describe("setDueDate (moves)", () => {
+  it("pushing later increments move_count and emits due_moved", () => {
+    const { item: next, events } = setDueDate(item(), "2026-11-16", ctx());
     expect(next.move_count).toBe(1);
-    expect(next.target_date).toBe("2026-11-16");
+    expect(next.due_date).toBe("2026-11-16");
     expect(next.updated_at).toBe(T1);
     expect(events).toEqual([
-      { id: "id1", item_id: "i1", kind: "target_moved", from: "2026-11-13", to: "2026-11-16", at: T1 },
+      { id: "id1", item_id: "i1", kind: "due_moved", from: "2026-11-13", to: "2026-11-16", at: T1 },
     ]);
   });
 
   it("counts every later push", () => {
     let it1 = item();
-    it1 = setTargetDate(it1, "2026-11-14", ctx()).item;
-    it1 = setTargetDate(it1, "2026-11-20", ctx()).item;
+    it1 = setDueDate(it1, "2026-11-14", ctx()).item;
+    it1 = setDueDate(it1, "2026-11-20", ctx()).item;
     expect(it1.move_count).toBe(2);
   });
 
-  it("pulling earlier doesn't count and emits target_changed", () => {
-    const { item: next, events } = setTargetDate(item({ move_count: 3 }), "2026-11-10", ctx());
+  it("pulling earlier doesn't count and emits due_changed", () => {
+    const { item: next, events } = setDueDate(item({ move_count: 3 }), "2026-11-10", ctx());
     expect(next.move_count).toBe(3);
     expect(events.map((e) => [e.kind, e.from, e.to])).toEqual([
-      ["target_changed", "2026-11-13", "2026-11-10"],
+      ["due_changed", "2026-11-13", "2026-11-10"],
     ]);
   });
 
-  it("clearing doesn't count and emits target_changed", () => {
-    const { item: next, events } = setTargetDate(item(), null, ctx());
+  it("clearing doesn't count and emits due_changed", () => {
+    const { item: next, events } = setDueDate(item(), null, ctx());
     expect(next.move_count).toBe(0);
-    expect(next.target_date).toBeNull();
-    expect(events.map((e) => [e.kind, e.from, e.to])).toEqual([["target_changed", "2026-11-13", null]]);
+    expect(next.due_date).toBeNull();
+    expect(events.map((e) => [e.kind, e.from, e.to])).toEqual([["due_changed", "2026-11-13", null]]);
   });
 
   it("setting a first date doesn't count", () => {
-    const { item: next, events } = setTargetDate(item({ target_date: null }), "2026-12-01", ctx());
+    const { item: next, events } = setDueDate(item({ due_date: null }), "2026-12-01", ctx());
     expect(next.move_count).toBe(0);
-    expect(events.map((e) => e.kind)).toEqual(["target_changed"]);
+    expect(events.map((e) => e.kind)).toEqual(["due_changed"]);
   });
 
   it("same date is a no-op with no event", () => {
     const before = item();
-    const { item: next, events } = setTargetDate(before, "2026-11-13", ctx());
+    const { item: next, events } = setDueDate(before, "2026-11-13", ctx());
     expect(next).toBe(before);
     expect(events).toEqual([]);
   });
@@ -111,7 +115,7 @@ describe("setTargetDate (moves)", () => {
   it("does not mutate the input", () => {
     const before = item();
     const copy = structuredClone(before);
-    setTargetDate(before, "2026-11-30", ctx());
+    setDueDate(before, "2026-11-30", ctx());
     expect(before).toEqual(copy);
   });
 });

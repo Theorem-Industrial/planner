@@ -16,13 +16,13 @@ vi.mock("./actions", () => ({
 }));
 
 const DATE = "2026-11-12";
-const MONDAY = "2026-11-08";
+const SUNDAY = "2026-11-08";
 
 async function setup() {
   // Clock pinned to DATE: completion only counts when it falls on or before the plan date.
   const store: PlannerStore = createMemoryStore({ now: () => `${DATE}T09:00:00.000Z` });
-  const mk = async (title: string, org: OrgId, target_date: string | null = null) => {
-    const r = await store.createItem({ title, org, target_date });
+  const mk = async (title: string, org: OrgId, due_date: string | null = null) => {
+    const r = await store.createItem({ title, org, due_date });
     if (!r.ok) throw new Error("setup");
     return r.value;
   };
@@ -33,14 +33,14 @@ async function setup() {
   await mk("Old report", "truda", "2026-11-05");
   await mk("Buy shoes", "personal", DATE);
   await mk("Next week", "arena", "2026-11-20");
-  const started = await store.startWeek(MONDAY);
+  const started = await store.startWeek(SUNDAY);
   if (!started.ok) throw new Error("setup");
   for (const [slot, item] of [
     ["A1", deck],
     ["A3", dentist],
     ["B1", invoices],
   ] as const) {
-    const r = await store.assignSlot(MONDAY, slot, item.id);
+    const r = await store.assignSlot(SUNDAY, slot, item.id);
     if (!r.ok) throw new Error("setup");
   }
 

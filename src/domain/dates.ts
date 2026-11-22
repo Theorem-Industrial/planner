@@ -119,8 +119,8 @@ export function compareDates(a: IsoDate, b: IsoDate): number {
 }
 
 /**
- * A target date is overdue when it's strictly before `today`.
- * Due today is not overdue; no target date is never overdue.
+ * A due date is overdue when it's strictly before `today`.
+ * Due today is not overdue; no due date is never overdue.
  */
 export function isOverdue(target: IsoDate | null | undefined, today: IsoDate): boolean {
   if (target == null) return false;

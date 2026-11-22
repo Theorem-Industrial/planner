@@ -83,7 +83,7 @@ export function priorityFor(slot: Slot | null | undefined): Priority {
 
 /** One week's slot state. Assignments for other weeks are passed through untouched. */
 export type WeekSlotState = {
-  monday: string;
+  start_date: string;
   assignments: readonly SlotAssignment[];
   items: readonly Item[];
 };
@@ -117,23 +117,23 @@ export type SlotResult = Result<SlotChange, SlotError>;
 // ---------- lookups ----------
 
 function inWeek(state: WeekSlotState): SlotAssignment[] {
-  return state.assignments.filter((a) => a.monday === state.monday);
+  return state.assignments.filter((a) => a.start_date === state.start_date);
 }
 
 /** The slot an item holds this week, or null. */
-export function slotOf(state: Pick<WeekSlotState, "monday" | "assignments">, id: string): Slot | null {
+export function slotOf(state: Pick<WeekSlotState, "start_date" | "assignments">, id: string): Slot | null {
   return (
-    state.assignments.find((a) => a.monday === state.monday && a.item_id === id)?.slot ?? null
+    state.assignments.find((a) => a.start_date === state.start_date && a.item_id === id)?.slot ?? null
   );
 }
 
 /** Who holds a slot this week, or null when it's empty. */
 export function occupantOf(
-  state: Pick<WeekSlotState, "monday" | "assignments">,
+  state: Pick<WeekSlotState, "start_date" | "assignments">,
   slot: Slot,
 ): string | null {
   return (
-    state.assignments.find((a) => a.monday === state.monday && a.slot === slot)?.item_id ?? null
+    state.assignments.find((a) => a.start_date === state.start_date && a.slot === slot)?.item_id ?? null
   );
 }
 
@@ -183,9 +183,9 @@ export function assignSlot(state: WeekSlotState, slot: Slot, id: string): SlotRe
 
   const occupant = week.find((a) => a.slot === slot)?.item_id ?? null;
   const assignments = state.assignments.filter(
-    (a) => a.monday !== state.monday || (a.slot !== slot && a.item_id !== id),
+    (a) => a.start_date !== state.start_date || (a.slot !== slot && a.item_id !== id),
   );
-  assignments.push({ monday: state.monday, slot, item_id: id, carried: false });
+  assignments.push({ start_date: state.start_date, slot, item_id: id, carried: false });
 
   return ok({
     assignments,
@@ -205,7 +205,7 @@ export function assignSlot(state: WeekSlotState, slot: Slot, id: string): SlotRe
 export function clearSlot(state: WeekSlotState, slot: Slot): SlotResult {
   const occupant = occupantOf(state, slot);
   const assignments = state.assignments.filter(
-    (a) => a.monday !== state.monday || a.slot !== slot,
+    (a) => a.start_date !== state.start_date || a.slot !== slot,
   );
   return ok({
     assignments,

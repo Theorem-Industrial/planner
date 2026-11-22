@@ -12,11 +12,14 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const store = getStore();
   const started = await store.startWeek(parsed.data);
   if (!started.ok) notFound();
-  const items = await store.listItems({ status: "open" });
+  // Items that can take a slot this week: no week yet, or already in this week.
+  const items = (await store.listItems({ status: "open" })).filter(
+    (i) => i.week_id === null || i.week_id === started.value.week.id,
+  );
   return (
     <AppShell active="week">
       <WeekView
-        monday={parsed.data}
+        sunday={parsed.data}
         week={started.value.week}
         assignments={started.value.assignments}
         items={items}

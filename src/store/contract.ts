@@ -17,29 +17,6 @@ export type ContractClock = {
 
 export type StoreFactory = (clock: ContractClock) => PlannerStore | Promise<PlannerStore>;
 
-/**
- * Rule gates (P2a). DIRECTIVES.md rules replace the old ones step by step, in
- * tasks P2b–P2d. Cases for a new rule are written now but skipped (`gated`)
- * until their task lands; cases that encode a rule being replaced (`legacy`)
- * run until then. Each task adds itself to `LIVE_RULES` and deletes its
- * legacy cases. To check the gated cases against the current stores, run
- * `CONTRACT_ENABLE=all pnpm test` (or `P2d`): they must fail there.
- */
-export type RuleTask = "P2d";
-const ALL_TASKS: readonly RuleTask[] = ["P2d"];
-
-/** Tasks whose new rules are live. Add the task id here when it lands. */
-/** (P2b and P2c have landed and their gates are removed.) */
-const LANDED: readonly RuleTask[] = [];
-
-function liveRules(): ReadonlySet<RuleTask> {
-  const force = (process.env.CONTRACT_ENABLE ?? "").trim();
-  if (force === "all") return new Set(ALL_TASKS);
-  const forced = force.split(",").map((t) => t.trim()).filter((t): t is RuleTask => (ALL_TASKS as readonly string[]).includes(t));
-  return new Set<RuleTask>([...LANDED, ...forced]);
-}
-export const LIVE_RULES = liveRules();
-
 // Weeks start on Sunday (America/Chicago).
 const W1 = "2026-11-08"; // Sunday
 const W2 = "2026-11-15";
@@ -72,14 +49,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       store = await factory(clock);
     });
 
-    /** A case for a new rule: skipped until `task` is live. */
-    const gated = (task: RuleTask, name: string, fn: () => Promise<void>) =>
-      (LIVE_RULES.has(task) ? it : it.skip)(`[${task}] ${name}`, fn);
-    /** A case for a rule being replaced: runs until any of `tasks` is live. */
-    const legacy = (tasks: RuleTask | RuleTask[], name: string, fn: () => Promise<void>) =>
-      ([tasks].flat().some((t) => LIVE_RULES.has(t)) ? it.skip : it)(name, fn);
-
-    const mk = async (title: string, org: OrgId = "truda", extra: { target_date?: string } = {}) =>
+    const mk = async (title: string, org: OrgId = "truda", extra: { due_date?: string } = {}) =>
       value(await store.createItem({ title, org, ...extra }));
 
     // ---------- items ----------
@@ -94,7 +64,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
           status: "open",
           move_count: 0,
           notes: "",
-          target_date: null,
+          due_date: null,
           completed_at: null,
         });
         expect(item.id).toBeTruthy();
@@ -109,7 +79,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
           errorOf(await store.createItem({ title: "x", org: "nope" as OrgId })).code,
         ).toBe("invalid");
         expect(
-          errorOf(await store.createItem({ title: "x", org: "truda", target_date: "2026-13-40" })).code,
+          errorOf(await store.createItem({ title: "x", org: "truda", due_date: "2026-13-40" })).code,
         ).toBe("invalid");
       });
 
@@ -140,23 +110,23 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(errorOf(await store.updateItem("nope", { title: "x" })).code).toBe("not_found");
       });
 
-      it("counts only later target dates as moves", async () => {
+      it("counts only later due dates as moves", async () => {
         const item = await mk("A");
-        let r = value(await store.updateItem(item.id, { target_date: "2026-11-12" }));
+        let r = value(await store.updateItem(item.id, { due_date: "2026-11-12" }));
         expect(r.move_count).toBe(0); // first date
-        r = value(await store.updateItem(item.id, { target_date: "2026-11-14" }));
+        r = value(await store.updateItem(item.id, { due_date: "2026-11-14" }));
         expect(r.move_count).toBe(1); // later
-        r = value(await store.updateItem(item.id, { target_date: "2026-11-13" }));
+        r = value(await store.updateItem(item.id, { due_date: "2026-11-13" }));
         expect(r.move_count).toBe(1); // earlier
-        r = value(await store.updateItem(item.id, { target_date: null }));
+        r = value(await store.updateItem(item.id, { due_date: null }));
         expect(r.move_count).toBe(1); // cleared
         const kinds = (await store.listItemEvents(item.id)).map((e) => e.kind);
         expect(kinds).toEqual([
           "created",
-          "target_changed",
-          "target_moved",
-          "target_changed",
-          "target_changed",
+          "due_changed",
+          "due_moved",
+          "due_changed",
+          "due_changed",
         ]);
       });
 
@@ -204,9 +174,9 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
 
       it("lists in creation order and filters by org, priority, status and date", async () => {
         clock.set("2026-11-09T09:00:00.000Z");
-        const a = await mk("a", "truda", { target_date: "2026-11-10" });
+        const a = await mk("a", "truda", { due_date: "2026-11-10" });
         clock.set("2026-11-09T09:01:00.000Z");
-        const b = await mk("b", "personal", { target_date: "2026-11-12" });
+        const b = await mk("b", "personal", { due_date: "2026-11-12" });
         clock.set("2026-11-09T09:02:00.000Z");
         const c = await mk("c", "truda");
         value(await store.startWeek(W1));
@@ -221,10 +191,10 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(await ids({ priority: "A" })).toEqual([a.id]);
         expect(await ids({ priority: "C" })).toEqual([b.id, c.id]);
         expect(await ids({ status: "dropped" })).toEqual([c.id]);
-        expect(await ids({ target_from: "2026-11-11" })).toEqual([b.id]);
-        expect(await ids({ target_to: "2026-11-10" })).toEqual([a.id]);
-        expect(await ids({ target_from: "2026-11-10", target_to: "2026-11-12" })).toEqual([a.id, b.id]);
-        expect(await ids({ no_target_date: true })).toEqual([c.id]);
+        expect(await ids({ due_from: "2026-11-11" })).toEqual([b.id]);
+        expect(await ids({ due_to: "2026-11-10" })).toEqual([a.id]);
+        expect(await ids({ due_from: "2026-11-10", due_to: "2026-11-12" })).toEqual([a.id, b.id]);
+        expect(await ids({ no_due_date: true })).toEqual([c.id]);
         expect(await ids({ org: "truda", status: "open" })).toEqual([a.id]);
       });
 
@@ -250,7 +220,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         const item = await mk("a", "truda");
         value(await store.startWeek(W1));
         const view = value(await store.assignSlot(W1, "A1", item.id));
-        expect(view.assignments).toEqual([{ monday: W1, slot: "A1", item_id: item.id, carried: false }]);
+        expect(view.assignments).toEqual([{ start_date: W1, slot: "A1", item_id: item.id, carried: false }]);
         expect((await store.getItem(item.id))!.priority).toBe("A");
         const events = await store.listItemEvents(item.id);
         expect(events.map((e) => [e.kind, e.from, e.to])).toEqual([
@@ -293,7 +263,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         value(await store.assignSlot(W1, "A1", a.id));
         value(await store.assignSlot(W1, "B1", b.id));
         const view = value(await store.assignSlot(W1, "B1", a.id)); // a moves A1 → B1, b displaced
-        expect(view.assignments).toEqual([{ monday: W1, slot: "B1", item_id: a.id, carried: false }]);
+        expect(view.assignments).toEqual([{ start_date: W1, slot: "B1", item_id: a.id, carried: false }]);
         expect((await store.getItem(a.id))!.priority).toBe("B");
         expect((await store.getItem(b.id))!.priority).toBe("C");
       });
@@ -339,40 +309,6 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         );
       });
 
-      legacy("P2d", "carries over uncompleted slotted items once, with focus area names", async () => {
-        const open = await mk("open", "truda");
-        const done = await mk("done", "truda");
-        const conn = await mk("Sam", "arena");
-        const doneConn = await mk("Kim", "arena");
-        value(await store.startWeek(W1));
-        value(await store.setFocusAreaName(W1, 1, "Launch"));
-        value(await store.assignSlot(W1, "A1", open.id));
-        value(await store.assignSlot(W1, "B6", done.id));
-        value(await store.assignSlot(W1, "B2", conn.id));
-        value(await store.assignSlot(W1, "B3", doneConn.id));
-        value(await store.updateItem(done.id, { status: "done" }));
-        value(await store.updateItem(doneConn.id, { status: "done" }));
-
-        const w2 = value(await store.startWeek(W2));
-        expect(w2).toMatchObject({ created: true, carriedFrom: W1 });
-        expect(w2.week.focus_areas).toEqual([{ position: 1, name: "Launch" }]);
-        expect(w2.assignments).toEqual([
-          { monday: W2, slot: "A1", item_id: open.id, carried: true },
-          { monday: W2, slot: "B2", item_id: conn.id, carried: true },
-        ]);
-        // History stays on the old week.
-        expect((await store.getWeek(W1))!.assignments).toHaveLength(4);
-
-        // Carried items are ordinary: clearing sticks, a second start re-adds nothing.
-        value(await store.clearSlot(W2, "A1"));
-        const again = value(await store.startWeek(W2));
-        expect(again.created).toBe(false);
-        expect(again.assignments.map((a) => a.slot)).toEqual(["B2"]);
-        expect((await store.getItem(open.id))!.priority).toBe("C");
-      });
-
-      // ----- new rules (DIRECTIVES), gated -----
-
       it("starts a Sunday-start week that ends on Saturday", async () => {
         const first = value(await store.startWeek(W1));
         expect(first).toMatchObject({ created: true, carriedFrom: null });
@@ -412,7 +348,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect((await store.getItem(item.id))!.priority).toBe("B");
       });
 
-      gated("P2d", "items belong to a week and carry-over creates NEW rows with carried_from", async () => {
+      it("items belong to a week and carry-over creates NEW rows with carried_from", async () => {
         const open = await mk("open", "truda");
         const done = await mk("done", "truda");
         const dropped = await mk("dropped", "truda");
@@ -449,7 +385,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(a1.priority).toBe("A");
       });
 
-      gated("P2d", "a closed week's rows never change after carry-over or edits to carried rows", async () => {
+      it("a closed week's rows never change after carry-over or edits to carried rows", async () => {
         const open = await mk("open", "truda");
         value(await store.startWeek(W1));
         value(await store.assignSlot(W1, "A1", open.id));
@@ -463,7 +399,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         void w2;
       });
 
-      gated("P2d", "carried rows chain through weeks and a second start re-adds nothing", async () => {
+      it("carried rows chain through weeks and a second start re-adds nothing", async () => {
         const open = await mk("open", "truda");
         value(await store.startWeek(W1));
         value(await store.assignSlot(W1, "A1", open.id));
@@ -486,7 +422,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
 
     describe("day plans", () => {
       it("suggests a draft from the week without storing it", async () => {
-        const a = await mk("a", "truda", { target_date: "2026-11-09" });
+        const a = await mk("a", "truda", { due_date: "2026-11-09" });
         const b = await mk("b", "personal");
         const c = await mk("c");
         value(await store.startWeek(W1));

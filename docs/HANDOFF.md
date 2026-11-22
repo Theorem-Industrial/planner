@@ -60,3 +60,14 @@
 - Contract: P2c cases active, legacy ones deleted. Carry-by-assignment legacy case now uses items for connections and stays until P2d. Remaining gated cases are P2d only; all 3 fail on both stores under `CONTRACT_ENABLE=all`.
 - Tests: 397 passed, 6 skipped (the P2d gated cases). lint and typecheck clean.
 - P2d next. Reminder from Nick (2026-11-22): in P2d rename `target_date` to `due_date` everywhere, keep the move_count rule (increments only when the date moves later).
+
+## P2d done: week-scoped items, carry-over as new rows, due_date (2026-11-22)
+- **Items** now have `week_id` (null = not yet in a week), `code` (the slot they hold in their week, null = C), `carried_from` and `carried_weeks`. Slot assignments are no longer stored: `assignmentsOf()` derives them from `week_id` + `code` (read model `SlotAssignment { start_date, slot, item_id, carried }`, `carried` = row has `carried_from`).
+- **Carry-over** (`startWeek`): every OPEN slotted item of the latest earlier week gets a NEW row in the new week (same slot, `carried_from` = old id, `carried_weeks` + 1, a `created` event). Old rows are never touched, so a closed week's contents and signal inputs don't change. A second `startWeek` adds nothing; cleared/reassigned/edited carried rows stay as they are. An open item whose org no longer fits its A slot is simply not carried (before, its old row was demoted to C; that mutated history).
+- **Assigning** an item with no week puts it in that week. An item that belongs to another week can't be assigned (`item_in_other_week`); the week page only offers items with no week or in this week.
+- **Rename:** `target_date` → `due_date` everywhere (also `setDueDate`, filters `due_from`/`due_to`/`no_due_date`, event kinds `due_moved`/`due_changed`, UI "Due date"). move_count rule unchanged (only a later date counts). `monday` → `sunday` in store/UI parameter names; `SlotAssignment.monday` → `start_date`. `app/week/[monday]` and `app/review/[monday]` folders kept for P4.
+- **File store** schema version is now 2 (no `assignments`); a version-1 file gives the clear "not supported" error. P7 imports old data.
+- **Kept:** notes, move_count, dropped status, item events.
+- **Tests:** contract suite has no gates left (all 3 P2d cases active on memory and file stores); `week.test.ts` rewritten for week-scoped rows, including "a closed week's rows and A-done counts never change after carry-over" and a two-week chain (`carried_weeks` 2). 410 passed, 0 skipped.
+- **Decision to confirm:** `week_id` is nullable so backlog (C) items can exist before any week; DIRECTIVES says every item has a week_id. P4 can decide whether the Everything-else list is per week.
+- Not started: P2e.
