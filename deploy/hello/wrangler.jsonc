@@ -1,0 +1,8 @@
+{
+  // P1 hello-world: measures CPU time and bundle size on Workers Free.
+  // Nothing here is deployed until Nick runs scripts/deploy-hello.sh himself.
+  "name": "planner-hello",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true
+}

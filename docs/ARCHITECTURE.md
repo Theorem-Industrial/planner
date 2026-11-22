@@ -1,5 +1,7 @@
 # Command Center — Architecture (v0.2, Nov 2026)
 
+> **Superseded in part (2026-11-22).** `docs/DIRECTIVES.md` is the source of truth and wins on any conflict. Known differences from this file: weeks start Sunday (America/Chicago), B1–B5 are connections and B6–B14 are focus areas, carry-over creates new rows with `carried_from`, screens are Week | Goals, signal is done A items / total A items, and the repo layout is `apps/web`, `apps/api`, `packages/domain`, `migrations/`. The reconciliation work is listed in the P-series in `docs/TASKS.md`; this file is rewritten as part of P2.
+
 Nick's personal planner: a Notion replacement built on his weekly method. There is one user. It's responsive web first, with an iPhone-friendly PWA. Calendar sync and a native app come later.
 
 ## 1. The method (source of truth for the domain)
