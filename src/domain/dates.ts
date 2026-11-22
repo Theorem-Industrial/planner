@@ -1,11 +1,23 @@
 /**
  * Plain calendar dates as `YYYY-MM-DD` strings.
  *
- * A plain date has no time and no zone. The only place the local zone matters
- * is `isoDate(jsDate)`, which reads the calendar date of a JS `Date` as seen in
- * the local zone. All arithmetic runs on UTC midnights internally, so DST
- * transitions (23h / 25h days) can never shift a result by a day.
+ * A plain date has no time and no zone. The only place a zone matters is
+ * `isoDate(jsDate)`, which reads the calendar date of an instant in the app
+ * zone, America/Chicago (DIRECTIVES §3a), regardless of the machine's zone
+ * (the Workers runtime is UTC). All arithmetic runs on UTC midnights
+ * internally, so DST transitions can never shift a result by a day.
+ * Weeks run Sunday to Saturday and are identified by their Sunday.
  */
+
+/** The zone every "today" and week boundary is read in. */
+export const APP_TIME_ZONE = "America/Chicago";
+
+const CHICAGO_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: APP_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 export type IsoDate = string;
 
@@ -44,8 +56,20 @@ function format(y: number, m: number, d: number): IsoDate {
   return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
-/** The local-zone calendar date of a JS Date (default: now). */
+/** The America/Chicago calendar date of an instant (default: now). */
 export function isoDate(date: Date = new Date()): IsoDate {
+  if (Number.isNaN(date.getTime())) throw new RangeError("Invalid Date");
+  const part = (type: string) =>
+    Number(CHICAGO_PARTS.formatToParts(date).find((p) => p.type === type)?.value);
+  return format(part("year"), part("month"), part("day"));
+}
+
+/**
+ * The calendar date of a JS Date as the machine's local zone reads it. Only for
+ * Dates built from local-zone fields (e.g. chrono-node output); use `isoDate`
+ * for real instants.
+ */
+export function localIsoDate(date: Date): IsoDate {
   if (Number.isNaN(date.getTime())) throw new RangeError("Invalid Date");
   return format(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }
@@ -66,17 +90,22 @@ export function weekday(date: IsoDate): number {
   return dow === 0 ? 7 : dow;
 }
 
-/** The Monday of the Monday–Sunday week containing `date`. Sunday maps back 6 days. */
-export function mondayOf(date: IsoDate): IsoDate {
-  return addDays(date, 1 - weekday(date));
+/** The Sunday of the Sunday–Saturday week containing `date`. */
+export function sundayOf(date: IsoDate): IsoDate {
+  return addDays(date, -(weekday(date) % 7));
 }
 
-/** The 7 dates Monday…Sunday of the week starting `monday`. Throws if `monday` isn't a Monday. */
-export function weekDays(monday: IsoDate): IsoDate[] {
-  if (weekday(monday) !== 1) {
-    throw new RangeError(`Not a Monday: ${monday}`);
+/** The Saturday that ends the week starting `sunday`. */
+export function weekEnd(sunday: IsoDate): IsoDate {
+  return addDays(sunday, 6);
+}
+
+/** The 7 dates Sunday…Saturday of the week starting `sunday`. Throws if `sunday` isn't a Sunday. */
+export function weekDays(sunday: IsoDate): IsoDate[] {
+  if (weekday(sunday) !== 7) {
+    throw new RangeError(`Not a Sunday: ${sunday}`);
   }
-  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  return Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
 }
 
 /** Whole days from `a` to `b` (positive when `b` is later). */

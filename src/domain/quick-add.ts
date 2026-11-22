@@ -11,7 +11,7 @@
  * Tokens are whitespace-separated, so `Wow!` or `a+b` stay in the title.
  */
 import * as chrono from "chrono-node";
-import { addDays, isIsoDate, isoDate, type IsoDate } from "./dates";
+import { addDays, isIsoDate, localIsoDate, type IsoDate } from "./dates";
 import { isOrgId, orgKind, type OrgId, type OrgKind } from "./orgs";
 import { isConnectionSlot, priorityFor, requiredOrgKind } from "./slots";
 import { A_SLOTS, B_SLOTS, type Priority, type Slot } from "./types";
@@ -49,7 +49,7 @@ function chronoDate(word: string, today: IsoDate): IsoDate | null {
   const ref = new Date(y, m - 1, d, 12);
   const [hit] = chrono.parse(word, ref, { forwardDate: true });
   if (!hit || hit.text.length !== word.length) return null;
-  return isoDate(hit.start.date());
+  return localIsoDate(hit.start.date());
 }
 
 /** Resolve a date token against `today`, or null when it isn't a date. */

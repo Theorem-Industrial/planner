@@ -3,7 +3,7 @@
  * PlannerStore. The server action in `actions.ts` wraps it with the store.
  */
 import { z } from "zod";
-import { isoDate, mondayOf } from "@/domain/dates";
+import { isoDate, sundayOf } from "@/domain/dates";
 import { ORG_IDS } from "@/domain/orgs";
 import { parseQuickAdd, type QuickAddError } from "@/domain/quick-add";
 import type { PlannerStore, StoreError } from "@/store/planner-store";
@@ -38,7 +38,7 @@ export async function submitQuickAdd(
   if (!created.ok) return { ok: false, errors: [], storeError: created.error };
 
   if (parsed.slot) {
-    const monday = mondayOf(today);
+    const monday = sundayOf(today);
     const started = await store.startWeek(monday); // no-op when the week exists
     const assigned = started.ok
       ? await store.assignSlot(monday, parsed.slot, created.value.id)

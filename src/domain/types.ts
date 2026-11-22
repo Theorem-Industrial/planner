@@ -4,7 +4,7 @@
  * actions, file store load).
  */
 import { z } from "zod";
-import { isIsoDate, weekday } from "./dates";
+import { addDays, isIsoDate, weekday } from "./dates";
 import { ORG_IDS } from "./orgs";
 
 // ---------- primitives ----------
@@ -13,8 +13,8 @@ export const isoDateSchema = z
   .string()
   .refine(isIsoDate, { message: "Expected a calendar date as YYYY-MM-DD" });
 
-export const mondaySchema = isoDateSchema.refine((d) => weekday(d) === 1, {
-  message: "Expected a Monday",
+export const sundaySchema = isoDateSchema.refine((d) => weekday(d) === 7, {
+  message: "Expected a Sunday",
 });
 
 /** ISO 8601 timestamp with offset (e.g. `2026-11-12T15:20:00.000Z`). */
@@ -83,16 +83,25 @@ export const boardCheckSchema = z.object({
 });
 export type BoardCheck = z.infer<typeof boardCheckSchema>;
 
-export const weekSchema = z.object({
-  monday: mondaySchema,
-  focus_areas: z
-    .array(focusAreaSchema)
-    .max(3)
-    .refine((fas) => new Set(fas.map((f) => f.position)).size === fas.length, {
-      message: "Focus area positions must be unique",
-    }),
-  board_check: boardCheckSchema.nullable(),
-});
+export const weekSchema = z
+  .object({
+    id: idSchema,
+    /** The Sunday that starts the week. Weeks are Sunday–Saturday (America/Chicago). */
+    start_date: sundaySchema,
+    /** The Saturday that ends the week. */
+    end_date: isoDateSchema,
+    focus_areas: z
+      .array(focusAreaSchema)
+      .max(3)
+      .refine((fas) => new Set(fas.map((f) => f.position)).size === fas.length, {
+        message: "Focus area positions must be unique",
+      }),
+    board_check: boardCheckSchema.nullable(),
+  })
+  .refine((w) => w.end_date === addDays(w.start_date, 6), {
+    message: "end_date must be the Saturday after start_date",
+    path: ["end_date"],
+  });
 export type Week = z.infer<typeof weekSchema>;
 
 // ---------- SlotAssignment ----------
@@ -103,7 +112,7 @@ export type Week = z.infer<typeof weekSchema>;
  * by the slot rules and the store, not by this schema.
  */
 export const slotAssignmentSchema = z.object({
-  monday: mondaySchema,
+  monday: sundaySchema,
   slot: slotSchema,
   item_id: idSchema,
   carried: z.boolean(),

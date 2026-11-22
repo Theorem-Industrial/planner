@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   addDays,
   addWeeks,
@@ -7,8 +7,10 @@ import {
   isIsoDate,
   isOverdue,
   isoDate,
-  mondayOf,
+  localIsoDate,
+  sundayOf,
   weekDays,
+  weekEnd,
   weekday,
 } from "./dates";
 
@@ -24,66 +26,59 @@ describe("isIsoDate", () => {
   );
 });
 
-describe("mondayOf", () => {
-  it("maps Sunday back to the previous Monday", () => {
-    expect(mondayOf("2026-11-15")).toBe("2026-11-09"); // Sun
+describe("sundayOf", () => {
+  it("is the same day for a Sunday", () => {
+    expect(sundayOf("2026-11-15")).toBe("2026-11-15");
   });
-  it("keeps a Monday as itself", () => {
-    expect(mondayOf("2026-11-09")).toBe("2026-11-09");
-  });
-  it("maps every day of a week to the same Monday", () => {
-    for (const d of ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15"]) {
-      expect(mondayOf(d)).toBe("2026-11-09");
+  it("maps Monday..Saturday back to the previous Sunday", () => {
+    for (const d of ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21"]) {
+      expect(sundayOf(d)).toBe("2026-11-15");
     }
-    expect(mondayOf("2026-11-16")).toBe("2026-11-16");
+    expect(sundayOf("2026-11-22")).toBe("2026-11-22");
   });
-  it("crosses a year boundary backwards", () => {
-    // 2027-01-01 is a Friday; its week starts Mon 2026-12-28.
-    expect(mondayOf("2027-01-01")).toBe("2026-12-28");
-    expect(mondayOf("2027-01-03")).toBe("2026-12-28"); // Sunday
+  it("crosses year boundaries", () => {
+    expect(sundayOf("2027-01-01")).toBe("2026-12-27"); // Fri
+    expect(sundayOf("2027-01-02")).toBe("2026-12-27"); // Sat
+    expect(sundayOf("2027-01-03")).toBe("2027-01-03"); // Sun
   });
-  it("crosses a month boundary and leap day", () => {
-    expect(mondayOf("2028-03-01")).toBe("2028-02-28"); // Wed, leap year
-    expect(mondayOf("2024-03-03")).toBe("2024-02-26"); // Sun
+  it("handles leap years", () => {
+    expect(sundayOf("2028-03-01")).toBe("2028-02-27"); // Wed
+    expect(sundayOf("2024-03-03")).toBe("2024-03-03"); // Sun
   });
-  it("throws on invalid input", () => {
-    expect(() => mondayOf("2026-02-30")).toThrow(RangeError);
-    expect(() => mondayOf("nope")).toThrow(RangeError);
+  it("rejects invalid dates", () => {
+    expect(() => sundayOf("2026-02-30")).toThrow(RangeError);
+    expect(() => sundayOf("nope")).toThrow(RangeError);
   });
 });
 
 describe("weekday", () => {
-  it("is 1 for Monday and 7 for Sunday", () => {
-    expect(weekday("2026-11-09")).toBe(1);
+  it("is 7 for Sunday and 1 for Monday", () => {
     expect(weekday("2026-11-15")).toBe(7);
+    expect(weekday("2026-11-16")).toBe(1);
+  });
+});
+
+describe("weekEnd", () => {
+  it("is the Saturday six days after the Sunday", () => {
+    expect(weekEnd("2026-11-15")).toBe("2026-11-21");
+    expect(weekEnd("2026-12-27")).toBe("2027-01-02");
   });
 });
 
 describe("weekDays", () => {
-  it("returns Monday..Sunday", () => {
-    expect(weekDays("2026-11-09")).toEqual([
-      "2026-11-09",
-      "2026-11-10",
-      "2026-11-11",
-      "2026-11-12",
-      "2026-11-13",
-      "2026-11-14",
-      "2026-11-15",
+  it("returns Sunday..Saturday", () => {
+    expect(weekDays("2026-11-15")).toEqual([
+      "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21",
     ]);
   });
   it("spans a year boundary", () => {
-    expect(weekDays("2026-12-28")).toEqual([
-      "2026-12-28",
-      "2026-12-29",
-      "2026-12-30",
-      "2026-12-31",
-      "2027-01-01",
-      "2027-01-02",
-      "2027-01-03",
+    expect(weekDays("2026-12-27")).toEqual([
+      "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02",
     ]);
   });
-  it("rejects a non-Monday", () => {
-    expect(() => weekDays("2026-11-10")).toThrow(/Not a Monday/);
+  it("rejects a non-Sunday, Monday included", () => {
+    expect(() => weekDays("2026-11-16")).toThrow(/Not a Sunday/);
+    expect(() => weekDays("2026-11-21")).toThrow(/Not a Sunday/);
   });
 });
 
@@ -143,52 +138,65 @@ describe("isOverdue", () => {
   });
 });
 
-describe.each([
-  // US: DST starts Sun 2026-03-08, ends Sun 2026-11-01.
-  { tz: "America/New_York", start: "2026-03-08", end: "2026-11-01" },
-  // EU: DST starts Sun 2026-03-29, ends Sun 2026-10-25.
-  { tz: "Europe/Amsterdam", start: "2026-03-29", end: "2026-10-25" },
-])("DST weeks in $tz", ({ tz, start, end }) => {
-  let prevTz: string | undefined;
-  beforeAll(() => {
-    prevTz = process.env.TZ;
-    process.env.TZ = tz;
-  });
-  afterAll(() => {
-    if (prevTz === undefined) delete process.env.TZ;
-    else process.env.TZ = prevTz;
-  });
+describe("America/Chicago weeks", () => {
+  // US DST starts Sun 2026-03-08 and ends Sun 2026-11-01: both are week starts.
+  const SWITCH_SUNDAYS = ["2026-03-08", "2026-11-01"];
 
-  it("runs in the requested zone", () => {
-    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(tz);
-  });
-
-  it.each([start, end])("week containing the DST switch on %s has 7 distinct days", (sunday) => {
-    const monday = mondayOf(sunday);
-    expect(daysBetween(monday, sunday)).toBe(6);
-    const days = weekDays(monday);
+  it.each(SWITCH_SUNDAYS)("the week starting on the DST switch %s has 7 distinct days", (sunday) => {
+    expect(sundayOf(sunday)).toBe(sunday);
+    const days = weekDays(sunday);
     expect(new Set(days).size).toBe(7);
-    expect(days[6]).toBe(sunday);
-    expect(addWeeks(monday, 1)).toBe(addDays(sunday, 1));
-    expect(addWeeks(addWeeks(monday, 1), -1)).toBe(monday);
+    expect(days[6]).toBe(weekEnd(sunday));
+    expect(daysBetween(sunday, days[6]!)).toBe(6);
+    expect(addWeeks(addWeeks(sunday, 1), -1)).toBe(sunday);
   });
 
-  it.each([start, end])("isoDate reads the local calendar date around %s", (sunday) => {
-    const [y, m, d] = sunday.split("-").map(Number) as [number, number, number];
-    // Local midnight, just after the switch hour, and last minute of the day.
-    expect(isoDate(new Date(y, m - 1, d, 0, 0))).toBe(sunday);
-    expect(isoDate(new Date(y, m - 1, d, 3, 30))).toBe(sunday);
-    expect(isoDate(new Date(y, m - 1, d, 23, 59))).toBe(sunday);
-    // Stepping 24h from local midnight the day before lands on the switch day either way.
-    const prevMidnight = new Date(y, m - 1, d - 1, 0, 0);
-    expect(isoDate(new Date(prevMidnight.getTime() + 24 * 3_600_000 + 2 * 3_600_000))).toBe(sunday);
+  it.each(SWITCH_SUNDAYS)("the Saturday before %s belongs to the previous week", (sunday) => {
+    expect(sundayOf(addDays(sunday, -1))).toBe(addDays(sunday, -7));
   });
 
-  it("isoDate uses the local zone, not UTC", () => {
-    // 23:30 local on Sun is already Monday in UTC for zones east of UTC, or still Sunday for west; either way local wins.
-    const [y, m, d] = start.split("-").map(Number) as [number, number, number];
-    expect(isoDate(new Date(y, m - 1, d, 23, 30))).toBe(start);
-    expect(mondayOf(isoDate(new Date(y, m - 1, d, 23, 30)))).toBe(addDays(start, -6));
+  it("isoDate reads the Chicago date, not UTC", () => {
+    // 2026-11-22 03:30 UTC is still Sat 2026-11-21 evening (21:30 CST) in Chicago.
+    expect(isoDate(new Date("2026-11-22T03:30:00Z"))).toBe("2026-11-21");
+    expect(sundayOf(isoDate(new Date("2026-11-22T03:30:00Z")))).toBe("2026-11-15");
+    // 06:00 UTC is midnight CST (UTC-6): the first moment of Sunday in Chicago.
+    expect(isoDate(new Date("2026-11-22T05:59:59Z"))).toBe("2026-11-21");
+    expect(isoDate(new Date("2026-11-22T06:00:00Z"))).toBe("2026-11-22");
+  });
+
+  it("isoDate follows the DST offset change (CDT UTC-5 until 2026-11-01, then CST UTC-6)", () => {
+    expect(isoDate(new Date("2026-10-31T04:59:59Z"))).toBe("2026-10-30");
+    expect(isoDate(new Date("2026-10-31T05:00:00Z"))).toBe("2026-10-31");
+    expect(isoDate(new Date("2026-11-01T05:59:59Z"))).toBe("2026-11-01"); // 00:59 CDT
+    expect(isoDate(new Date("2026-11-02T05:59:59Z"))).toBe("2026-11-01"); // 23:59 CST
+    expect(isoDate(new Date("2026-11-02T06:00:00Z"))).toBe("2026-11-02");
+    // Spring forward 2026-03-08: midnight is UTC-6 before the switch, UTC-5 after.
+    expect(isoDate(new Date("2026-03-08T05:59:59Z"))).toBe("2026-03-07");
+    expect(isoDate(new Date("2026-03-08T06:00:00Z"))).toBe("2026-03-08");
+    expect(isoDate(new Date("2026-03-09T04:59:59Z"))).toBe("2026-03-08");
+    expect(isoDate(new Date("2026-03-09T05:00:00Z"))).toBe("2026-03-09");
+  });
+
+  it.each(["UTC", "Asia/Tokyo", "America/Los_Angeles"])("isoDate ignores the machine zone (%s)", (tz) => {
+    const prev = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      expect(isoDate(new Date("2026-11-22T05:59:59Z"))).toBe("2026-11-21");
+      expect(isoDate(new Date("2026-11-22T06:00:00Z"))).toBe("2026-11-22");
+    } finally {
+      if (prev === undefined) delete process.env.TZ;
+      else process.env.TZ = prev;
+    }
+  });
+});
+
+describe("localIsoDate", () => {
+  it("reads a Date built from local fields", () => {
+    expect(localIsoDate(new Date(2026, 10, 22, 23, 30))).toBe("2026-11-22");
+    expect(localIsoDate(new Date(2026, 10, 22, 0, 0))).toBe("2026-11-22");
+  });
+  it("rejects an invalid Date", () => {
+    expect(() => localIsoDate(new Date("x"))).toThrow(RangeError);
   });
 });
 

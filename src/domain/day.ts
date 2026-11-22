@@ -6,7 +6,7 @@
  * assignments (the week containing `date`), not from `item.priority`.
  * Connections (B10–B14) are people, not items, and are never suggested.
  */
-import { addDays, compareDates, isoDate, isOverdue, mondayOf, weekDays } from "./dates";
+import { addDays, compareDates, isoDate, isOverdue, sundayOf, weekDays } from "./dates";
 import { ORGS, type OrgId } from "./orgs";
 import { err, ok, type Result } from "./result";
 import { isASlot, isFocusSlot } from "./slots";
@@ -67,7 +67,7 @@ export function rankCandidates(
   assignments: readonly SlotAssignment[],
   date: string,
 ): Suggestion[] {
-  const monday = mondayOf(date);
+  const monday = sundayOf(date);
   const byId = new Map(items.map((i) => [i.id, i]));
   const out: Suggestion[] = [];
   for (const a of assignments) {
@@ -236,7 +236,7 @@ export function isFlagged(value: number | null): boolean {
 export type TrendDay = { date: string; value: number | null; flagged: boolean };
 export type WeekTrend = {
   monday: string;
-  /** Monday … Sunday; `value` is null for "no plan". */
+  /** Sunday … Saturday; `value` is null for "no plan". */
   days: TrendDay[];
   /** Mean of the planned days, or null when no day has a plan. */
   average: number | null;

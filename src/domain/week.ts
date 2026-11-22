@@ -9,7 +9,7 @@
  * After that, carried assignments are ordinary: reassigning, clearing or
  * editing them sticks, and calling `startWeek` again never re-adds anything.
  */
-import { compareDates, weekday } from "./dates";
+import { compareDates, weekEnd, weekday } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
 import { applyPriorityChanges } from "./items";
 import { err, ok, type Result } from "./result";
@@ -55,27 +55,27 @@ export type PlannerUpdate = {
 export type StartWeekResult = PlannerUpdate & {
   /** False when the week already existed; the state is then returned unchanged. */
   created: boolean;
-  /** The Monday carried from, or null when there was no earlier week. */
+  /** The Sunday carried from, or null when there was no earlier week. */
   carriedFrom: string | null;
   /** The new week's carried assignments. */
   carried: SlotAssignment[];
 };
 
-export type StartWeekError = { code: "not_a_monday"; date: string };
+export type StartWeekError = { code: "not_a_sunday"; date: string };
 
-function weekExists(state: PlannerState, monday: string): boolean {
+function weekExists(state: PlannerState, sunday: string): boolean {
   return (
-    state.weeks.some((w) => w.monday === monday) ||
-    state.assignments.some((a) => a.monday === monday)
+    state.weeks.some((w) => w.start_date === sunday) ||
+    state.assignments.some((a) => a.monday === sunday)
   );
 }
 
 /** The latest existing week strictly before `monday`, or null. */
-export function previousWeek(weeks: readonly Week[], monday: string): Week | null {
+export function previousWeek(weeks: readonly Week[], sunday: string): Week | null {
   let best: Week | null = null;
   for (const w of weeks) {
-    if (compareDates(w.monday, monday) >= 0) continue;
-    if (!best || compareDates(w.monday, best.monday) > 0) best = w;
+    if (compareDates(w.start_date, sunday) >= 0) continue;
+    if (!best || compareDates(w.start_date, best.start_date) > 0) best = w;
   }
   return best;
 }
@@ -106,10 +106,10 @@ function shouldCarry(state: PlannerState, a: SlotAssignment): boolean {
  */
 export function startWeek(
   prev: PlannerState,
-  monday: string,
+  sunday: string,
   ctx: DomainContext,
 ): Result<StartWeekResult, StartWeekError> {
-  if (weekday(monday) !== 1) return err({ code: "not_a_monday", date: monday });
+  if (weekday(sunday) !== 7) return err({ code: "not_a_sunday", date: sunday });
 
   const unchanged = {
     weeks: [...prev.weeks],
@@ -118,13 +118,15 @@ export function startWeek(
     connections: [...prev.connections],
     events: [],
   };
-  if (weekExists(prev, monday)) {
+  if (weekExists(prev, sunday)) {
     return ok({ ...unchanged, created: false, carriedFrom: null, carried: [] });
   }
 
-  const source = previousWeek(prev.weeks, monday);
+  const source = previousWeek(prev.weeks, sunday);
   const week: Week = {
-    monday,
+    id: ctx.newId(),
+    start_date: sunday,
+    end_date: weekEnd(sunday),
     focus_areas: source ? source.focus_areas.map((f) => ({ ...f })) : [],
     board_check: null,
   };
@@ -135,9 +137,9 @@ export function startWeek(
 
   if (source) {
     for (const a of prev.assignments) {
-      if (a.monday !== source.monday) continue;
+      if (a.monday !== source.start_date) continue;
       if (shouldCarry(prev, a)) {
-        carried.push({ monday, slot: a.slot, item_id: a.item_id, carried: true });
+        carried.push({ monday: sunday, slot: a.slot, item_id: a.item_id, carried: true });
         // Normally a no-op: the item already has its slot's priority.
         const item = prev.items.find((i) => i.id === a.item_id);
         if (item) {
@@ -162,7 +164,7 @@ export function startWeek(
     connections: [...prev.connections],
     events: [...events, ...applied.events],
     created: true,
-    carriedFrom: source?.monday ?? null,
+    carriedFrom: source?.start_date ?? null,
     carried,
   });
 }

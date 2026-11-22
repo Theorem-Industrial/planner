@@ -3,7 +3,7 @@ import type { Item } from "@/domain/types";
 import type { PlannerStore } from "@/store/planner-store";
 import { submitQuickAdd } from "./submit";
 
-const TODAY = "2026-11-12"; // Thursday; week of 2026-11-09
+const TODAY = "2026-11-12"; // Thursday; week of 2026-11-08
 
 function fakeStore(overrides: Partial<Record<keyof PlannerStore, unknown>> = {}) {
   const store = {
@@ -32,8 +32,8 @@ describe("submitQuickAdd", () => {
   it("assigns the slot in the current week", async () => {
     const store = fakeStore();
     await submitQuickAdd(store, { input: "Ship #theorem !a1", defaultOrg: "personal" }, TODAY);
-    expect(store.startWeek).toHaveBeenCalledWith("2026-11-09");
-    expect(store.assignSlot).toHaveBeenCalledWith("2026-11-09", "A1", "i1");
+    expect(store.startWeek).toHaveBeenCalledWith("2026-11-08");
+    expect(store.assignSlot).toHaveBeenCalledWith("2026-11-08", "A1", "i1");
   });
 
   it("returns parse errors without touching the store", async () => {

@@ -7,7 +7,7 @@ import { BOARD_QUESTION, BoardCheckCard } from "./board-check";
 
 vi.mock("./actions", () => ({ setBoardCheckAction: vi.fn() }));
 
-const MONDAY = "2026-11-09";
+const MONDAY = "2026-11-08";
 
 describe("BoardCheckCard", () => {
   it("saves pass/fail with notes through the store", async () => {

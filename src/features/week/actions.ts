@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   focusAreaPositionSchema,
   idSchema,
-  mondaySchema,
+  sundaySchema,
   orgIdSchema,
   slotSchema,
   type BoardCheck,
@@ -22,7 +22,7 @@ export type WeekActionOutcome =
 
 const fail = (message: string): WeekActionOutcome => ({ ok: false, message });
 
-const assignInput = z.object({ monday: mondaySchema, slot: slotSchema, id: idSchema });
+const assignInput = z.object({ monday: sundaySchema, slot: slotSchema, id: idSchema });
 
 /** Server action: move an item or connection into a slot; reports who was displaced. */
 export async function assignSlotAction(input: unknown): Promise<WeekActionOutcome> {
@@ -37,7 +37,7 @@ export async function assignSlotAction(input: unknown): Promise<WeekActionOutcom
   return { ok: true, ...r.value, displacedId: occupant && occupant !== p.data.id ? occupant : null };
 }
 
-const clearInput = z.object({ monday: mondaySchema, slot: slotSchema });
+const clearInput = z.object({ monday: sundaySchema, slot: slotSchema });
 
 export async function clearSlotAction(input: unknown): Promise<WeekActionOutcome> {
   const p = clearInput.safeParse(input);
@@ -49,7 +49,7 @@ export async function clearSlotAction(input: unknown): Promise<WeekActionOutcome
 }
 
 const nameInput = z.object({
-  monday: mondaySchema,
+  monday: sundaySchema,
   position: focusAreaPositionSchema,
   name: z.string().trim().max(80),
 });
@@ -65,7 +65,7 @@ export async function renameFocusAreaAction(input: unknown): Promise<WeekActionO
 }
 
 const newConnectionInput = z.object({
-  monday: mondaySchema,
+  monday: sundaySchema,
   slot: slotSchema,
   name: z.string().trim().min(1, "Name is required").max(120),
   org: orgIdSchema,
@@ -88,7 +88,7 @@ export async function addConnectionAction(input: unknown): Promise<WeekActionOut
 }
 
 const boardCheckInput = z.object({
-  monday: mondaySchema,
+  monday: sundaySchema,
   passed: z.boolean(),
   notes: z.string().trim().max(2000),
 });

@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import type { DayPlan, Week } from "@/domain/types";
+import { addDays } from "@/domain/dates";
 import { ReviewView } from "./review-view";
 
-const MONDAY = "2026-11-09";
+const MONDAY = "2026-11-08";
 const TS = "2026-11-10T09:00:00.000Z";
 
 const plan = (date: string, done: boolean[]): DayPlan => ({
@@ -11,26 +12,32 @@ const plan = (date: string, done: boolean[]): DayPlan => ({
   entries: done.map((d, i) => ({ position: (i + 1) as 1 | 2 | 3, item_id: null, text: `t${i}`, done: d })),
 });
 
-const week = (monday: string, check: Week["board_check"]): Week => ({ monday, focus_areas: [], board_check: check });
+const week = (monday: string, check: Week["board_check"]): Week => ({
+  id: `wk-${monday}`,
+  start_date: monday,
+  end_date: addDays(monday, 6),
+  focus_areas: [],
+  board_check: check,
+});
 
 describe("ReviewView", () => {
   const plans = [
-    plan("2026-11-09", [true, true]), // 100%
-    plan("2026-11-10", [true, false, false]), // 33% flagged
-    plan("2026-11-11", [true, false]), // 50% not flagged
+    plan("2026-11-08", [true, true]), // 100%
+    plan("2026-11-09", [true, false, false]), // 33% flagged
+    plan("2026-11-10", [true, false]), // 50% not flagged
   ];
 
   it("renders bars, flags days under 50% and greys no-plan days", () => {
     render(<ReviewView monday={MONDAY} plans={plans} items={[]} weeks={[]} />);
-    expect(screen.getByTestId("bar-2026-11-09")).toHaveAttribute("data-state", "ok");
-    expect(screen.getByTestId("bar-2026-11-10")).toHaveAttribute("data-state", "flagged");
-    expect(screen.getByTestId("bar-2026-11-11")).toHaveAttribute("data-state", "ok");
-    for (const d of ["12", "13", "14", "15"]) {
+    expect(screen.getByTestId("bar-2026-11-08")).toHaveAttribute("data-state", "ok");
+    expect(screen.getByTestId("bar-2026-11-09")).toHaveAttribute("data-state", "flagged");
+    expect(screen.getByTestId("bar-2026-11-10")).toHaveAttribute("data-state", "ok");
+    for (const d of ["11", "12", "13", "14"]) {
       expect(screen.getByTestId(`bar-2026-11-${d}`)).toHaveAttribute("data-state", "none");
     }
-    expect(screen.getByText("Tue 2026-11-10: 33%, flagged", { selector: "title" })).toBeInTheDocument();
-    expect(screen.getByText("Thu 2026-11-12: no plan", { selector: "title" })).toBeInTheDocument();
-    expect(screen.getByText("Flagged (under 50%): 2026-11-10")).toBeInTheDocument();
+    expect(screen.getByText("Mon 2026-11-09: 33%, flagged", { selector: "title" })).toBeInTheDocument();
+    expect(screen.getByText("Wed 2026-11-11: no plan", { selector: "title" })).toBeInTheDocument();
+    expect(screen.getByText("Flagged (under 50%): 2026-11-09")).toBeInTheDocument();
   });
 
   it("shows no-plan days as 'no plan', not 0%, and averages only planned days", () => {
@@ -47,20 +54,20 @@ describe("ReviewView", () => {
   });
 
   it("lists the last 8 weeks, newest first", () => {
-    const old = [plan("2026-11-02", [true])];
+    const old = [plan("2026-11-01", [true])];
     render(<ReviewView monday={MONDAY} plans={[...old, ...plans]} items={[]} weeks={[]} />);
     const list = screen.getByRole("heading", { name: "Last 8 weeks" }).closest("section")!;
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(8);
-    expect(rows[0]).toHaveTextContent("2026-11-09");
-    expect(rows[1]).toHaveTextContent("2026-11-02");
+    expect(rows[0]).toHaveTextContent("2026-11-08");
+    expect(rows[1]).toHaveTextContent("2026-11-01");
     expect(rows[1]).toHaveTextContent("100%");
     expect(rows[2]).toHaveTextContent("no plan");
   });
 
   it("shows the board-check history with notes, newest first", () => {
     const weeks = [
-      week("2026-11-02", { passed: false, notes: "Too many C's", answered_at: TS }),
+      week("2026-11-01", { passed: false, notes: "Too many C's", answered_at: TS }),
       week(MONDAY, { passed: true, notes: "Solid", answered_at: TS }),
       week("2026-10-26", null),
     ];
@@ -68,7 +75,7 @@ describe("ReviewView", () => {
     const section = screen.getByRole("heading", { name: "Board check history" }).closest("section")!;
     const rows = within(section).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("2026-11-09");
+    expect(rows[0]).toHaveTextContent("2026-11-08");
     expect(rows[0]).toHaveTextContent("Pass");
     expect(rows[0]).toHaveTextContent("Solid");
     expect(rows[1]).toHaveTextContent("Fail");

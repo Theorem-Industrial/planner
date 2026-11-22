@@ -13,7 +13,7 @@ export type ReviewViewProps = {
 };
 
 const pct = (v: number | null) => (v === null ? "no plan" : `${Math.round(v * 100)}%`);
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const W = 336;
 const H = 140;
@@ -27,7 +27,7 @@ export function ReviewView({ monday, plans, items, weeks }: ReviewViewProps) {
   const recent = recentWeekAverages(plans, monday, items);
   const history = weeks
     .filter((w) => w.board_check !== null)
-    .sort((a, b) => b.monday.localeCompare(a.monday));
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
 
   return (
     <div className="flex flex-col gap-8">
@@ -138,9 +138,9 @@ export function ReviewView({ monday, plans, items, weeks }: ReviewViewProps) {
         ) : (
           <ul className="flex flex-col gap-2">
             {history.map((w) => (
-              <li key={w.monday} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+              <li key={w.start_date} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
                 <div className="flex items-center justify-between">
-                  <Link href={`/week/${w.monday}`}>{w.monday}</Link>
+                  <Link href={`/week/${w.start_date}`}>{w.start_date}</Link>
                   <Chip>{w.board_check!.passed ? "Pass" : "Fail"}</Chip>
                 </div>
                 {w.board_check!.notes && <p className="mt-1 text-ink-muted">{w.board_check!.notes}</p>}

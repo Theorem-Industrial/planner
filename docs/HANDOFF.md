@@ -41,3 +41,11 @@
 - **Open:** DIRECTIVES calls it `due_date`; the code has `target_date` (with the move_count rule). Not gated. P2d should decide whether `due_date` is a rename of `target_date`; I suggest yes.
 - Fixed a date-dependent test: `day-view.test.tsx` used the real clock, so completing an item on 2026-11-22 never counted for the 2026-11-12 plan. The clock is now pinned. This explains the 2 failures noted earlier. Test-only change.
 - lint, typecheck and tests green: 397 passed, 14 skipped (the gated cases, 7 per store).
+
+## P2b done: Sunday weeks in America/Chicago (2026-11-22)
+- `dates.ts`: `sundayOf`, `weekEnd`, Sunday-based `weekDays`; `isoDate()` now reads the Chicago date (works the same on a UTC Workers runtime); `localIsoDate()` is for chrono-node's local-field Dates (quick-add).
+- `Week` is now `{ id, start_date (Sunday), end_date (Saturday), focus_areas, board_check }`; `startWeek` returns `not_a_sunday`. `SlotAssignment.monday` and the store method parameter names keep the old name until P2d replaces assignments; they now hold the Sunday date.
+- Contract: P2b cases are active, legacy ones deleted, W1/W2/W3 are Sundays. Fixtures in day, review, week and types tests moved to Sunday weeks; Review day labels now start with Sun.
+- Routes `app/week/[monday]` and `app/review/[monday]` keep their folder names (now take a Sunday); rename with the P4 page rework.
+- **Local data:** an existing `.data/planner.json` has Monday weeks without `id`, so the file store will reject it as invalid. P7's import handles old files; do not use the old file with the app until then.
+- Tests: 396 passed, 10 skipped (P2c/P2d gated cases).

@@ -17,7 +17,7 @@ vi.mock("./actions", () => ({
   setBoardCheckAction: vi.fn(),
 }));
 
-const MONDAY = "2026-11-09";
+const MONDAY = "2026-11-08";
 
 async function setup() {
   const store: PlannerStore = createMemoryStore();

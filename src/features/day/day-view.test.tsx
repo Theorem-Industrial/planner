@@ -16,7 +16,7 @@ vi.mock("./actions", () => ({
 }));
 
 const DATE = "2026-11-12";
-const MONDAY = "2026-11-09";
+const MONDAY = "2026-11-08";
 
 async function setup() {
   // Clock pinned to DATE: completion only counts when it falls on or before the plan date.

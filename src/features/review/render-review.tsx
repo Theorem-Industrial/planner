@@ -1,14 +1,14 @@
 import { notFound } from "next/navigation";
 import { addDays } from "@/domain/dates";
 import { TREND_WEEKS } from "@/domain/day";
-import { mondaySchema } from "@/domain/types";
+import { sundaySchema } from "@/domain/types";
 import { getStore } from "@/store";
 import { AppShell } from "@/ui/app-shell";
 import { ReviewView } from "./review-view";
 
 /** Server-side: loads the plans, items and weeks the Review needs. */
 export async function renderReview(monday: string) {
-  const parsed = mondaySchema.safeParse(monday);
+  const parsed = sundaySchema.safeParse(monday);
   if (!parsed.success) notFound();
   const store = getStore();
   const from = addDays(parsed.data, -7 * (TREND_WEEKS - 1));

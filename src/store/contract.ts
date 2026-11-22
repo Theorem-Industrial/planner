@@ -23,12 +23,13 @@ export type StoreFactory = (clock: ContractClock) => PlannerStore | Promise<Plan
  * until their task lands; cases that encode a rule being replaced (`legacy`)
  * run until then. Each task adds itself to `LIVE_RULES` and deletes its
  * legacy cases. To check the gated cases against the current stores, run
- * `CONTRACT_ENABLE=all pnpm test` (or `P2b,P2c`): they must fail there.
+ * `CONTRACT_ENABLE=all pnpm test` (or `P2c,P2d`): they must fail there.
  */
-export type RuleTask = "P2b" | "P2c" | "P2d";
-const ALL_TASKS: readonly RuleTask[] = ["P2b", "P2c", "P2d"];
+export type RuleTask = "P2c" | "P2d";
+const ALL_TASKS: readonly RuleTask[] = ["P2c", "P2d"];
 
 /** Tasks whose new rules are live. Add the task id here when it lands. */
+/** (P2b has landed and its gates are removed.) */
 const LANDED: readonly RuleTask[] = [];
 
 function liveRules(): ReadonlySet<RuleTask> {
@@ -39,10 +40,10 @@ function liveRules(): ReadonlySet<RuleTask> {
 }
 export const LIVE_RULES = liveRules();
 
-// Weeks: Monday-start today (legacy), Sunday-start once P2b lands.
-const W1 = LIVE_RULES.has("P2b") ? "2026-11-08" : "2026-11-09";
-const W2 = LIVE_RULES.has("P2b") ? "2026-11-15" : "2026-11-16";
-const W3 = LIVE_RULES.has("P2b") ? "2026-11-22" : "2026-11-23";
+// Weeks start on Sunday (America/Chicago).
+const W1 = "2026-11-08"; // Sunday
+const W2 = "2026-11-15";
+const W3 = "2026-11-22";
 const T0 = "2026-11-09T09:00:00.000Z";
 
 /** Read a field the current types don't have yet (new-rule cases only). */
@@ -245,20 +246,6 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(await store.listWeeks()).toEqual([]);
       });
 
-      legacy("P2b", "starts an empty week and is idempotent", async () => {
-        const first = value(await store.startWeek(W1));
-        expect(first).toMatchObject({ created: true, carriedFrom: null });
-        expect(first.week).toEqual({ monday: W1, focus_areas: [], board_check: null });
-        expect(first.assignments).toEqual([]);
-        const again = value(await store.startWeek(W1));
-        expect(again.created).toBe(false);
-        expect((await store.listWeeks()).map((w) => w.monday)).toEqual([W1]);
-      });
-
-      legacy("P2b", "rejects a start date that isn't a Monday", async () => {
-        expect(errorOf(await store.startWeek("2026-11-10")).code).toBe("not_a_monday");
-      });
-
       it("assigns a slot and sets priority and events", async () => {
         const item = await mk("a", "truda");
         value(await store.startWeek(W1));
@@ -401,7 +388,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
 
       // ----- new rules (DIRECTIVES), gated -----
 
-      gated("P2b", "starts a Sunday-start week that ends on Saturday", async () => {
+      it("starts a Sunday-start week that ends on Saturday", async () => {
         const first = value(await store.startWeek(W1));
         expect(first).toMatchObject({ created: true, carriedFrom: null });
         expect(field(first.week, "start_date")).toBe(W1);
@@ -411,7 +398,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect((await store.listWeeks()).map((w) => field(w, "start_date"))).toEqual([W1]);
       });
 
-      gated("P2b", "rejects a start date that isn't a Sunday (Monday included)", async () => {
+      it("rejects a start date that isn't a Sunday (Monday included)", async () => {
         expect(errorOf(await store.startWeek("2026-11-09")).code).toBe("not_a_sunday");
         expect(errorOf(await store.startWeek("2026-11-14")).code).toBe("not_a_sunday");
         expect(value(await store.startWeek("2026-11-08")).created).toBe(true);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addDays } from "./dates";
 import type { DomainContext } from "./events";
 import { editItem, setStatus } from "./items";
 import type { OrgId } from "./orgs";
@@ -13,9 +14,9 @@ import {
   type PlannerState,
 } from "./week";
 
-const W1 = "2026-11-09";
-const W2 = "2026-11-16";
-const W3 = "2026-11-23";
+const W1 = "2026-11-08";
+const W2 = "2026-11-15";
+const W3 = "2026-11-22";
 const TS = "2026-11-09T09:00:00.000Z";
 const NOW = "2026-11-16T07:00:00.000Z";
 
@@ -49,9 +50,11 @@ function at(monday: string, slot: Slot, id: string, carried = false): SlotAssign
   return { monday, slot, item_id: id, carried };
 }
 
-function week(monday: string, names: string[] = []): Week {
+function week(sunday: string, names: string[] = []): Week {
   return {
-    monday,
+    id: `wk-${sunday}`,
+    start_date: sunday,
+    end_date: addDays(sunday, 6),
     focus_areas: names.map((name, i) => ({ position: (i + 1) as 1 | 2 | 3, name })),
     board_check: null,
   };
@@ -122,7 +125,7 @@ describe("startWeek carry-over", () => {
     const prev = base();
     const out = start(prev);
     expect(slotsOn(out, W1)).toEqual(slotsOn(prev, W1));
-    expect(out.weeks.find((w) => w.monday === W1)).toEqual(prev.weeks[0]);
+    expect(out.weeks.find((w) => w.start_date === W1)).toEqual(prev.weeks[0]);
   });
 
   it("marks every carried assignment carried: true", () => {
@@ -132,7 +135,7 @@ describe("startWeek carry-over", () => {
   });
 
   it("copies focus-area names but not the board check", () => {
-    const w2 = start(base()).weeks.find((w) => w.monday === W2)!;
+    const w2 = start(base()).weeks.find((w) => w.start_date === W2)!;
     expect(w2.focus_areas.map((f) => f.name)).toEqual(["Sales", "Hiring", "Health"]);
     expect(w2.board_check).toBeNull();
   });
@@ -154,7 +157,7 @@ describe("startWeek carry-over", () => {
     const out = start({ weeks: [], assignments: [], items: [], connections: [] }, W1);
     expect(out.created).toBe(true);
     expect(out.carriedFrom).toBeNull();
-    expect(out.weeks).toEqual([week(W1)]);
+    expect(out.weeks).toEqual([{ ...week(W1), id: expect.any(String) }]);
   });
 
   it("drops an open item to C when its org no longer fits its A slot", () => {
@@ -169,10 +172,10 @@ describe("startWeek carry-over", () => {
     ]);
   });
 
-  it("rejects a date that isn't a Monday", () => {
-    expect(startWeek(base(), "2026-11-17", ctx())).toEqual({
+  it("rejects a date that isn't a Sunday, Monday included", () => {
+    expect(startWeek(base(), "2026-11-16", ctx())).toEqual({
       ok: false,
-      error: { code: "not_a_monday", date: "2026-11-17" },
+      error: { code: "not_a_sunday", date: "2026-11-16" },
     });
   });
 
@@ -238,15 +241,15 @@ describe("carry-over runs once", () => {
     const first = start(base());
     const renamed = {
       ...first,
-      weeks: first.weeks.map((w) => (w.monday === W2 ? renameFocusArea(w, 2, "Fundraise") : w)),
+      weeks: first.weeks.map((w) => (w.start_date === W2 ? renameFocusArea(w, 2, "Fundraise") : w)),
     };
     const again = start(renamed);
-    expect(again.weeks.find((w) => w.monday === W2)!.focus_areas.map((f) => f.name)).toEqual([
+    expect(again.weeks.find((w) => w.start_date === W2)!.focus_areas.map((f) => f.name)).toEqual([
       "Sales",
       "Fundraise",
       "Health",
     ]);
-    expect(again.weeks.find((w) => w.monday === W1)!.focus_areas[1]?.name).toBe("Hiring");
+    expect(again.weeks.find((w) => w.start_date === W1)!.focus_areas[1]?.name).toBe("Hiring");
   });
 
   it("an item completed after carry-over isn't carried into the following week", () => {
@@ -334,7 +337,7 @@ describe("renameFocusArea", () => {
 describe("previousWeek", () => {
   it("finds the latest week strictly before the date", () => {
     const weeks = [week(W3), week(W1), week(W2)];
-    expect(previousWeek(weeks, W3)!.monday).toBe(W2);
+    expect(previousWeek(weeks, W3)!.start_date).toBe(W2);
     expect(previousWeek(weeks, W1)).toBeNull();
   });
 });

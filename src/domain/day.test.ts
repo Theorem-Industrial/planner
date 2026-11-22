@@ -16,7 +16,7 @@ import {
 import type { OrgId } from "./orgs";
 import type { DayPlan, DayPlanEntry, Item, Slot, SlotAssignment } from "./types";
 
-const MON = "2026-11-09";
+const MON = "2026-11-08";
 const THU = "2026-11-12"; // "today" in these tests
 const TS = "2026-11-01T09:00:00.000Z";
 
@@ -127,7 +127,7 @@ describe("suggestTop3 ties", () => {
   it("overdue A: most overdue first, then slot order", () => {
     const xs = [
       item("x", { target_date: "2026-11-11" }),
-      item("y", { target_date: "2026-11-02" }),
+      item("y", { target_date: "2026-11-01" }),
       item("z", { target_date: "2026-11-11" }),
     ];
     const as = [at("A1", "z"), at("A2", "x"), at("A4", "y")];
@@ -174,18 +174,18 @@ describe("suggestTop3 filters", () => {
     const as = [
       at("A1", "doneA"),
       at("A2", "droppedA"),
-      at("A3", "lastWeek", "2026-11-02"),
+      at("A3", "lastWeek", "2026-11-01"),
       at("B10", "conn1"),
       at("B1", "keep"),
     ];
     expect(ids(suggestTop3(xs, as, THU))).toEqual(["keep"]);
   });
 
-  it("uses the week containing the date (Sunday belongs to the week before)", () => {
+  it("uses the Sunday-start week containing the date (Saturday ends it, the next Sunday starts the next)", () => {
     const xs = [item("thisWeek"), item("nextWeek")];
-    const as = [at("A1", "thisWeek"), at("A1", "nextWeek", "2026-11-16")];
-    expect(ids(suggestTop3(xs, as, "2026-11-15"))).toEqual(["thisWeek"]);
-    expect(ids(suggestTop3(xs, as, "2026-11-16"))).toEqual(["nextWeek"]);
+    const as = [at("A1", "thisWeek"), at("A1", "nextWeek", "2026-11-15")];
+    expect(ids(suggestTop3(xs, as, "2026-11-14"))).toEqual(["thisWeek"]);
+    expect(ids(suggestTop3(xs, as, "2026-11-15"))).toEqual(["nextWeek"]);
   });
 
   it("returns fewer than 3 when the week is thin, and none when empty", () => {
@@ -343,20 +343,20 @@ describe("signalNoise", () => {
 // ---------- weekTrend ----------
 
 describe("weekTrend", () => {
-  const xs = [done("d1", local(MON, 9)), done("d2", local("2026-11-11", 9)), item("open")];
+  const xs = [done("d1", local(MON, 9)), done("d2", local("2026-11-10", 9)), item("open")];
   const plans: DayPlan[] = [
     confirmed(MON, [itemEntry(1, "d1"), itemEntry(2, "open")]), // 50%
-    confirmed("2026-11-10", [itemEntry(1, "open"), itemEntry(2, "d2"), textEntry(3, "x")]), // d2 done Wed → 0%
-    confirmed("2026-11-11", [itemEntry(1, "d2")]), // 100%
-    { date: THU, status: "draft", entries: [textEntry(1, "x", true)] }, // draft → no plan
-    confirmed("2026-11-14", [textEntry(1, "a", true), textEntry(2, "b"), textEntry(3, "c")]), // 33%
-    confirmed("2026-11-16", [textEntry(1, "next week", true)]), // outside the week
+    confirmed("2026-11-09", [itemEntry(1, "open"), itemEntry(2, "d2"), textEntry(3, "x")]), // d2 done Tue → 0%
+    confirmed("2026-11-10", [itemEntry(1, "d2")]), // 100%
+    { date: "2026-11-11", status: "draft", entries: [textEntry(1, "x", true)] }, // draft → no plan
+    confirmed("2026-11-13", [textEntry(1, "a", true), textEntry(2, "b"), textEntry(3, "c")]), // 33%
+    confirmed("2026-11-15", [textEntry(1, "next week", true)]), // outside the week
   ];
   const trend = weekTrend(plans, MON, xs);
 
-  it("gives 7 values Monday→Sunday with no plan as null", () => {
+  it("gives 7 values Sunday→Saturday with no plan as null", () => {
     expect(trend.days.map((d) => d.date)).toEqual([
-      "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15",
+      "2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14",
     ]);
     expect(trend.days.map((d) => d.value)).toEqual([0.5, 0, 1, null, null, 1 / 3, null]);
   });
@@ -367,7 +367,7 @@ describe("weekTrend", () => {
 
   it("flags days under 50% but not exactly 50% or no-plan days", () => {
     expect(trend.days.map((d) => d.flagged)).toEqual([false, true, false, false, false, true, false]);
-    expect(trend.flagged).toEqual(["2026-11-10", "2026-11-14"]);
+    expect(trend.flagged).toEqual(["2026-11-09", "2026-11-13"]);
   });
 
   it("has a null average and no flags when nothing is planned", () => {
@@ -386,13 +386,13 @@ describe("recentWeekAverages", () => {
   it("gives 8 weeks ending at the given Monday, oldest first, null for unplanned weeks", () => {
     const plans: DayPlan[] = [
       confirmed(MON, [textEntry(1, "a", true), textEntry(2, "b")]), // 50%
-      confirmed("2026-11-02", [textEntry(1, "a", true)]), // 100%
+      confirmed("2026-11-01", [textEntry(1, "a", true)]), // 100%
     ];
     const r = recentWeekAverages(plans, MON, []);
     expect(r).toHaveLength(8);
-    expect(r[0]!.monday).toBe("2026-09-21");
+    expect(r[0]!.monday).toBe("2026-09-20");
     expect(r[7]).toEqual({ monday: MON, average: 0.5 });
-    expect(r[6]).toEqual({ monday: "2026-11-02", average: 1 });
+    expect(r[6]).toEqual({ monday: "2026-11-01", average: 1 });
     expect(r[5]!.average).toBeNull();
   });
 });

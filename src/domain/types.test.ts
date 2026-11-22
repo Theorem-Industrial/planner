@@ -51,7 +51,9 @@ describe("itemSchema", () => {
 
 describe("weekSchema", () => {
   const week = {
-    monday: "2026-11-09",
+    id: "wk1",
+    start_date: "2026-11-08",
+    end_date: "2026-11-14",
     focus_areas: [
       { position: 1, name: "Fundraise" },
       { position: 2, name: "Hiring" },
@@ -62,8 +64,9 @@ describe("weekSchema", () => {
     expect(weekSchema.safeParse(week).success).toBe(true);
     expect(weekSchema.safeParse({ ...week, focus_areas: [], board_check: null }).success).toBe(true);
   });
-  it("rejects a non-Monday", () => {
-    expect(weekSchema.safeParse({ ...week, monday: "2026-11-15" }).success).toBe(false);
+  it("rejects a non-Sunday start (Monday included) and a wrong end date", () => {
+    expect(weekSchema.safeParse({ ...week, start_date: "2026-11-09", end_date: "2026-11-15" }).success).toBe(false);
+    expect(weekSchema.safeParse({ ...week, end_date: "2026-11-15" }).success).toBe(false);
   });
   it("rejects duplicate or out-of-range focus positions", () => {
     expect(
@@ -80,7 +83,7 @@ describe("slotAssignmentSchema", () => {
     expect(SLOTS[17]).toBe("B14");
   });
   it("accepts a valid assignment and rejects a bad slot", () => {
-    const a = { monday: "2026-11-09", slot: "B10", item_id: "c1", carried: false };
+    const a = { monday: "2026-11-08", slot: "B10", item_id: "c1", carried: false };
     expect(slotAssignmentSchema.safeParse(a).success).toBe(true);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "A5" }).success).toBe(false);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "B15" }).success).toBe(false);

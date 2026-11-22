@@ -26,7 +26,7 @@ import {
   focusAreaPositionSchema,
   isoDateSchema,
   itemStatusSchema,
-  mondaySchema,
+  sundaySchema,
   orgIdSchema,
   slotSchema,
   topPositionSchema,
@@ -146,7 +146,7 @@ export class MemoryStore implements PlannerStore {
   }
 
   private view(monday: string): WeekView {
-    const week = this.weeks.find((w) => w.monday === monday)!;
+    const week = this.weeks.find((w) => w.start_date === monday)!;
     return {
       week: copy(week),
       assignments: copy(this.assignments.filter((a) => a.monday === monday)),
@@ -264,11 +264,11 @@ export class MemoryStore implements PlannerStore {
   // ---------- weeks and slots ----------
 
   async getWeek(monday: string): Promise<WeekView | null> {
-    return this.weeks.some((w) => w.monday === monday) ? this.view(monday) : null;
+    return this.weeks.some((w) => w.start_date === monday) ? this.view(monday) : null;
   }
 
   async listWeeks(): Promise<Week[]> {
-    return copy([...this.weeks].sort((a, b) => compareDates(a.monday, b.monday)));
+    return copy([...this.weeks].sort((a, b) => compareDates(a.start_date, b.start_date)));
   }
 
   async startWeek(monday: string): Promise<StoreResult<StartedWeek>> {
@@ -284,7 +284,7 @@ export class MemoryStore implements PlannerStore {
 
   async assignSlot(monday: string, slot: Slot, id: string): Promise<StoreResult<WeekView>> {
     if (!slotSchema.safeParse(slot).success) return invalid("Unknown slot");
-    if (!this.weeks.some((w) => w.monday === monday)) return err({ code: "week_not_found", monday });
+    if (!this.weeks.some((w) => w.start_date === monday)) return err({ code: "week_not_found", monday });
     const result = assignToSlot(this.state(), monday, slot, id, this.ctx());
     if (!result.ok) return result;
     this.commit(result.value);
@@ -293,7 +293,7 @@ export class MemoryStore implements PlannerStore {
 
   async clearSlot(monday: string, slot: Slot): Promise<StoreResult<WeekView>> {
     if (!slotSchema.safeParse(slot).success) return invalid("Unknown slot");
-    if (!this.weeks.some((w) => w.monday === monday)) return err({ code: "week_not_found", monday });
+    if (!this.weeks.some((w) => w.start_date === monday)) return err({ code: "week_not_found", monday });
     const result = clearFromSlot(this.state(), monday, slot, this.ctx());
     if (!result.ok) return result;
     this.commit(result.value);
@@ -306,7 +306,7 @@ export class MemoryStore implements PlannerStore {
     name: string | null,
   ): Promise<StoreResult<WeekView>> {
     if (!focusAreaPositionSchema.safeParse(position).success) return invalid("Position must be 1–3");
-    const week = this.weeks.find((w) => w.monday === monday);
+    const week = this.weeks.find((w) => w.start_date === monday);
     if (!week) return err({ code: "week_not_found", monday });
     this.weeks = this.weeks.map((w) => (w === week ? renameFocusArea(w, position, name) : w));
     return ok(this.view(monday));
@@ -316,8 +316,8 @@ export class MemoryStore implements PlannerStore {
     monday: string,
     answer: { passed: boolean; notes: string },
   ): Promise<StoreResult<BoardCheck>> {
-    if (!mondaySchema.safeParse(monday).success) return invalid("Expected a Monday");
-    const week = this.weeks.find((w) => w.monday === monday);
+    if (!sundaySchema.safeParse(monday).success) return invalid("Expected a Sunday");
+    const week = this.weeks.find((w) => w.start_date === monday);
     if (!week) return err({ code: "week_not_found", monday });
     const check: BoardCheck = { passed: answer.passed, notes: answer.notes, answered_at: this.clock() };
     if (!boardCheckSchema.safeParse(check).success) return invalid("Invalid board check");
