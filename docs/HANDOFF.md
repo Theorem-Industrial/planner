@@ -49,3 +49,14 @@
 - Routes `app/week/[monday]` and `app/review/[monday]` keep their folder names (now take a Sunday); rename with the P4 page rework.
 - **Local data:** an existing `.data/planner.json` has Monday weeks without `id`, so the file store will reject it as invalid. P7's import handles old files; do not use the old file with the app until then.
 - Tests: 396 passed, 10 skipped (P2c/P2d gated cases).
+
+## P2c done: B1–B5 connections, B6–B14 focus areas, connections as items (2026-11-22)
+- `slots.ts`: `CONNECTION_SLOTS` = B1–B5, `FOCUS_SLOTS` = B6–B14 (F1 B6–B8, F2 B9–B11, F3 B12–B14). Any open item fits any B slot; the A org rule is unchanged.
+- Retired the `Connection` entity: type, schema, `createConnection`/`getConnection`/`listConnections`/`updateConnection`/`deleteConnection`, `connection_slot_needs_connection`, `item_slot_needs_item`, `connections` in `WeekSlotState`/`PlannerState`/file store.
+- Items gained `sub` (required string, default ""): `createItem`, `updateItem`/`editItem` accept it. For a B1–B5 connection the person is the title and the ask is `sub`.
+- Quick-add: `!b1`…`!b14` all parse as B with no error (the `connection_slot` error is gone); `!b15` is a bad slot. Tests updated.
+- Week view: new section order is A, B · Connections (B1–B5), B · Focus areas (B6–B14); the assign sheet creates an item with "Connection name" and "Connection ask" (`addItemToSlotAction`). The per-row done checkbox for connections is gone; P4 adds checkboxes for every row.
+- `day.ts`: the top-3 suggestion now treats B1–B14 alike (slot order); dormant until the daily-tracking feature.
+- Contract: P2c cases active, legacy ones deleted. Carry-by-assignment legacy case now uses items for connections and stays until P2d. Remaining gated cases are P2d only; all 3 fail on both stores under `CONTRACT_ENABLE=all`.
+- Tests: 397 passed, 6 skipped (the P2d gated cases). lint and typecheck clean.
+- P2d next. Reminder from Nick (2026-11-22): in P2d rename `target_date` to `due_date` everywhere, keep the move_count rule (increments only when the date moves later).

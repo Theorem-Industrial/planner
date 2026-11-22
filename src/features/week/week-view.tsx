@@ -13,7 +13,6 @@ import {
   FOCUS_SLOTS,
 } from "@/domain/slots";
 import type {
-  Connection,
   FocusAreaPosition,
   Item,
   Slot,
@@ -32,16 +31,14 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Button, Checkbox, Chip, Sheet } from "@/ui";
+import { Button, Chip, Sheet } from "@/ui";
 import { BoardCheckCard, type BoardCheckCardProps } from "./board-check";
 import { CLEAR_ZONE, dropToCommand, nextDropId, slotDropId } from "./drop";
 import {
-  addConnectionAction,
+  addItemToSlotAction,
   assignSlotAction,
   clearSlotAction,
   renameFocusAreaAction,
-  updateConnectionAction,
-  type ConnectionOutcome,
   type WeekActionOutcome,
 } from "./actions";
 
@@ -50,18 +47,17 @@ export type WeekViewProps = {
   week: Week;
   assignments: SlotAssignment[];
   items: Item[];
-  connections: Connection[];
   onAssign?: (input: { monday: string; slot: Slot; id: string }) => Promise<WeekActionOutcome>;
   onClear?: (input: { monday: string; slot: Slot }) => Promise<WeekActionOutcome>;
   onRename?: (input: { monday: string; position: FocusAreaPosition; name: string }) => Promise<WeekActionOutcome>;
-  onAddConnection?: (input: {
+  /** Create an item (for B1–B5: person as title, the ask as sub) and put it in a slot. */
+  onAddItem?: (input: {
     monday: string;
     slot: Slot;
-    name: string;
+    title: string;
     org: OrgId;
-    note: string;
+    sub: string;
   }) => Promise<WeekActionOutcome>;
-  onUpdateConnection?: (input: { id: string; done?: boolean; note?: string }) => Promise<ConnectionOutcome>;
   onBoardCheck?: BoardCheckCardProps["onSave"];
 };
 
@@ -75,17 +71,15 @@ export function WeekView({
   week: initialWeek,
   assignments: initialAssignments,
   items,
-  connections: initialConnections,
   onAssign = assignSlotAction,
   onClear = clearSlotAction,
   onRename = renameFocusAreaAction,
-  onAddConnection = addConnectionAction,
-  onUpdateConnection = updateConnectionAction,
+  onAddItem = addItemToSlotAction,
   onBoardCheck,
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
-  const [connections, setConnections] = useState(initialConnections);
+  const [createdItems, setCreatedItems] = useState<Item[]>([]);
   const [target, setTarget] = useState<Slot | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -98,19 +92,14 @@ export function WeekView({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const itemById = new Map(items.map((i) => [i.id, i]));
-  const connById = new Map(connections.map((c) => [c.id, c]));
+  const itemById = new Map([...items, ...createdItems].map((i) => [i.id, i]));
   const occupant = (slot: Slot) => assignments.find((a) => a.slot === slot)?.item_id ?? null;
   const slotOfId = (id: string) => assignments.find((a) => a.item_id === id)?.slot ?? null;
-  const nameOf = (id: string) => itemById.get(id)?.title ?? connById.get(id)?.name ?? "item";
+  const nameOf = (id: string) => itemById.get(id)?.title ?? "item";
 
   function apply(outcome: WeekActionOutcome & { ok: true }) {
     setWeek(outcome.week);
     setAssignments(outcome.assignments);
-    if (outcome.connection) {
-      const created = outcome.connection;
-      setConnections((cs) => [...cs, created]);
-    }
   }
 
   function run(
@@ -152,36 +141,33 @@ export function WeekView({
       onError,
       () => {
         setTarget(null);
-        if (id && !isConnectionSlot(slot)) setToast(`${nameOf(id)} cleared from ${slot} and is now C.`);
+        if (id) setToast(`${nameOf(id)} cleared from ${slot} and is now C.`);
       },
     );
   }
 
-  function addConnection(slot: Slot, form: { name: string; org: OrgId; note: string }) {
+  function addItem(slot: Slot, form: { title: string; org: OrgId; sub: string }) {
     setSheetError(null);
     run(
-      () => onAddConnection({ monday, slot, ...form }),
+      () => onAddItem({ monday, slot, ...form }),
       setSheetError,
-      () => setTarget(null),
+      (outcome) => {
+        // The new item isn't in the page's item list yet: find it as the slot's occupant.
+        const id = outcome.assignments.find((a) => a.slot === slot)?.item_id;
+        if (id) {
+          setCreatedItems((xs) => [
+            ...xs,
+            { id, title: form.title.trim(), sub: form.sub.trim(), org: form.org } as Item,
+          ]);
+        }
+        setTarget(null);
+      },
     );
   }
 
   function rename(position: FocusAreaPosition, name: string) {
     setPageError(null);
     run(() => onRename({ monday, position, name }), setPageError);
-  }
-
-  function updateConnection(id: string, patch: { done?: boolean; note?: string }) {
-    setPageError(null);
-    startTransition(async () => {
-      try {
-        const outcome = await onUpdateConnection({ id, ...patch });
-        if (!outcome.ok) return setPageError(outcome.message);
-        setConnections((cs) => cs.map((c) => (c.id === id ? outcome.connection : c)));
-      } catch {
-        setPageError(FAILED);
-      }
-    });
   }
 
   // Drag and drop: pointer on desktop; keyboard (space, arrows, space) everywhere.
@@ -244,9 +230,8 @@ export function WeekView({
   function slotButton(slot: Slot) {
     const id = occupant(slot);
     const item = id ? itemById.get(id) : undefined;
-    const conn = id ? connById.get(id) : undefined;
     const carried = id ? assignments.find((a) => a.slot === slot)?.carried : false;
-    const title = item?.title ?? conn?.name;
+    const title = item?.title;
     return (
       <SlotRow key={slot} slot={slot} dragId={id ? slot + "|" + id : null} title={title}>
         <button
@@ -260,22 +245,16 @@ export function WeekView({
         >
           <span className="w-8 shrink-0 text-xs font-semibold text-ink-muted">{slot}</span>
           {title ? (
-            <span className={`flex-1 font-medium ${conn?.done ? "line-through opacity-60" : ""}`}>{title}</span>
+            <span className="flex flex-1 flex-col">
+              <span className="font-medium">{title}</span>
+              {item?.sub && <span className="text-xs text-ink-muted">{item.sub}</span>}
+            </span>
           ) : (
             <span className="flex-1 text-ink-muted">Empty</span>
           )}
-          {(item ?? conn) && <Chip org={(item ?? conn)!.org} />}
+          {item && <Chip org={item.org} />}
           {carried && <Chip>carried</Chip>}
         </button>
-        {conn && (
-          <div className="flex items-center gap-2">
-            <Checkbox
-              label={<span className="sr-only">Done: {conn.name}</span>}
-              checked={conn.done}
-              onChange={(e) => updateConnection(conn.id, { done: e.target.checked })}
-            />
-          </div>
-        )}
       </SlotRow>
     );
   }
@@ -326,6 +305,13 @@ export function WeekView({
         </div>
       </section>
 
+      <section aria-labelledby="b-conn" className="flex flex-col gap-3">
+        <h3 id="b-conn" className="text-sm font-semibold text-ink-muted">
+          B · Connections
+        </h3>
+        <ul className="flex flex-col gap-2">{CONNECTION_SLOTS.map(slotButton)}</ul>
+      </section>
+
       <section aria-labelledby="b-focus" className="flex flex-col gap-3">
         <h3 id="b-focus" className="text-sm font-semibold text-ink-muted">
           B · Focus areas
@@ -342,25 +328,6 @@ export function WeekView({
             </FocusArea>
           ))}
         </div>
-      </section>
-
-      <section aria-labelledby="b-conn" className="flex flex-col gap-3">
-        <h3 id="b-conn" className="text-sm font-semibold text-ink-muted">
-          B · Connections
-        </h3>
-        <ul className="flex flex-col gap-2">{CONNECTION_SLOTS.map(slotButton)}</ul>
-        {connections.some((c) => assignments.some((a) => a.item_id === c.id && c.note)) && (
-          <ul className="text-xs text-ink-muted">
-            {CONNECTION_SLOTS.map((s) => {
-              const c = connById.get(occupant(s) ?? "");
-              return c?.note ? (
-                <li key={s}>
-                  {c.name}: {c.note}
-                </li>
-              ) : null;
-            })}
-          </ul>
-        )}
       </section>
 
       <ClearZone />
@@ -382,13 +349,12 @@ export function WeekView({
           <AssignPanel
             slot={target}
             items={items}
-            connections={connections}
             current={occupant(target)}
             slotOfId={slotOfId}
             error={sheetError}
             onPick={(id) => assign(target, id)}
             onClear={() => clear(target)}
-            onAddConnection={(form) => addConnection(target, form)}
+            onAddItem={(form) => addItem(target, form)}
           />
         )}
       </Sheet>
@@ -489,33 +455,31 @@ function FocusArea({
 function AssignPanel({
   slot,
   items,
-  connections,
   current,
   slotOfId,
   error,
   onPick,
   onClear,
-  onAddConnection,
+  onAddItem,
 }: {
   slot: Slot;
   items: Item[];
-  connections: Connection[];
   current: string | null;
   slotOfId: (id: string) => Slot | null;
   error: string | null;
   onPick: (id: string) => void;
   onClear: () => void;
-  onAddConnection: (form: { name: string; org: OrgId; note: string }) => void;
+  onAddItem: (form: { title: string; org: OrgId; sub: string }) => void;
 }) {
   const forConnection = isConnectionSlot(slot);
-  const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
   const [org, setOrg] = useState<OrgId>("truda");
-  const [note, setNote] = useState("");
-  const candidates = forConnection ? connections.filter((c) => !c.done) : items;
+  const [sub, setSub] = useState("");
+  const candidates = items;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    onAddConnection({ name, org, note });
+    onAddItem({ title, org, sub });
   }
 
   return (
@@ -526,11 +490,10 @@ function AssignPanel({
         </p>
       )}
       {candidates.length === 0 && (
-        <p className="text-sm text-ink-muted">{forConnection ? "No connections yet." : "No open items."}</p>
+        <p className="text-sm text-ink-muted">No open items.</p>
       )}
       <ul className="flex flex-col gap-1">
         {candidates.map((c) => {
-          const title = "title" in c ? c.title : c.name;
           const where = slotOfId(c.id);
           return (
             <li key={c.id}>
@@ -540,7 +503,7 @@ function AssignPanel({
                 onClick={() => onPick(c.id)}
                 className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-ink/5 disabled:opacity-50"
               >
-                <span className="flex-1 font-medium">{title}</span>
+                <span className="flex-1 font-medium">{c.title}</span>
                 <Chip org={c.org} />
                 {where && <Chip>in {where}</Chip>}
               </button>
@@ -552,8 +515,8 @@ function AssignPanel({
       {forConnection && (
         <form onSubmit={submit} className="flex flex-col gap-2 border-t border-line pt-3" aria-label="New connection">
           <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
             placeholder="Who to reach out to"
             aria-label="Connection name"
             className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
@@ -571,10 +534,10 @@ function AssignPanel({
             ))}
           </select>
           <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Note (optional)"
-            aria-label="Connection note"
+            value={sub}
+            onChange={(e) => setSub(e.target.value)}
+            placeholder="The ask (optional)"
+            aria-label="Connection ask"
             className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
           />
           <Button type="submit" variant="primary">

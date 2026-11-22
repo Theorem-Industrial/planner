@@ -12,7 +12,6 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
-  connectionSchema,
   dayPlanSchema,
   itemEventSchema,
   itemSchema,
@@ -39,7 +38,6 @@ const fileSchema = z.object({
   version: z.number().int(),
   counter: z.number().int().nonnegative(),
   items: z.array(itemSchema),
-  connections: z.array(connectionSchema),
   weeks: z.array(weekSchema),
   assignments: z.array(slotAssignmentSchema),
   events: z.array(itemEventSchema),
@@ -53,7 +51,6 @@ export type FileStoreOptions = MemoryStoreOptions & {
 
 const EMPTY: MemorySnapshot = {
   items: [],
-  connections: [],
   weeks: [],
   assignments: [],
   events: [],

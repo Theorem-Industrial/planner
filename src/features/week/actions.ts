@@ -9,7 +9,6 @@ import {
   orgIdSchema,
   slotSchema,
   type BoardCheck,
-  type Connection,
   type SlotAssignment,
   type Week,
 } from "@/domain/types";
@@ -17,14 +16,14 @@ import { getStore } from "@/store";
 import { describeError } from "./messages";
 
 export type WeekActionOutcome =
-  | { ok: true; week: Week; assignments: SlotAssignment[]; displacedId: string | null; connection?: Connection }
+  | { ok: true; week: Week; assignments: SlotAssignment[]; displacedId: string | null }
   | { ok: false; message: string };
 
 const fail = (message: string): WeekActionOutcome => ({ ok: false, message });
 
 const assignInput = z.object({ monday: sundaySchema, slot: slotSchema, id: idSchema });
 
-/** Server action: move an item or connection into a slot; reports who was displaced. */
+/** Server action: move an item into a slot; reports who was displaced. */
 export async function assignSlotAction(input: unknown): Promise<WeekActionOutcome> {
   const p = assignInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
@@ -64,27 +63,27 @@ export async function renameFocusAreaAction(input: unknown): Promise<WeekActionO
   return { ok: true, ...r.value, displacedId: null };
 }
 
-const newConnectionInput = z.object({
+const newItemInput = z.object({
   monday: sundaySchema,
   slot: slotSchema,
-  name: z.string().trim().min(1, "Name is required").max(120),
+  title: z.string().trim().min(1, "Title is required").max(120),
   org: orgIdSchema,
-  note: z.string().max(500).default(""),
+  sub: z.string().trim().max(500).default(""),
 });
 
-/** Server action: create a connection and put it straight into a slot. */
-export async function addConnectionAction(input: unknown): Promise<WeekActionOutcome> {
-  const p = newConnectionInput.safeParse(input);
+/** Server action: create an item (for B1–B5, the person plus the ask) and put it straight into a slot. */
+export async function addItemToSlotAction(input: unknown): Promise<WeekActionOutcome> {
+  const p = newItemInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
   const store = getStore();
-  const created = await store.createConnection({ name: p.data.name, org: p.data.org, note: p.data.note });
+  const created = await store.createItem({ title: p.data.title, org: p.data.org, sub: p.data.sub });
   if (!created.ok) return fail(describeError(created.error));
   const out = await assignSlotAction({ monday: p.data.monday, slot: p.data.slot, id: created.value.id });
   if (!out.ok) {
-    await store.deleteConnection(created.value.id);
+    await store.deleteItem(created.value.id);
     return out;
   }
-  return { ...out, connection: created.value };
+  return out;
 }
 
 const boardCheckInput = z.object({
@@ -105,22 +104,4 @@ export async function setBoardCheckAction(input: unknown): Promise<BoardCheckOut
   revalidatePath("/week", "layout");
   revalidatePath("/review", "layout");
   return { ok: true, boardCheck: r.value };
-}
-
-const connectionPatch = z.object({
-  id: idSchema,
-  done: z.boolean().optional(),
-  note: z.string().max(500).optional(),
-});
-
-export type ConnectionOutcome = { ok: true; connection: Connection } | { ok: false; message: string };
-
-export async function updateConnectionAction(input: unknown): Promise<ConnectionOutcome> {
-  const p = connectionPatch.safeParse(input);
-  if (!p.success) return { ok: false, message: z.prettifyError(p.error) };
-  const { id, ...patch } = p.data;
-  const r = await getStore().updateConnection(id, patch);
-  if (!r.ok) return { ok: false, message: describeError(r.error) };
-  revalidatePath("/week", "layout");
-  return { ok: true, connection: r.value };
 }

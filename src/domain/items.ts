@@ -17,6 +17,7 @@ export type ItemUpdate = { item: Item; events: ItemEvent[] };
 export type NewItem = {
   title: string;
   org: OrgId;
+  sub?: string;
   notes?: string;
   /** Defaults to C. A and B normally come from assigning a slot. */
   priority?: Priority;
@@ -28,6 +29,7 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
   const item: Item = {
     id: ctx.newId(),
     title: input.title.trim(),
+    sub: (input.sub ?? "").trim(),
     notes: input.notes ?? "",
     org: input.org,
     priority: input.priority ?? "C",
@@ -81,10 +83,10 @@ export function setStatus(item: Item, status: ItemStatus, ctx: DomainContext): I
   };
 }
 
-export type ItemEdit = { title?: string; notes?: string; org?: OrgId };
+export type ItemEdit = { title?: string; sub?: string; notes?: string; org?: OrgId };
 
 /**
- * Edit title, notes or org. These have no event kind, so no events.
+ * Edit title, sub line, notes or org. These have no event kind, so no events.
  * Changing the org of an item in an A slot can break the business/personal
  * rule: the caller re-checks with `checkSlot` before saving.
  */
@@ -92,10 +94,16 @@ export function editItem(item: Item, edit: ItemEdit, ctx: DomainContext): ItemUp
   const next: Item = {
     ...item,
     title: edit.title !== undefined ? edit.title.trim() : item.title,
+    sub: edit.sub !== undefined ? edit.sub.trim() : item.sub,
     notes: edit.notes ?? item.notes,
     org: edit.org ?? item.org,
   };
-  if (next.title === item.title && next.notes === item.notes && next.org === item.org) {
+  if (
+    next.title === item.title &&
+    next.sub === item.sub &&
+    next.notes === item.notes &&
+    next.org === item.org
+  ) {
     return { item, events: [] };
   }
   return { item: { ...next, updated_at: ctx.now }, events: [] };

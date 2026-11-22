@@ -3,7 +3,7 @@
  * focus areas, and slot writes that emit ItemEvents.
  *
  * Carry-over runs once, when the week is created. It copies every uncompleted
- * slotted item (open items in A1–B9, connections not done in B10–B14) from the
+ * slotted item (open items in A1–A4 and B1–B14) from the
  * latest earlier week into the same slots, marked `carried: true`, along with
  * the focus-area names. Done and dropped items stay on the old week.
  * After that, carried assignments are ordinary: reassigning, clearing or
@@ -17,14 +17,12 @@ import {
   assignSlot,
   checkSlot,
   clearSlot,
-  isConnectionSlot,
   priorityFor,
   type PriorityChange,
   type SlotChange,
   type SlotError,
 } from "./slots";
 import type {
-  Connection,
   FocusAreaPosition,
   Item,
   ItemEvent,
@@ -38,7 +36,6 @@ export type PlannerState = {
   weeks: readonly Week[];
   assignments: readonly SlotAssignment[];
   items: readonly Item[];
-  connections: readonly Connection[];
 };
 
 /** The full state after a change (so it can be fed straight back in) plus its events. */
@@ -46,7 +43,6 @@ export type PlannerUpdate = {
   weeks: Week[];
   assignments: SlotAssignment[];
   items: Item[];
-  connections: Connection[];
   events: ItemEvent[];
 };
 
@@ -82,14 +78,10 @@ export function previousWeek(weeks: readonly Week[], sunday: string): Week | nul
 
 /** Whether an assignment on the old week is still uncompleted and may carry. */
 function shouldCarry(state: PlannerState, a: SlotAssignment): boolean {
-  if (isConnectionSlot(a.slot)) {
-    const c = state.connections.find((x) => x.id === a.item_id);
-    return c !== undefined && !c.done;
-  }
   // checkSlot rejects done/dropped items and A-slot org-kind violations.
   return (
     checkSlot(
-      { monday: a.monday, assignments: state.assignments, items: state.items, connections: state.connections },
+      { monday: a.monday, assignments: state.assignments, items: state.items },
       a.slot,
       a.item_id,
     ) === null
@@ -115,7 +107,6 @@ export function startWeek(
     weeks: [...prev.weeks],
     assignments: [...prev.assignments],
     items: [...prev.items],
-    connections: [...prev.connections],
     events: [],
   };
   if (weekExists(prev, sunday)) {
@@ -161,7 +152,6 @@ export function startWeek(
     weeks: [...prev.weeks, week],
     assignments: [...prev.assignments, ...carried],
     items: applied.items,
-    connections: [...prev.connections],
     events: [...events, ...applied.events],
     created: true,
     carriedFrom: source?.start_date ?? null,
@@ -204,7 +194,6 @@ function applySlotChange(
     weeks: [...state.weeks],
     assignments: change.assignments,
     items: applied.items,
-    connections: [...state.connections],
     events: [...events, ...applied.events],
   };
 }
@@ -212,7 +201,6 @@ function applySlotChange(
 /**
  * Assign `id` to `slot` on week `monday` (see `assignSlot`), apply the
  * priority changes and emit `slot_changed` / `priority_changed` events.
- * Connections don't get events.
  */
 export function assignToSlot(
   state: PlannerState,

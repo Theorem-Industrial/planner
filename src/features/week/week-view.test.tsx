@@ -12,8 +12,7 @@ vi.mock("./actions", () => ({
   assignSlotAction: vi.fn(),
   clearSlotAction: vi.fn(),
   renameFocusAreaAction: vi.fn(),
-  addConnectionAction: vi.fn(),
-  updateConnectionAction: vi.fn(),
+  addItemToSlotAction: vi.fn(),
   setBoardCheckAction: vi.fn(),
 }));
 
@@ -45,13 +44,17 @@ async function setup() {
     week: started.value.week,
     assignments: started.value.assignments,
     items,
-    connections: [],
     onAssign: async ({ slot, id }: { monday: string; slot: never; id: string }) => {
       const before = await store.getWeek(MONDAY);
       const occ = before?.assignments.find((a) => a.slot === slot)?.item_id ?? null;
       return out(await store.assignSlot(MONDAY, slot, id), occ && occ !== id ? occ : null);
     },
     onClear: async ({ slot }: { monday: string; slot: Slot }) => out(await store.clearSlot(MONDAY, slot)),
+    onAddItem: async ({ slot, title, org, sub }: { monday: string; slot: Slot; title: string; org: "truda" | "theorem" | "arena" | "personal"; sub: string }) => {
+      const created = await store.createItem({ title, org, sub });
+      if (!created.ok) return { ok: false as const, message: describeError(created.error) };
+      return out(await store.assignSlot(MONDAY, slot, created.value.id));
+    },
     onRename: async ({ position, name }: { monday: string; position: 1 | 2 | 3; name: string }) =>
       out(await store.setFocusAreaName(MONDAY, position, name || null)),
   };
@@ -59,7 +62,7 @@ async function setup() {
 }
 
 describe("WeekView", () => {
-  it("shows Business/Personal labels, three focus areas and five connection slots", async () => {
+  it("shows Business/Personal labels, three focus areas and the five B1–B5 connection slots", async () => {
     const { props } = await setup();
     render(<WeekView {...props} onAssign={props.onAssign as never} />);
     expect(screen.getByText("Business")).toBeInTheDocument();
@@ -144,6 +147,35 @@ describe("WeekView", () => {
     await user.keyboard(" ");
     expect(await screen.findByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
     expect((await store.getWeek(MONDAY))?.assignments).toEqual([]);
+  });
+
+  it("lists connections (B1–B5) before the focus areas (B6–B14)", async () => {
+    const { props } = await setup();
+    render(<WeekView {...props} onAssign={props.onAssign as never} />);
+    const conn = screen.getByRole("region", { name: "B · Connections" });
+    for (let n = 1; n <= 5; n++) expect(within(conn).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
+    expect(within(conn).queryByRole("button", { name: /^B6: empty/ })).not.toBeInTheDocument();
+    const focus = screen.getByRole("region", { name: "B · Focus areas" });
+    for (let n = 6; n <= 14; n++) expect(within(focus).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
+    // Focus area 1 holds B6–B8.
+    const f1 = screen.getByLabelText("Focus area 1 name").closest("div")!;
+    expect(within(f1).getAllByRole("button", { name: /^B\d+: empty/ }).map((b) => b.getAttribute("aria-label")?.split(":")[0])).toEqual(["B6", "B7", "B8"]);
+  });
+
+  it("adds a connection as an ordinary item: the person is the title, the ask is the sub line", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup();
+    render(<WeekView {...props} onAssign={props.onAssign as never} onAddItem={props.onAddItem} />);
+    await user.click(screen.getByRole("button", { name: /^B1: empty/ }));
+    const dialog = screen.getByRole("dialog", { name: "Move to B1" });
+    await user.type(within(dialog).getByLabelText("Connection name"), "Sam Lee");
+    await user.type(within(dialog).getByLabelText("Connection ask"), "Intro to the CFO");
+    await user.click(within(dialog).getByRole("button", { name: "Add connection" }));
+    const row = await screen.findByRole("button", { name: /^B1: Sam Lee/ });
+    expect(row).toHaveTextContent("Intro to the CFO");
+    const created = (await store.listItems()).find((i) => i.title === "Sam Lee")!;
+    expect(created).toMatchObject({ sub: "Intro to the CFO", priority: "B" });
+    expect((await store.getWeek(MONDAY))?.assignments).toEqual([expect.objectContaining({ slot: "B1", item_id: created.id })]);
   });
 
   it("edits a focus-area name", async () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   SLOTS,
-  connectionSchema,
   dayPlanSchema,
   itemEventSchema,
   itemSchema,
@@ -15,6 +14,7 @@ const ts = "2026-11-12T15:20:00.000Z";
 const item: Item = {
   id: "i1",
   title: "Ship board deck",
+  sub: "",
   notes: "",
   org: "truda",
   priority: "A",
@@ -87,14 +87,6 @@ describe("slotAssignmentSchema", () => {
     expect(slotAssignmentSchema.safeParse(a).success).toBe(true);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "A5" }).success).toBe(false);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "B15" }).success).toBe(false);
-  });
-});
-
-describe("connectionSchema", () => {
-  it("validates", () => {
-    const c = { id: "c1", name: "Sam", org: "arena", note: "", done: false };
-    expect(connectionSchema.safeParse(c).success).toBe(true);
-    expect(connectionSchema.safeParse({ ...c, name: "" }).success).toBe(false);
   });
 });
 

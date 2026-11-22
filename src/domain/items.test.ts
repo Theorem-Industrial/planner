@@ -15,6 +15,7 @@ function item(extra: Partial<Item> = {}): Item {
   return {
     id: "i1",
     title: "Ship it",
+    sub: "",
     notes: "",
     org: "truda",
     priority: "C",

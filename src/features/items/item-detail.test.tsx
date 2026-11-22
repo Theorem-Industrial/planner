@@ -101,6 +101,7 @@ describe("ItemsView details", () => {
     const item: Item = {
       id: "i1",
       title: "Ship it",
+      sub: "",
       notes: "",
       org: "theorem",
       priority: "C",

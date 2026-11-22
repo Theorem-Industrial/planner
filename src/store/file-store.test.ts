@@ -48,7 +48,7 @@ describe("file store persistence", () => {
 });
 
 describe("file store corrupt files", () => {
-  const valid = { version: 1, counter: 0, connections: [], weeks: [], assignments: [], events: [], plans: [] };
+  const valid = { version: 1, counter: 0, weeks: [], assignments: [], events: [], plans: [] };
   const cases: [string, string][] = [
     ["invalid JSON", "{not json"],
     ["an unsupported version", JSON.stringify({ version: 99 })],

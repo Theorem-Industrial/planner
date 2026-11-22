@@ -14,7 +14,6 @@ import type { SlotError } from "../domain/slots";
 import type { StartWeekError } from "../domain/week";
 import type {
   BoardCheck,
-  Connection,
   DayPlan,
   FocusAreaPosition,
   Item,
@@ -43,6 +42,8 @@ export type StoreResult<T> = Result<T, StoreError>;
 export type NewItemInput = {
   title: string;
   org: OrgId;
+  /** Sub line; for a B1–B5 connection, the ask. */
+  sub?: string;
   notes?: string;
   target_date?: string | null;
 };
@@ -53,6 +54,7 @@ export type NewItemInput = {
  */
 export type ItemPatch = {
   title?: string;
+  sub?: string;
   notes?: string;
   org?: OrgId;
   target_date?: string | null;
@@ -81,11 +83,6 @@ export type StartedWeek = WeekView & {
   carriedFrom: string | null;
 };
 
-// ---------- connections ----------
-
-export type NewConnectionInput = { name: string; org: OrgId; note?: string };
-export type ConnectionPatch = { name?: string; org?: OrgId; note?: string; done?: boolean };
-
 // ---------- day plans ----------
 
 export type DayPlanRange = { from: string; to: string };
@@ -109,7 +106,7 @@ export interface PlannerStore {
   listWeeks(): Promise<Week[]>;
   /** Creates the week with carry-over; a no-op when it already exists. */
   startWeek(monday: string): Promise<StoreResult<StartedWeek>>;
-  /** Moves the item (or connection, for B10–B14) into the slot; displaced items become C. */
+  /** Moves the item into the slot; displaced items become C. */
   assignSlot(monday: string, slot: Slot, id: string): Promise<StoreResult<WeekView>>;
   /** Empties the slot; its item becomes C. */
   clearSlot(monday: string, slot: Slot): Promise<StoreResult<WeekView>>;
@@ -124,14 +121,6 @@ export interface PlannerStore {
     monday: string,
     answer: { passed: boolean; notes: string },
   ): Promise<StoreResult<BoardCheck>>;
-
-  // connections
-  createConnection(input: NewConnectionInput): Promise<StoreResult<Connection>>;
-  getConnection(id: string): Promise<Connection | null>;
-  listConnections(): Promise<Connection[]>;
-  updateConnection(id: string, patch: ConnectionPatch): Promise<StoreResult<Connection>>;
-  /** Also removes its slot assignments. */
-  deleteConnection(id: string): Promise<StoreResult<void>>;
 
   // day plans
   /**

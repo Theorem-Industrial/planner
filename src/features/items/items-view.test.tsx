@@ -11,6 +11,7 @@ const TODAY = "2026-11-12";
 
 function item(over: Partial<Item> & Pick<Item, "id" | "title">): Item {
   return {
+    sub: "",
     notes: "",
     org: "truda",
     priority: "C",

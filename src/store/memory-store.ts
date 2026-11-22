@@ -17,7 +17,7 @@ import {
   setStatus,
   setTargetDate,
 } from "../domain/items";
-import { orgKind, type OrgId } from "../domain/orgs";
+import { orgKind } from "../domain/orgs";
 import { err, ok } from "../domain/result";
 import { isASlot, requiredOrgKind } from "../domain/slots";
 import {
@@ -31,7 +31,6 @@ import {
   slotSchema,
   topPositionSchema,
   type BoardCheck,
-  type Connection,
   type DayPlan,
   type FocusAreaPosition,
   type Item,
@@ -50,11 +49,9 @@ import {
   type PlannerUpdate,
 } from "../domain/week";
 import type {
-  ConnectionPatch,
   DayPlanRange,
   ItemFilter,
   ItemPatch,
-  NewConnectionInput,
   NewItemInput,
   PlannerStore,
   StartedWeek,
@@ -71,7 +68,6 @@ export type MemoryStoreOptions = {
 
 export type MemorySnapshot = {
   items: Item[];
-  connections: Connection[];
   weeks: Week[];
   assignments: SlotAssignment[];
   events: ItemEvent[];
@@ -85,7 +81,6 @@ const invalid = (message: string) => err({ code: "invalid" as const, message });
 
 export class MemoryStore implements PlannerStore {
   private items: Item[] = [];
-  private connections: Connection[] = [];
   private weeks: Week[] = [];
   private assignments: SlotAssignment[] = [];
   private events: ItemEvent[] = [];
@@ -103,7 +98,6 @@ export class MemoryStore implements PlannerStore {
   snapshot(): MemorySnapshot {
     return copy({
       items: this.items,
-      connections: this.connections,
       weeks: this.weeks,
       assignments: this.assignments,
       events: this.events,
@@ -116,7 +110,6 @@ export class MemoryStore implements PlannerStore {
   restore(snap: MemorySnapshot): void {
     const s = copy(snap);
     this.items = s.items;
-    this.connections = s.connections;
     this.weeks = s.weeks;
     this.assignments = s.assignments;
     this.events = s.events;
@@ -133,7 +126,6 @@ export class MemoryStore implements PlannerStore {
       weeks: this.weeks,
       assignments: this.assignments,
       items: this.items,
-      connections: this.connections,
     };
   }
 
@@ -141,7 +133,6 @@ export class MemoryStore implements PlannerStore {
     this.weeks = update.weeks;
     this.assignments = update.assignments;
     this.items = update.items;
-    this.connections = update.connections;
     this.events.push(...update.events);
   }
 
@@ -162,7 +153,7 @@ export class MemoryStore implements PlannerStore {
       return invalid("Target date must be YYYY-MM-DD");
     }
     const { item, events } = domainCreateItem(
-      { title: input.title, org: input.org, notes: input.notes, target_date: input.target_date },
+      { title: input.title, sub: input.sub, org: input.org, notes: input.notes, target_date: input.target_date },
       this.ctx(),
     );
     this.items.push(item);
@@ -213,7 +204,7 @@ export class MemoryStore implements PlannerStore {
       item = u.item;
       events.push(...u.events);
     };
-    step(editItem(item, { title: patch.title, notes: patch.notes, org: patch.org }, ctx));
+    step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org }, ctx));
     if (patch.target_date !== undefined) step(setTargetDate(item, patch.target_date, ctx));
     if (patch.status !== undefined) step(setStatus(item, patch.status, ctx));
 
@@ -323,56 +314,6 @@ export class MemoryStore implements PlannerStore {
     if (!boardCheckSchema.safeParse(check).success) return invalid("Invalid board check");
     this.weeks = this.weeks.map((w) => (w === week ? { ...w, board_check: check } : w));
     return ok(copy(check));
-  }
-
-  // ---------- connections ----------
-
-  async createConnection(input: NewConnectionInput): Promise<StoreResult<Connection>> {
-    if (!input.name?.trim()) return invalid("Name is required");
-    if (!orgIdSchema.safeParse(input.org).success) return invalid("Unknown org");
-    const connection: Connection = {
-      id: this.idGen(),
-      name: input.name.trim(),
-      org: input.org as OrgId,
-      note: input.note ?? "",
-      done: false,
-    };
-    this.connections.push(connection);
-    return ok(copy(connection));
-  }
-
-  async getConnection(id: string): Promise<Connection | null> {
-    const c = this.connections.find((x) => x.id === id);
-    return c ? copy(c) : null;
-  }
-
-  async listConnections(): Promise<Connection[]> {
-    return copy(this.connections);
-  }
-
-  async updateConnection(id: string, patch: ConnectionPatch): Promise<StoreResult<Connection>> {
-    const current = this.connections.find((c) => c.id === id);
-    if (!current) return err({ code: "not_found", id });
-    if (patch.name !== undefined && !patch.name.trim()) return invalid("Name is required");
-    if (patch.org !== undefined && !orgIdSchema.safeParse(patch.org).success) {
-      return invalid("Unknown org");
-    }
-    const next: Connection = {
-      ...current,
-      name: patch.name !== undefined ? patch.name.trim() : current.name,
-      org: patch.org ?? current.org,
-      note: patch.note ?? current.note,
-      done: patch.done ?? current.done,
-    };
-    this.connections = this.connections.map((c) => (c.id === id ? next : c));
-    return ok(copy(next));
-  }
-
-  async deleteConnection(id: string): Promise<StoreResult<void>> {
-    if (!this.connections.some((c) => c.id === id)) return err({ code: "not_found", id });
-    this.connections = this.connections.filter((c) => c.id !== id);
-    this.assignments = this.assignments.filter((a) => a.item_id !== id);
-    return ok(undefined);
   }
 
   // ---------- day plans ----------

@@ -30,6 +30,7 @@ function item(id: string, extra: Partial<Item> = {}, org: OrgId = "theorem"): It
   return {
     id,
     title: id,
+    sub: "",
     notes: "",
     org,
     priority: "C",
@@ -401,6 +402,7 @@ describe("restOfDay", () => {
   const mk = (id: string, org: OrgId, target: string | null, status: Item["status"] = "open"): Item => ({
     id,
     title: id,
+    sub: "",
     notes: "",
     org,
     priority: "C",

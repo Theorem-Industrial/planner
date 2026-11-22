@@ -3,7 +3,11 @@ import {
   assignSlot,
   checkSlot,
   clearSlot,
+  CONNECTION_SLOTS,
+  FOCUS_SLOTS,
   focusAreaFor,
+  isConnectionSlot,
+  isFocusSlot,
   occupantOf,
   priorityFor,
   requiredOrgKind,
@@ -12,7 +16,7 @@ import {
   type SlotResult,
   type WeekSlotState,
 } from "./slots";
-import { SLOTS, type Connection, type Item, type Slot, type SlotAssignment } from "./types";
+import { SLOTS, type Item, type Slot, type SlotAssignment } from "./types";
 import type { OrgId } from "./orgs";
 
 const MONDAY = "2026-11-09";
@@ -23,6 +27,7 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
   return {
     id,
     title: id,
+    sub: "",
     notes: "",
     org,
     priority: "C",
@@ -34,10 +39,6 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
     completed_at: null,
     ...extra,
   };
-}
-
-function conn(id: string): Connection {
-  return { id, name: id, org: "truda", note: "", done: false };
 }
 
 function at(slot: Slot, id: string, extra: Partial<SlotAssignment> = {}): SlotAssignment {
@@ -53,10 +54,9 @@ const ITEMS: Item[] = [
   item("done1", "truda", { status: "done", completed_at: TS }),
   item("dropped1", "personal", { status: "dropped" }),
 ];
-const CONNECTIONS: Connection[] = [conn("c1"), conn("c2")];
 
 function state(assignments: SlotAssignment[] = [], items: Item[] = ITEMS): WeekSlotState {
-  return { monday: MONDAY, assignments, items, connections: CONNECTIONS };
+  return { monday: MONDAY, assignments, items };
 }
 
 /** Narrow a result to its value, failing the test if it's an error. */
@@ -82,14 +82,20 @@ describe("slot classification", () => {
   });
 
   it("maps B1–B9 to focus areas F1–F3, three each", () => {
-    expect(["B1", "B2", "B3"].map((s) => focusAreaFor(s as Slot))).toEqual([1, 1, 1]);
-    expect(["B4", "B5", "B6"].map((s) => focusAreaFor(s as Slot))).toEqual([2, 2, 2]);
-    expect(["B7", "B8", "B9"].map((s) => focusAreaFor(s as Slot))).toEqual([3, 3, 3]);
+    expect(["B6", "B7", "B8"].map((s) => focusAreaFor(s as Slot))).toEqual([1, 1, 1]);
+    expect(["B9", "B10", "B11"].map((s) => focusAreaFor(s as Slot))).toEqual([2, 2, 2]);
+    expect(["B12", "B13", "B14"].map((s) => focusAreaFor(s as Slot))).toEqual([3, 3, 3]);
     expect(focusAreaFor("A1")).toBeNull();
-    expect(focusAreaFor("B10")).toBeNull();
-    expect(slotsForFocusArea(1)).toEqual(["B1", "B2", "B3"]);
-    expect(slotsForFocusArea(2)).toEqual(["B4", "B5", "B6"]);
-    expect(slotsForFocusArea(3)).toEqual(["B7", "B8", "B9"]);
+    for (const s of ["B1", "B2", "B3", "B4", "B5"] as const) expect(focusAreaFor(s)).toBeNull();
+    expect(slotsForFocusArea(1)).toEqual(["B6", "B7", "B8"]);
+    expect(slotsForFocusArea(2)).toEqual(["B9", "B10", "B11"]);
+    expect(slotsForFocusArea(3)).toEqual(["B12", "B13", "B14"]);
+    expect(CONNECTION_SLOTS).toEqual(["B1", "B2", "B3", "B4", "B5"]);
+    expect(FOCUS_SLOTS).toHaveLength(9);
+    expect(isConnectionSlot("B5")).toBe(true);
+    expect(isConnectionSlot("B6")).toBe(false);
+    expect(isFocusSlot("B6")).toBe(true);
+    expect(isFocusSlot("B5")).toBe(false);
   });
 });
 
@@ -142,25 +148,11 @@ describe("assignSlot", () => {
     }
   });
 
-  it("accepts connections in B10–B14 without changing any priority", () => {
-    const v = value(assignSlot(state(), "B12", "c1"));
-    expect(v.assignments).toEqual([at("B12", "c1")]);
-    expect(v.priorityChanges).toEqual([]);
-  });
-
-  it("rejects an item in a connection slot", () => {
-    expect(assignSlot(state(), "B10", "biz1")).toEqual({
-      ok: false,
-      error: { code: "connection_slot_needs_connection", slot: "B10", item_id: "biz1" },
-    });
-  });
-
-  it("rejects a connection in an A or focus slot", () => {
-    for (const s of ["A1", "A3", "B1", "B9"] as const) {
-      expect(assignSlot(state(), s, "c1")).toEqual({
-        ok: false,
-        error: { code: "item_slot_needs_item", slot: s, connection_id: "c1" },
-      });
+  it("B1–B5 connections and B6–B14 focus slots take ordinary items and make them B", () => {
+    for (const s of ["B1", "B5", "B6", "B10", "B14"] as const) {
+      const v = value(assignSlot(state(), s, "biz1"));
+      expect(v.assignments).toEqual([at(s, "biz1")]);
+      expect(v.priorityChanges).toEqual([{ item_id: "biz1", from: "C", to: "B" }]);
     }
   });
 
@@ -212,10 +204,12 @@ describe("assignSlot", () => {
       expect(v.priorityChanges).toEqual([]);
     });
 
-    it("moves a connection between connection slots", () => {
-      const v = value(assignSlot(state([at("B10", "c1")]), "B14", "c1"));
-      expect(slotsOf(v.assignments)).toEqual({ B14: "c1" });
-      expect(v.movedFrom).toBe("B10");
+    it("moves a connection item between B slots", () => {
+      const items = ITEMS.map((i) => (i.id === "biz1" ? { ...i, priority: "B" as const } : i));
+      const v = value(assignSlot(state([at("B1", "biz1")], items), "B14", "biz1"));
+      expect(slotsOf(v.assignments)).toEqual({ B14: "biz1" });
+      expect(v.movedFrom).toBe("B1");
+      expect(v.priorityChanges).toEqual([]);
     });
 
     it("treats re-assigning to the same slot as a no-op and keeps `carried`", () => {
@@ -276,11 +270,15 @@ describe("assignSlot", () => {
       expect(v.priorityChanges).toEqual([{ item_id: "biz1", from: "A", to: "C" }]);
     });
 
-    it("displacing a connection removes it with no priority change", () => {
-      const v = value(assignSlot(state([at("B10", "c1")]), "B10", "c2"));
-      expect(slotsOf(v.assignments)).toEqual({ B10: "c2" });
-      expect(v.displaced).toBe("c1");
-      expect(v.priorityChanges).toEqual([]);
+    it("displacing a connection item from B1 makes it C", () => {
+      const items = ITEMS.map((i) => (i.id === "biz1" ? { ...i, priority: "B" as const } : i));
+      const v = value(assignSlot(state([at("B1", "biz1")], items), "B1", "biz2"));
+      expect(slotsOf(v.assignments)).toEqual({ B1: "biz2" });
+      expect(v.displaced).toBe("biz1");
+      expect(v.priorityChanges).toEqual([
+        { item_id: "biz1", from: "B", to: "C" },
+        { item_id: "biz2", from: "C", to: "B" },
+      ]);
     });
   });
 });
@@ -307,10 +305,11 @@ describe("clearSlot", () => {
     expect(v.priorityChanges).toEqual([{ item_id: "biz1", from: "A", to: "C" }]);
   });
 
-  it("clearing a connection slot changes no priority", () => {
-    const v = value(clearSlot(state([at("B11", "c1")]), "B11"));
+  it("clearing a B1–B5 connection slot makes the item C", () => {
+    const items = ITEMS.map((i) => (i.id === "biz1" ? { ...i, priority: "B" as const } : i));
+    const v = value(clearSlot(state([at("B2", "biz1")], items), "B2"));
     expect(v.assignments).toEqual([]);
-    expect(v.priorityChanges).toEqual([]);
+    expect(v.priorityChanges).toEqual([{ item_id: "biz1", from: "B", to: "C" }]);
   });
 
   it("clearing an empty slot succeeds and changes nothing", () => {
@@ -338,6 +337,7 @@ describe("lookups and checkSlot", () => {
   it("checkSlot reports the same errors without changing anything", () => {
     expect(checkSlot(state(), "A1", "biz1")).toBeNull();
     expect(checkSlot(state(), "A1", "me1")?.code).toBe("wrong_org_kind");
-    expect(checkSlot(state(), "B10", "biz1")?.code).toBe("connection_slot_needs_connection");
+    expect(checkSlot(state(), "B10", "biz1")).toBeNull();
+    expect(checkSlot(state(), "B1", "nope")?.code).toBe("not_found");
   });
 });

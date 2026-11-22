@@ -13,14 +13,13 @@
 import * as chrono from "chrono-node";
 import { addDays, isIsoDate, localIsoDate, type IsoDate } from "./dates";
 import { isOrgId, orgKind, type OrgId, type OrgKind } from "./orgs";
-import { isConnectionSlot, priorityFor, requiredOrgKind } from "./slots";
+import { priorityFor, requiredOrgKind } from "./slots";
 import { A_SLOTS, B_SLOTS, type Priority, type Slot } from "./types";
 
 export type QuickAddError =
   | { code: "unknown_org"; token: string }
   | { code: "bad_slot"; token: string }
   | { code: "slot_org_mismatch"; slot: Slot; org: OrgId; required: OrgKind }
-  | { code: "connection_slot"; slot: Slot }
   | { code: "duplicate"; field: "org" | "priority" | "slot" | "target_date"; token: string }
   | { code: "priority_slot_conflict"; priority: Priority; slot: Slot }
   | { code: "empty_title" };
@@ -134,7 +133,6 @@ export function parseQuickAdd(input: string, today: IsoDate): QuickAddResult {
       errors.push({ code: "priority_slot_conflict", priority, slot });
     }
     priority = slotPriority;
-    if (isConnectionSlot(slot)) errors.push({ code: "connection_slot", slot });
     const required = requiredOrgKind(slot);
     if (required && org && orgKind(org) !== required) {
       errors.push({ code: "slot_org_mismatch", slot, org, required });

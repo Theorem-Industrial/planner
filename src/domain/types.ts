@@ -56,6 +56,8 @@ export type TopPosition = z.infer<typeof topPositionSchema>;
 export const itemSchema = z.object({
   id: idSchema,
   title: z.string().trim().min(1, "Title is required"),
+  /** Optional sub line: for a B1–B5 connection, the ask. */
+  sub: z.string(),
   notes: z.string(),
   org: orgIdSchema,
   priority: prioritySchema,
@@ -107,8 +109,8 @@ export type Week = z.infer<typeof weekSchema>;
 // ---------- SlotAssignment ----------
 
 /**
- * One slot on one week. `item_id` is an Item id for A1–B9 and a Connection id
- * for B10–B14. Uniqueness per (monday, slot) and (monday, item_id) is enforced
+ * One slot on one week. `item_id` is an Item id (B1–B5 hold connections as
+ * ordinary items: the person is the title, the ask is `sub`). Uniqueness per (monday, slot) and (monday, item_id) is enforced
  * by the slot rules and the store, not by this schema.
  */
 export const slotAssignmentSchema = z.object({
@@ -118,17 +120,6 @@ export const slotAssignmentSchema = z.object({
   carried: z.boolean(),
 });
 export type SlotAssignment = z.infer<typeof slotAssignmentSchema>;
-
-// ---------- Connection ----------
-
-export const connectionSchema = z.object({
-  id: idSchema,
-  name: z.string().trim().min(1, "Name is required"),
-  org: orgIdSchema,
-  note: z.string(),
-  done: z.boolean(),
-});
-export type Connection = z.infer<typeof connectionSchema>;
 
 // ---------- DayPlan ----------
 

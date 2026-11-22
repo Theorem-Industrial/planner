@@ -23,8 +23,6 @@ export function describeQuickAddError(e: QuickAddError): string {
       return `"${e.token}" isn't a slot. Use !a1–!a4 or !b1–!b9.`;
     case "slot_org_mismatch":
       return `${e.slot} needs a ${e.required} org, but ${getOrg(e.org).label} isn't.`;
-    case "connection_slot":
-      return `${e.slot} holds connections, not items.`;
     case "duplicate":
       return `More than one ${e.field.replace("_", " ")} ("${e.token}").`;
     case "priority_slot_conflict":

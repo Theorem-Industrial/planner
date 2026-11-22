@@ -12,10 +12,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const store = getStore();
   const started = await store.startWeek(parsed.data);
   if (!started.ok) notFound();
-  const [items, connections] = await Promise.all([
-    store.listItems({ status: "open" }),
-    store.listConnections(),
-  ]);
+  const items = await store.listItems({ status: "open" });
   return (
     <AppShell active="week">
       <WeekView
@@ -23,7 +20,6 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
         week={started.value.week}
         assignments={started.value.assignments}
         items={items}
-        connections={connections}
       />
     </AppShell>
   );

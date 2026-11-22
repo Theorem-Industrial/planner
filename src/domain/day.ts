@@ -4,12 +4,12 @@
  *
  * Priority follows the slot, so the suggestion reads A/B from the week's slot
  * assignments (the week containing `date`), not from `item.priority`.
- * Connections (B10–B14) are people, not items, and are never suggested.
+ * B1–B5 connections are ordinary B items, ranked with the rest by slot order.
  */
 import { addDays, compareDates, isoDate, isOverdue, sundayOf, weekDays } from "./dates";
 import { ORGS, type OrgId } from "./orgs";
 import { err, ok, type Result } from "./result";
-import { isASlot, isFocusSlot } from "./slots";
+import { isASlot } from "./slots";
 import { SLOTS, type DayPlan, type DayPlanEntry, type Item, type Slot, type SlotAssignment, type TopPosition } from "./types";
 
 export const TOP_POSITIONS: readonly TopPosition[] = [1, 2, 3];
@@ -72,7 +72,6 @@ export function rankCandidates(
   const out: Suggestion[] = [];
   for (const a of assignments) {
     if (a.monday !== monday) continue;
-    if (!isASlot(a.slot) && !isFocusSlot(a.slot)) continue;
     const item = byId.get(a.item_id);
     if (!item || item.status !== "open") continue;
     out.push({ item, slot: a.slot, bucket: bucketFor(a.slot, item.target_date, date) });

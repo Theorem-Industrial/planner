@@ -4,7 +4,7 @@ import type { DomainContext } from "./events";
 import { editItem, setStatus } from "./items";
 import type { OrgId } from "./orgs";
 import { slotOf } from "./slots";
-import type { Connection, Item, Slot, SlotAssignment, Week } from "./types";
+import type { Item, Slot, SlotAssignment, Week } from "./types";
 import {
   assignToSlot,
   clearFromSlot,
@@ -29,6 +29,7 @@ function item(id: string, org: OrgId, priority: Item["priority"], extra: Partial
   return {
     id,
     title: id,
+    sub: "",
     notes: "",
     org,
     priority,
@@ -40,10 +41,6 @@ function item(id: string, org: OrgId, priority: Item["priority"], extra: Partial
     completed_at: null,
     ...extra,
   };
-}
-
-function conn(id: string, done = false): Connection {
-  return { id, name: id, org: "theorem", note: "", done };
 }
 
 function at(monday: string, slot: Slot, id: string, carried = false): SlotAssignment {
@@ -60,7 +57,7 @@ function week(sunday: string, names: string[] = []): Week {
   };
 }
 
-/** Week 1 with a mix of open, done and dropped items and connections. */
+/** Week 1 with a mix of open, done and dropped items; k1/k2 are connection items in B5/B3. */
 function base(): PlannerState {
   return {
     weeks: [{ ...week(W1, ["Sales", "Hiring", "Health"]), board_check: { passed: true, notes: "ok", answered_at: TS } }],
@@ -73,8 +70,9 @@ function base(): PlannerState {
       item("b7", "personal", "B"),
       item("c1", "truda", "C"),
       item("biz", "arena", "C"),
+      item("k1", "theorem", "B"),
+      item("k2", "theorem", "B", { status: "done", completed_at: TS }),
     ],
-    connections: [conn("k1"), conn("k2", true)],
     assignments: [
       at(W1, "A1", "a1"),
       at(W1, "A2", "a2"),
@@ -82,8 +80,8 @@ function base(): PlannerState {
       at(W1, "B1", "b1"),
       at(W1, "B4", "b4"),
       at(W1, "B7", "b7"),
-      at(W1, "B10", "k1"),
-      at(W1, "B11", "k2"),
+      at(W1, "B5", "k1"),
+      at(W1, "B3", "k2"),
     ],
   };
 }
@@ -106,14 +104,14 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T
 }
 
 describe("startWeek carry-over", () => {
-  it("carries uncompleted items and connections into the same slots", () => {
+  it("carries uncompleted items, connection items included, into the same slots", () => {
     const out = start(base());
     expect(out.created).toBe(true);
     expect(out.carriedFrom).toBe(W1);
-    expect(slotsOn(out, W2)).toEqual({ A1: "a1", A3: "a3", B1: "b1", B7: "b7", B10: "k1" });
+    expect(slotsOn(out, W2)).toEqual({ A1: "a1", A3: "a3", B1: "b1", B7: "b7", B5: "k1" });
   });
 
-  it("does not carry done or dropped items or done connections", () => {
+  it("does not carry done or dropped items, connection items included", () => {
     const out = start(base());
     const ids = out.carried.map((a) => a.item_id);
     expect(ids).not.toContain("a2");
@@ -150,11 +148,11 @@ describe("startWeek carry-over", () => {
   it("carries from the latest earlier week when a week was skipped", () => {
     const out = start(base(), W3);
     expect(out.carriedFrom).toBe(W1);
-    expect(slotsOn(out, W3)).toMatchObject({ A1: "a1", B10: "k1" });
+    expect(slotsOn(out, W3)).toMatchObject({ A1: "a1", B5: "k1" });
   });
 
   it("starts an empty week when there is no earlier week", () => {
-    const out = start({ weeks: [], assignments: [], items: [], connections: [] }, W1);
+    const out = start({ weeks: [], assignments: [], items: [] }, W1);
     expect(out.created).toBe(true);
     expect(out.carriedFrom).toBeNull();
     expect(out.weeks).toEqual([{ ...week(W1), id: expect.any(String) }]);
@@ -258,7 +256,7 @@ describe("carry-over runs once", () => {
     const state = { ...first, items: first.items.map((i) => (i.id === "a1" ? done : i)) };
     const w3 = start(state, W3);
     expect(w3.carriedFrom).toBe(W2);
-    expect(slotsOn(w3, W3)).toEqual({ A3: "a3", B1: "b1", B7: "b7", B10: "k1" });
+    expect(slotsOn(w3, W3)).toEqual({ A3: "a3", B1: "b1", B7: "b7", B5: "k1" });
   });
 
   it("treats a week with assignments but no Week record as existing", () => {
@@ -309,8 +307,12 @@ describe("slot writes emit events", () => {
     ]);
   });
 
-  it("connection slot writes emit no item events", () => {
-    expect(unwrap(clearFromSlot(base(), W1, "B10", ctx())).events).toEqual([]);
+  it("clearing a B1–B5 connection item emits events like any other item", () => {
+    const out = unwrap(clearFromSlot(base(), W1, "B5", ctx()));
+    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
+      ["k1", "slot_changed", "B5", null],
+      ["k1", "priority_changed", "B", "C"],
+    ]);
   });
 
   it("rule violations come back as errors", () => {
