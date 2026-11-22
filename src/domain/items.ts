@@ -43,6 +43,7 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
     code: null,
     carried_from: null,
     carried_weeks: 0,
+    key_result_id: null,
   };
   return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
 }

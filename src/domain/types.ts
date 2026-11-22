@@ -75,6 +75,8 @@ export const itemSchema = z.object({
   carried_from: idSchema.nullable(),
   /** How many week-ends this item has been carried across: 0 for an original row. */
   carried_weeks: z.number().int().nonnegative(),
+  /** The key result this item supports, or null. */
+  key_result_id: idSchema.nullable(),
 });
 export type Item = z.infer<typeof itemSchema>;
 
@@ -130,6 +132,52 @@ export const slotAssignmentSchema = z.object({
   carried: z.boolean(),
 });
 export type SlotAssignment = z.infer<typeof slotAssignmentSchema>;
+
+// ---------- Objectives and key results (DIRECTIVES §5) ----------
+
+export const OBJECTIVE_LEVELS = ["annual", "quarterly"] as const;
+export const objectiveLevelSchema = z.enum(OBJECTIVE_LEVELS);
+export type ObjectiveLevel = z.infer<typeof objectiveLevelSchema>;
+
+export const objectiveSchema = z.object({
+  id: idSchema,
+  level: objectiveLevelSchema,
+  /** A quarterly objective's supporting annual objective, or null. */
+  parent_id: idSchema.nullable(),
+  /** `2026` for annual, `2026-Q4` for quarterly. */
+  period: z.string().min(1),
+  title: z.string().trim().min(1),
+  updated_at: timestampSchema,
+});
+export type Objective = z.infer<typeof objectiveSchema>;
+
+export const keyResultSchema = z.object({
+  id: idSchema,
+  objective_id: idSchema,
+  label: z.string().trim().min(1),
+  current: z.number().finite(),
+  target: z.number().finite(),
+  updated_at: timestampSchema,
+});
+export type KeyResult = z.infer<typeof keyResultSchema>;
+
+// ---------- WeekSnapshot (DIRECTIVES §4) ----------
+
+const tierCountsSchema = z.object({
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+
+/** Written once a week has ended; `corrected_at` is set when a closed week is edited. */
+export const weekSnapshotSchema = z.object({
+  week_id: idSchema,
+  /** Weekly signal in percent (0–100), or null when the week had no A items. */
+  signal_pct: z.number().min(0).max(100).nullable(),
+  counts: z.object({ A: tierCountsSchema, B: tierCountsSchema, C: tierCountsSchema }),
+  closed_at: timestampSchema,
+  corrected_at: timestampSchema.nullable(),
+});
+export type WeekSnapshot = z.infer<typeof weekSnapshotSchema>;
 
 // ---------- DayPlan ----------
 

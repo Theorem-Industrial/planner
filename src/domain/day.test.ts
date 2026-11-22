@@ -8,7 +8,7 @@ import {
   redraftDayPlan,
   restOfDay,
   setFreeTextDone,
-  signalNoise,
+  dayTop3Share,
   suggestTop3,
   swapEntry,
   weekTrend,
@@ -35,6 +35,7 @@ function item(id: string, extra: Partial<Item> = {}, org: OrgId = "theorem"): It
     code: null,
     carried_from: null,
     carried_weeks: 0,
+    key_result_id: null,
     notes: "",
     org,
     priority: "C",
@@ -297,23 +298,23 @@ describe("setFreeTextDone", () => {
 
 // ---------- signal:noise ----------
 
-describe("signalNoise", () => {
+describe("dayTop3Share", () => {
   it("is the done share of the confirmed top 3", () => {
     const xs = [done("a", local(THU, 10)), item("b"), done("c", local(THU, 16))];
     const plan = confirmed(THU, [itemEntry(1, "a"), itemEntry(2, "b"), itemEntry(3, "c")]);
-    expect(signalNoise(plan, xs, THU)).toBeCloseTo(2 / 3);
+    expect(dayTop3Share(plan, xs, THU)).toBeCloseTo(2 / 3);
   });
 
   it("counts completion up to the end of the day, earlier days included", () => {
     const xs = [done("late", local(THU, 23, 59)), done("early", local("2026-11-10", 9))];
     const plan = confirmed(THU, [itemEntry(1, "late"), itemEntry(2, "early")]);
-    expect(signalNoise(plan, xs, THU)).toBe(1);
+    expect(dayTop3Share(plan, xs, THU)).toBe(1);
   });
 
   it("does not count completion after the day", () => {
     const xs = [done("a", local("2026-11-13", 0, 1)), done("b", local(THU, 12))];
     const plan = confirmed(THU, [itemEntry(1, "a"), itemEntry(2, "b")]);
-    expect(signalNoise(plan, xs, THU)).toBe(0.5);
+    expect(dayTop3Share(plan, xs, THU)).toBe(0.5);
   });
 
   it("ignores the entry's done flag for items; dropped and missing items aren't done", () => {
@@ -323,20 +324,20 @@ describe("signalNoise", () => {
       itemEntry(2, "dropped"),
       itemEntry(3, "missing"),
     ]);
-    expect(signalNoise(plan, xs, THU)).toBe(0);
+    expect(dayTop3Share(plan, xs, THU)).toBe(0);
   });
 
   it("counts ticked free text", () => {
     const plan = confirmed(THU, [textEntry(1, "x", true), textEntry(2, "y"), textEntry(3, "z", true)]);
-    expect(signalNoise(plan, [], THU)).toBeCloseTo(2 / 3);
+    expect(dayTop3Share(plan, [], THU)).toBeCloseTo(2 / 3);
   });
 
   it("is null for no plan, a draft, an empty plan or another date", () => {
     const entries = [textEntry(1, "x", true)];
-    expect(signalNoise(null, [], THU)).toBeNull();
-    expect(signalNoise({ date: THU, status: "draft", entries }, [], THU)).toBeNull();
-    expect(signalNoise(confirmed(THU, []), [], THU)).toBeNull();
-    expect(signalNoise(confirmed(MON, entries), [], THU)).toBeNull();
+    expect(dayTop3Share(null, [], THU)).toBeNull();
+    expect(dayTop3Share({ date: THU, status: "draft", entries }, [], THU)).toBeNull();
+    expect(dayTop3Share(confirmed(THU, []), [], THU)).toBeNull();
+    expect(dayTop3Share(confirmed(MON, entries), [], THU)).toBeNull();
   });
 
   it("completedBy needs status done and a completed_at", () => {
@@ -411,6 +412,7 @@ describe("restOfDay", () => {
     code: null,
     carried_from: null,
     carried_weeks: 0,
+    key_result_id: null,
     notes: "",
     org,
     priority: "C",

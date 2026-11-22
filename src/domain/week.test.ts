@@ -47,6 +47,7 @@ function item(id: string, org: OrgId, code: Slot | null, extra: Partial<Item> = 
     code,
     carried_from: null,
     carried_weeks: 0,
+    key_result_id: null,
     notes: "",
     org,
     priority,

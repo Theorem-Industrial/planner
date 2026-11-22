@@ -1,6 +1,6 @@
 /**
  * Day plan rules (ARCHITECTURE §1): the top-3 suggestion, draft → confirm,
- * swaps, signal:noise and the weekly trend.
+ * swaps, the top-3 share (legacy `dayTop3Share`, not the weekly signal) and the weekly trend.
  *
  * Priority follows the slot, so the suggestion reads A/B from the week's slot
  * assignments (the week containing `date`), not from `item.priority`.
@@ -14,7 +14,7 @@ import { SLOTS, type DayPlan, type DayPlanEntry, type Item, type Slot, type Slot
 
 export const TOP_POSITIONS: readonly TopPosition[] = [1, 2, 3];
 
-/** Signal:noise below this share is flagged. */
+/** A top-3 share below this is flagged. */
 export const FLAG_THRESHOLD = 0.5;
 
 // ---------- suggestion ----------
@@ -194,7 +194,7 @@ export function setFreeTextDone(
   });
 }
 
-// ---------- signal:noise ----------
+// ---------- top-3 share (legacy; the weekly signal is in signal.ts) ----------
 
 /** True when `item` was done by the end of `date` (local calendar day). */
 export function completedBy(item: Item, date: string): boolean {
@@ -210,12 +210,16 @@ export function entryDone(entry: DayPlanEntry, items: readonly Item[], date: str
 }
 
 /**
+ * LEGACY, not v1 (DIRECTIVES §11, daily tracking). Not the weekly signal: that
+ * is done A items / total A items and lives in `signal.ts`. Kept for the later
+ * daily-tracking feature.
+ *
  * Share (0–1) of the confirmed top 3 that's done for `date`. An item counts
  * only if it was completed on or before that date; a free-text entry counts
  * when ticked. Returns null for "no plan": a draft, an empty plan, or a plan
  * for another date. The denominator is the number of entries (≤ 3).
  */
-export function signalNoise(
+export function dayTop3Share(
   plan: DayPlan | null | undefined,
   items: readonly Item[],
   date: string,
@@ -244,7 +248,7 @@ export type WeekTrend = {
 };
 
 /**
- * The 7 daily signal:noise values for the week starting `sunday`, the average
+ * The 7 daily top-3 share values for the week starting `sunday`, the average
  * of the planned days and the flagged days. "No plan" days are null and don't
  * pull the average down. Needs `items` to tell when each item was completed.
  */
@@ -255,7 +259,7 @@ export function weekTrend(
 ): WeekTrend {
   const days = weekDays(sunday).map((date): TrendDay => {
     const plan = plans.find((p) => p.date === date && p.status === "confirmed");
-    const value = signalNoise(plan, items, date);
+    const value = dayTop3Share(plan, items, date);
     return { date, value, flagged: isFlagged(value) };
   });
   const planned = days.flatMap((d) => (d.value === null ? [] : [d.value]));

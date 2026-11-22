@@ -106,6 +106,7 @@ describe("ItemsView details", () => {
       code: null,
       carried_from: null,
       carried_weeks: 0,
+      key_result_id: null,
       notes: "",
       org: "theorem",
       priority: "C",

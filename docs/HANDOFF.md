@@ -71,3 +71,12 @@
 - **Tests:** contract suite has no gates left (all 3 P2d cases active on memory and file stores); `week.test.ts` rewritten for week-scoped rows, including "a closed week's rows and A-done counts never change after carry-over" and a two-week chain (`carried_weeks` 2). 410 passed, 0 skipped.
 - **Decision to confirm:** `week_id` is nullable so backlog (C) items can exist before any week; DIRECTIVES says every item has a week_id. P4 can decide whether the Everything-else list is per week.
 - Not started: P2e.
+
+## P2d fix and P2e done (2026-11-22)
+- **P2d fix:** an open slotted item whose org no longer fits its A slot is now carried into the new week as a C row (`code` null, priority C, `carried_from` set, `carried_weeks` + 1) instead of being dropped; its old row is unchanged. Test in `week.test.ts`.
+- **P2d gap closed:** my P2d summary skipped part of item (f). Added now: `key_result_id` on items (null by default; no way to set it yet, P5 adds the link), `Objective` and `KeyResult` zod schemas, and the `WeekSnapshot` schema (all in `types.ts`).
+- **`src/domain/signal.ts`** (pure, 34 tests): `weeklySignal` (done A / total A in the week, percent; null with no A items; off focus under 50), `weekCounts` (A/B/C done and total), `quarterSignal` / `annualSignal` / `periodSignal` (average of weekly signals: snapshot for closed weeks, live items for the current one; weeks count in the period their Sunday falls in; future weeks and weeks with no signal are left out), `keyResultProgress` / `objectiveProgress` (capped 0–100, average).
+- **Snapshots:** `snapshotWeek`, `snapshotsDue` (only weeks whose Saturday has passed and that have none; returns [] once stored; never closes the current or next week), `snapshotMatches` (stored snapshot equals the signal recomputed from items), `recalculateSnapshot` (for "Edit this week": same `closed_at`, new numbers, `corrected_at` set).
+- **Not wired yet:** nothing stores snapshots or runs them on app load. That is P6 (store methods plus app-load hook) and P2g (D1 tables). The week "status/closed_at" of DIRECTIVES §5 is derived: a week is closed when it has a snapshot.
+- **Legacy rename:** `signalNoise` is now `dayTop3Share` (kept, marked legacy for DIRECTIVES §11 daily tracking). The Review screen still shows it under its old "signal:noise" wording.
+- Tests: 447 passed. lint and typecheck clean. P2f not started.

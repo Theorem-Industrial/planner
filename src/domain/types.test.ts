@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  keyResultSchema,
+  objectiveSchema,
+  weekSnapshotSchema,
   SLOTS,
   dayPlanSchema,
   itemEventSchema,
@@ -19,6 +22,7 @@ const item: Item = {
   code: null,
   carried_from: null,
   carried_weeks: 0,
+  key_result_id: null,
   notes: "",
   org: "truda",
   priority: "A",
@@ -91,6 +95,31 @@ describe("slotAssignmentSchema", () => {
     expect(slotAssignmentSchema.safeParse(a).success).toBe(true);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "A5" }).success).toBe(false);
     expect(slotAssignmentSchema.safeParse({ ...a, slot: "B15" }).success).toBe(false);
+  });
+});
+
+describe("objectiveSchema, keyResultSchema, weekSnapshotSchema", () => {
+  it("validates an objective with an optional parent", () => {
+    const o = { id: "o1", level: "quarterly", parent_id: null, period: "2026-Q4", title: "Ship v1", updated_at: ts };
+    expect(objectiveSchema.safeParse(o).success).toBe(true);
+    expect(objectiveSchema.safeParse({ ...o, level: "monthly" }).success).toBe(false);
+    expect(objectiveSchema.safeParse({ ...o, title: " " }).success).toBe(false);
+  });
+
+  it("validates a key result with numeric current and target", () => {
+    const k = { id: "k1", objective_id: "o1", label: "Revenue", current: 5, target: 10, updated_at: ts };
+    expect(keyResultSchema.safeParse(k).success).toBe(true);
+    expect(keyResultSchema.safeParse({ ...k, current: "5" }).success).toBe(false);
+    expect(keyResultSchema.safeParse({ ...k, target: Infinity }).success).toBe(false);
+  });
+
+  it("validates a snapshot, with a null signal allowed and a percentage bound", () => {
+    const counts = { A: { done: 1, total: 2 }, B: { done: 0, total: 0 }, C: { done: 0, total: 3 } };
+    const w = { week_id: "wk1", signal_pct: 50, counts, closed_at: ts, corrected_at: null };
+    expect(weekSnapshotSchema.safeParse(w).success).toBe(true);
+    expect(weekSnapshotSchema.safeParse({ ...w, signal_pct: null }).success).toBe(true);
+    expect(weekSnapshotSchema.safeParse({ ...w, signal_pct: 101 }).success).toBe(false);
+    expect(weekSnapshotSchema.safeParse({ ...w, counts: { ...counts, A: { done: -1, total: 2 } } }).success).toBe(false);
   });
 });
 
