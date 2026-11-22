@@ -19,7 +19,8 @@ const DATE = "2026-11-12";
 const MONDAY = "2026-11-09";
 
 async function setup() {
-  const store: PlannerStore = createMemoryStore();
+  // Clock pinned to DATE: completion only counts when it falls on or before the plan date.
+  const store: PlannerStore = createMemoryStore({ now: () => `${DATE}T09:00:00.000Z` });
   const mk = async (title: string, org: OrgId, target_date: string | null = null) => {
     const r = await store.createItem({ title, org, target_date });
     if (!r.ok) throw new Error("setup");

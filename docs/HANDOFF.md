@@ -28,3 +28,16 @@
 - Dry run: Total Upload 6526.53 KiB, gzip 1341.82 KiB (worker.js 6.4 MB). Limit (limits page, modified 2026-11-19): 64 MiB uncompressed, no compressed limit, startup 1 s, CPU 10 ms/request, 100,000 requests/day.
 - Nothing deployed. `~/.cf-env` not read.
 - Pre-existing: 2 `day-view` tests still fail (unrelated).
+
+## P2a done: contract suite updated first (2026-11-22)
+- `src/store/contract.ts` has rule gates. `gated(task, ...)` cases are the new DIRECTIVES rules and are skipped until their task lands; `legacy(task, ...)` cases encode a rule being replaced and run until then. When a task lands it adds itself to `LANDED` and deletes its legacy cases (Sunday weeks flip the `W1`/`W2`/`W3` constants automatically).
+- Check: `CONTRACT_ENABLE=all pnpm test` (or `P2b,P2c`). All 7 gated cases fail on both stores there, so they test the new rules. Other failures in that run are only the suite's own week constants moving to Sundays.
+- Gated cases:
+  - **P2b:** Sunday-start week with `start_date`, `end_date` (Saturday) and `id`; `not_a_sunday` error code.
+  - **P2c:** B1–B5 hold ordinary items with a `sub` line; B6–B14 (including B10–B14) take ordinary items.
+  - **P2d:** items have `week_id`; carry-over makes new rows with `carried_from` and `code` and leaves old rows untouched; chained carry (`carried_weeks` = 2); a repeated start re-adds nothing.
+- Legacy cases (retire when the task lands): "empty week shape" and "not a Monday" (P2b); "connections only in B10–B14" and the whole connection-entity block (P2c); carry-by-assignment (P2c and P2d).
+- Assumed names the later tasks must follow or change in the gated cases: `not_a_sunday`, `start_date`/`end_date`/`id` on weeks, `week_id`, `code`, `carried_from`, `carried_weeks`, `sub`. Tests that assert the old `assignments` shape stay active; P2d rewrites them when it defines the new week-item API.
+- **Open:** DIRECTIVES calls it `due_date`; the code has `target_date` (with the move_count rule). Not gated. P2d should decide whether `due_date` is a rename of `target_date`; I suggest yes.
+- Fixed a date-dependent test: `day-view.test.tsx` used the real clock, so completing an item on 2026-11-22 never counted for the 2026-11-12 plan. The clock is now pinned. This explains the 2 failures noted earlier. Test-only change.
+- lint, typecheck and tests green: 397 passed, 14 skipped (the gated cases, 7 per store).

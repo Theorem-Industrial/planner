@@ -17,9 +17,38 @@ export type ContractClock = {
 
 export type StoreFactory = (clock: ContractClock) => PlannerStore | Promise<PlannerStore>;
 
-const W1 = "2026-11-09"; // Monday
-const W2 = "2026-11-16";
+/**
+ * Rule gates (P2a). DIRECTIVES.md rules replace the old ones step by step, in
+ * tasks P2b–P2d. Cases for a new rule are written now but skipped (`gated`)
+ * until their task lands; cases that encode a rule being replaced (`legacy`)
+ * run until then. Each task adds itself to `LIVE_RULES` and deletes its
+ * legacy cases. To check the gated cases against the current stores, run
+ * `CONTRACT_ENABLE=all pnpm test` (or `P2b,P2c`): they must fail there.
+ */
+export type RuleTask = "P2b" | "P2c" | "P2d";
+const ALL_TASKS: readonly RuleTask[] = ["P2b", "P2c", "P2d"];
+
+/** Tasks whose new rules are live. Add the task id here when it lands. */
+const LANDED: readonly RuleTask[] = [];
+
+function liveRules(): ReadonlySet<RuleTask> {
+  const force = (process.env.CONTRACT_ENABLE ?? "").trim();
+  if (force === "all") return new Set(ALL_TASKS);
+  const forced = force.split(",").map((t) => t.trim()).filter((t): t is RuleTask => (ALL_TASKS as readonly string[]).includes(t));
+  return new Set<RuleTask>([...LANDED, ...forced]);
+}
+export const LIVE_RULES = liveRules();
+
+// Weeks: Monday-start today (legacy), Sunday-start once P2b lands.
+const W1 = LIVE_RULES.has("P2b") ? "2026-11-08" : "2026-11-09";
+const W2 = LIVE_RULES.has("P2b") ? "2026-11-15" : "2026-11-16";
+const W3 = LIVE_RULES.has("P2b") ? "2026-11-22" : "2026-11-23";
 const T0 = "2026-11-09T09:00:00.000Z";
+
+/** Read a field the current types don't have yet (new-rule cases only). */
+function field<T = unknown>(record: unknown, key: string): T {
+  return (record as Record<string, T>)[key] as T;
+}
 
 function value<T>(r: StoreResult<T>): T {
   if (!r.ok) throw new Error(`expected ok, got ${JSON.stringify(r.error)}`);
@@ -41,6 +70,13 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       clock = { now: () => t, set: (iso) => (t = iso) };
       store = await factory(clock);
     });
+
+    /** A case for a new rule: skipped until `task` is live. */
+    const gated = (task: RuleTask, name: string, fn: () => Promise<void>) =>
+      (LIVE_RULES.has(task) ? it : it.skip)(`[${task}] ${name}`, fn);
+    /** A case for a rule being replaced: runs until any of `tasks` is live. */
+    const legacy = (tasks: RuleTask | RuleTask[], name: string, fn: () => Promise<void>) =>
+      ([tasks].flat().some((t) => LIVE_RULES.has(t)) ? it.skip : it)(name, fn);
 
     const mk = async (title: string, org: OrgId = "truda", extra: { target_date?: string } = {}) =>
       value(await store.createItem({ title, org, ...extra }));
@@ -209,7 +245,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(await store.listWeeks()).toEqual([]);
       });
 
-      it("starts an empty week and is idempotent", async () => {
+      legacy("P2b", "starts an empty week and is idempotent", async () => {
         const first = value(await store.startWeek(W1));
         expect(first).toMatchObject({ created: true, carriedFrom: null });
         expect(first.week).toEqual({ monday: W1, focus_areas: [], board_check: null });
@@ -219,7 +255,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect((await store.listWeeks()).map((w) => w.monday)).toEqual([W1]);
       });
 
-      it("rejects a start date that isn't a Monday", async () => {
+      legacy("P2b", "rejects a start date that isn't a Monday", async () => {
         expect(errorOf(await store.startWeek("2026-11-10")).code).toBe("not_a_monday");
       });
 
@@ -285,7 +321,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         value(await store.clearSlot(W1, "B5"));
       });
 
-      it("holds connections only in B10–B14", async () => {
+      legacy("P2c", "holds connections only in B10–B14", async () => {
         const item = await mk("a");
         const conn = value(await store.createConnection({ name: "Sam", org: "truda" }));
         value(await store.startWeek(W1));
@@ -331,7 +367,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         );
       });
 
-      it("carries over uncompleted slotted items once, with focus area names", async () => {
+      legacy(["P2c", "P2d"], "carries over uncompleted slotted items once, with focus area names", async () => {
         const open = await mk("open", "truda");
         const done = await mk("done", "truda");
         const conn = value(await store.createConnection({ name: "Sam", org: "arena" }));
@@ -362,12 +398,122 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(again.assignments.map((a) => a.slot)).toEqual(["B10"]);
         expect((await store.getItem(open.id))!.priority).toBe("C");
       });
+
+      // ----- new rules (DIRECTIVES), gated -----
+
+      gated("P2b", "starts a Sunday-start week that ends on Saturday", async () => {
+        const first = value(await store.startWeek(W1));
+        expect(first).toMatchObject({ created: true, carriedFrom: null });
+        expect(field(first.week, "start_date")).toBe(W1);
+        expect(field(first.week, "end_date")).toBe("2026-11-14");
+        expect(field(first.week, "id")).toBeTruthy();
+        expect(value(await store.startWeek(W1)).created).toBe(false);
+        expect((await store.listWeeks()).map((w) => field(w, "start_date"))).toEqual([W1]);
+      });
+
+      gated("P2b", "rejects a start date that isn't a Sunday (Monday included)", async () => {
+        expect(errorOf(await store.startWeek("2026-11-09")).code).toBe("not_a_sunday");
+        expect(errorOf(await store.startWeek("2026-11-14")).code).toBe("not_a_sunday");
+        expect(value(await store.startWeek("2026-11-08")).created).toBe(true);
+      });
+
+      gated("P2c", "B1–B5 hold ordinary items: person as title, the ask as sub line", async () => {
+        const person = value(await store.createItem({ title: "Sam Lee", org: "theorem", sub: "Intro to the CFO" } as never));
+        expect(field(person, "sub")).toBe("Intro to the CFO");
+        value(await store.startWeek(W1));
+        for (const slot of ["B1", "B2", "B3", "B4", "B5"] as const) {
+          const c = value(await store.createItem({ title: `Person ${slot}`, org: "arena" }));
+          value(await store.assignSlot(W1, slot, c.id));
+          expect((await store.getItem(c.id))!.priority).toBe("B");
+        }
+      });
+
+      gated("P2c", "B6–B14 hold ordinary items and B10–B14 are no longer connection-only", async () => {
+        const item = await mk("focus item");
+        value(await store.startWeek(W1));
+        for (const slot of ["B6", "B9", "B12", "B14"] as const) {
+          const i = await mk(`item ${slot}`);
+          value(await store.assignSlot(W1, slot, i.id));
+        }
+        // An ordinary item in B10 used to be rejected as connection_slot_needs_connection.
+        value(await store.assignSlot(W1, "B10", item.id));
+        expect((await store.getItem(item.id))!.priority).toBe("B");
+      });
+
+      gated("P2d", "items belong to a week and carry-over creates NEW rows with carried_from", async () => {
+        const open = await mk("open", "truda");
+        const done = await mk("done", "truda");
+        const dropped = await mk("dropped", "truda");
+        const person = await mk("Sam");
+        value(await store.startWeek(W1));
+        value(await store.setFocusAreaName(W1, 1, "Launch"));
+        value(await store.assignSlot(W1, "A1", open.id));
+        value(await store.assignSlot(W1, "B6", done.id));
+        value(await store.assignSlot(W1, "B7", dropped.id));
+        value(await store.assignSlot(W1, "B1", person.id));
+        value(await store.updateItem(done.id, { status: "done" }));
+        value(await store.updateItem(dropped.id, { status: "dropped" }));
+
+        const w2 = value(await store.startWeek(W2));
+        expect(w2).toMatchObject({ created: true });
+        expect(w2.week.focus_areas).toEqual([{ position: 1, name: "Launch" }]);
+
+        const all = await store.listItems();
+        const w1Id = field(value(await store.startWeek(W1)).week, "id");
+        const w2Id = field(w2.week, "id");
+        const inWeek = (id: unknown) => all.filter((i) => field(i, "week_id") === id);
+        // Old week keeps every original row; the old open rows stay not done.
+        expect(inWeek(w1Id).map((i) => i.id).sort()).toEqual([open.id, done.id, dropped.id, person.id].sort());
+        expect(all.find((i) => i.id === open.id)!.status).toBe("open");
+        // New week gets new rows for the open slotted items only.
+        const carried = inWeek(w2Id);
+        expect(carried.map((i) => field(i, "carried_from")).sort()).toEqual([open.id, person.id].sort());
+        for (const row of carried) {
+          expect([open.id, person.id]).not.toContain(row.id);
+          expect(row.status).toBe("open");
+        }
+        const a1 = carried.find((i) => field(i, "carried_from") === open.id)!;
+        expect(field(a1, "code")).toBe("A1");
+        expect(a1.priority).toBe("A");
+      });
+
+      gated("P2d", "a closed week's rows never change after carry-over or edits to carried rows", async () => {
+        const open = await mk("open", "truda");
+        value(await store.startWeek(W1));
+        value(await store.assignSlot(W1, "A1", open.id));
+        const before = JSON.stringify(await store.getItem(open.id));
+        const w2 = value(await store.startWeek(W2));
+        const carried = (await store.listItems()).find((i) => field(i, "carried_from") === open.id)!;
+        value(await store.updateItem(carried.id, { status: "done", title: "renamed" }));
+        value(await store.clearSlot(W2, "A1"));
+        expect(JSON.stringify(await store.getItem(open.id))).toBe(before);
+        expect(field((await store.getItem(open.id))!, "week_id")).toBe(field(value(await store.startWeek(W1)).week, "id"));
+        void w2;
+      });
+
+      gated("P2d", "carried rows chain through weeks and a second start re-adds nothing", async () => {
+        const open = await mk("open", "truda");
+        value(await store.startWeek(W1));
+        value(await store.assignSlot(W1, "A1", open.id));
+        value(await store.startWeek(W2));
+        const second = (await store.listItems()).find((i) => field(i, "carried_from") === open.id)!;
+        value(await store.startWeek(W3));
+        const third = (await store.listItems()).find((i) => field(i, "carried_from") === second.id)!;
+        expect(third).toBeDefined();
+        expect(field(third, "carried_weeks")).toBe(2);
+        // Clearing a carried row sticks: a repeated start adds nothing.
+        value(await store.clearSlot(W3, "A1"));
+        const count = (await store.listItems()).length;
+        expect(value(await store.startWeek(W3)).created).toBe(false);
+        expect((await store.listItems()).length).toBe(count);
+        expect((await store.getItem(third.id))!.priority).toBe("C");
+      });
     });
 
     // ---------- connections ----------
 
-    describe("connections", () => {
-      it("creates, reads, lists, updates and deletes", async () => {
+    describe("connections (legacy entity, retired in P2c)", () => {
+      legacy("P2c", "creates, reads, lists, updates and deletes", async () => {
         const c = value(await store.createConnection({ name: " Sam ", org: "theorem", note: "intro" }));
         expect(c).toMatchObject({ name: "Sam", org: "theorem", note: "intro", done: false });
         expect(await store.getConnection(c.id)).toEqual(c);
@@ -386,7 +532,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(errorOf(await store.deleteConnection(c.id)).code).toBe("not_found");
       });
 
-      it("validates input and removes slot assignments on delete", async () => {
+      legacy("P2c", "validates input and removes slot assignments on delete", async () => {
         expect(errorOf(await store.createConnection({ name: "", org: "truda" })).code).toBe("invalid");
         expect(errorOf(await store.createConnection({ name: "x", org: "nope" as OrgId })).code).toBe(
           "invalid",
