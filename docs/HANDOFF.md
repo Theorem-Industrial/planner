@@ -22,3 +22,9 @@
 
 ## Found while working
 - Sandbox denied `git remote -v`, `git branch -a` and one `cat package.json` chain; may affect pushing.
+
+## P1 Next.js-on-Workers measurement (2026-11-22)
+- Added devDeps `@opennextjs/cloudflare` and `wrangler`; `pnpm-workspace.yaml` allows build scripts for esbuild and workerd only; `cf:build` script; `open-next.config.ts`; root `wrangler.jsonc` (worker `planner-next-test`, workers.dev only, no routes, `PLANNER_STORE=memory` because the file store can't run on Workers); `scripts/deploy-next-test.sh` (build, dry run, y/N).
+- Dry run: Total Upload 6526.53 KiB, gzip 1341.82 KiB (worker.js 6.4 MB). Limit (limits page, modified 2026-11-19): 64 MiB uncompressed, no compressed limit, startup 1 s, CPU 10 ms/request, 100,000 requests/day.
+- Nothing deployed. `~/.cf-env` not read.
+- Pre-existing: 2 `day-view` tests still fail (unrelated).
