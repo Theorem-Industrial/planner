@@ -6,7 +6,8 @@
  * assignments are a read model derived from items (`assignmentsOf`).
  *
  * Carry-over preserves history. When a week is started, every open slotted
- * item of the latest earlier week gets a NEW row in the new week: same slot,
+ * item of the latest earlier week gets a NEW row in the new week: same slot
+ * (or C when it no longer fits),
  * `carried_from` = the old row's id, `carried_weeks` + 1. The old rows are
  * never touched, so a closed week's contents and signal never change. Carry-over
  * runs once, when the week is created; after that carried rows are ordinary
@@ -90,8 +91,9 @@ export function previousWeek(weeks: readonly Week[], sunday: string): Week | nul
  * Create the week starting `sunday`, carrying over from the latest earlier week.
  * If the week already exists, nothing changes (`created: false`).
  *
- * Only open items that still hold a slot are carried; an open item whose org no
- * longer fits its A slot is not carried (its old row is left as it was).
+ * Only open items that still hold a slot are carried. An open item whose org no
+ * longer fits its A slot is carried as a C item (no slot, `carried_from` set); its
+ * old row is left as it was.
  */
 export function startWeek(
   prev: PlannerState,
@@ -124,12 +126,13 @@ export function startWeek(
     const slotState = { start_date: source.start_date, assignments: assignmentsOf(prev), items: prev.items };
     for (const old of prev.items) {
       if (old.week_id !== source.id || old.code === null || old.status !== "open") continue;
-      if (checkSlot(slotState, old.code, old.id) !== null) continue;
+      const fits = checkSlot(slotState, old.code, old.id) === null;
       const row: Item = {
         ...old,
         id: ctx.newId(),
         week_id: week.id,
-        priority: priorityFor(old.code),
+        code: fits ? old.code : null,
+        priority: fits ? priorityFor(old.code) : "C",
         carried_from: old.id,
         carried_weeks: old.carried_weeks + 1,
         status: "open",

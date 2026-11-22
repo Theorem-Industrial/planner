@@ -198,12 +198,24 @@ describe("startWeek carry-over", () => {
     expect(out.weeks).toEqual([{ ...week(W1), id: expect.any(String) }]);
   });
 
-  it("does not carry an open item whose org no longer fits its A slot; its old row is untouched", () => {
+  it("carries an open item whose org no longer fits its A slot as a C item; its old row is untouched", () => {
     const prev = base();
     prev.items = prev.items.map((i) => (i.id === "a1" ? { ...i, org: "personal" } : i));
     const out = start(prev);
-    expect(out.carried.map((r) => r.carried_from)).not.toContain("a1");
+    const row = out.carried.find((r) => r.carried_from === "a1")!;
+    expect(row).toMatchObject({
+      code: null,
+      priority: "C",
+      org: "personal",
+      status: "open",
+      carried_weeks: 1,
+      week_id: out.weeks.find((w) => w.start_date === W2)!.id,
+    });
+    expect(slotsOn(out, W2).A1).toBeUndefined();
+    // The old row keeps its slot and priority, byte for byte.
     expect(out.items.find((i) => i.id === "a1")).toEqual(prev.items.find((i) => i.id === "a1"));
+    // Other items still carry into their slots.
+    expect(sourcesOn(out, W2)).toEqual({ A3: "a3", B1: "b1", B7: "b7", B5: "k1" });
   });
 
   it("rejects a date that isn't a Sunday, Monday included", () => {
