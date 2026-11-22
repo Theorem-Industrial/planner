@@ -3,7 +3,6 @@
  * assignments plus the items they point at.
  *
  * - A1–A2 hold business items, A3–A4 personal items.
- * - B1–B9 hold items, three per focus area (F1: B1–B3, F2: B4–B6, F3: B7–B9).
  * - B1–B5 are the 5 connections and B6–B14 the 3 focus areas × 3 items
  *   (F1: B6–B8, F2: B9–B11, F3: B12–B14). Connections are ordinary items: the
  *   person is the title and the ask is the sub line. Any open item fits any B slot.
