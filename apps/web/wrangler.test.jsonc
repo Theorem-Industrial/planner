@@ -1,0 +1,8 @@
+{
+  // Used only by tests (getPlatformProxy): a LOCAL, non-persisted D1. Never deployed, never remote.
+  "name": "planner-d1-test",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    { "binding": "PLANNER_DB", "database_name": "planner-test", "database_id": "local-test-only", "migrations_dir": "../../migrations" }
+  ]
+}

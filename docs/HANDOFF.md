@@ -95,3 +95,15 @@
 - `docs/ARCHITECTURE.md` rewritten to match DIRECTIVES and this layout.
 - **Proposed edits to files I can't touch:** `CLAUDE.md` still names `src/domain/` and `src/store/` and the old env section; update to `packages/domain/` and `apps/web/src/store/`. `scripts/run-tasks.sh` needs no change (it runs root `pnpm lint/typecheck/test`).
 - Not started: P2g.
+
+## P2g done: D1 schema and store (2026-11-25)
+- **Removed first (decided today):** day plans and board check are gone from the `PlannerStore` interface, contract suite, memory/file stores, `Week` type and the D1 schema. The Day and Review screens are moved to `attic/removed-v1/` (they can't run without day plans); tabs are Week and Items until P4; `/` redirects to `/week`. The week page shows the board check as a static line. `day.ts` (`dayTop3Share`, `DayPlan` types) stays as legacy until P4. File store schema version is now 3.
+- **`migrations/0001_core.sql`**, **`apps/web/src/store/d1-store.ts`**, test helper `d1-test-db.ts`, `wrangler.test.jsonc` (local D1 for tests only).
+- **Tests:** the FULL contract suite passes on memory, file and a LOCAL D1 (wrangler `getPlatformProxy`, in-memory, no remote, no `.env`, no credentials). Extra D1 tests cover the schema (tables, no `board_check`, `updated_at` everywhere, foreign keys and checks), UUID ids, atomic batches, focus areas on the week row, and old rows staying byte-identical after carry-over. `getStore()` tests cover D1 selection. 457 tests pass; lint, typecheck and `pnpm build` pass.
+- **Wrangler:** `apps/web/wrangler.jsonc` has the D1 binding `PLANNER_DB` (database `planner`, id from Nick, `migrations_dir` `../../migrations`) and `PLANNER_STORE=d1`. OpenNext dry run (not deployed): 6439.5 KiB / 1324.25 KiB gzip, bindings listed.
+- **Not done, needs Nick:**
+  1. Apply the migration to the remote DB: `scripts/apply-migrations.sh` (lists pending, asks y/N, then `wrangler d1 migrations apply planner --remote`). I did not run it.
+  2. Careful: the Worker config is still named `planner-next-test` but now binds the REAL `planner` database, so a deploy writes real data. Rename or confirm before deploying.
+  3. P1's open point: after 1 and a deploy, measure CPU per request on `/week` and `/items` against D1 (`wrangler tail`) and revisit the hosting decision if over 10 ms. I could not measure it without a deploy.
+- **Found while working:** `getStore()` now imports `@opennextjs/cloudflare` (moved from devDependencies to dependencies of `apps/web`). `week_snapshots`/`settings` and objective/key-result rows have tables but no store methods yet. `CLAUDE.md` (updated by you) still lists the old slot numbers and day/board-check rules in "Domain rules".
+- Not started: P3.

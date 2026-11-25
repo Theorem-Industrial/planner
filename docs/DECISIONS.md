@@ -31,3 +31,11 @@ Newest last. `docs/DIRECTIVES.md` is the source of truth; this file records deci
 - **Day plans:** dropped from the `PlannerStore` interface, the contract suite, the stores and the D1 schema (out of v1, with the board-check answer). `dayTop3Share` and the rest of `day.ts` stay as legacy domain code until P4 deletes them. The Day and Review screens were removed now (moved to `attic/removed-v1/`) because they cannot run without day plans; the app's tab bar is Week and Items until P4 builds the new navigation, and `/` redirects to `/week`.
 - **Board check:** the weekly board check is a static reminder line; `board_check` is gone from the `Week` type, the store and the schema.
 - **Landing page:** the app opens on Weekly Focus. Summary is first in tab order but is not the landing page.
+
+## 2026-11-25 — D1 schema notes (P2g)
+
+- **Tables** (`migrations/0001_core.sql`): `weeks`, `items`, `objectives`, `key_results`, `week_snapshots`, `settings` per DIRECTIVES §5, plus `item_events` (item events are kept). No `board_check`, no day plans, no user tables. Every table has a text id (UUIDs from `crypto.randomUUID()`) and `updated_at`.
+- **Deviations from the §5 column lists:** `weeks.focus_areas` (JSON) holds the per-week focus-area names that carry over to the next week (§5 only lists names under `settings`); `items.status` (open/done/dropped), `notes`, `move_count`, `code`, `carried_weeks` and `sub` are kept as decided earlier. `weeks.status/closed_at` exist but stay `open`/NULL until P6 writes snapshots. `week_snapshots` and `settings` have no store methods yet (P6 and later).
+- **Store:** `d1-store.ts` runs the same domain functions as the memory store and writes each change in one D1 `batch` (a transaction). `getStore()` uses D1 when the Worker has the `PLANNER_DB` binding, or when `PLANNER_STORE=d1`.
+- **Tests:** the full contract suite runs against a local, in-memory D1 (wrangler `getPlatformProxy`, Miniflare under the hood, `persist: false`, no remote bindings, no `.env` files).
+- **Still open (P1):** CPU per request against D1 has not been measured; that needs the migrations applied and a deploy, which Nick runs.

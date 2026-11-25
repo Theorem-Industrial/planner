@@ -1,12 +1,21 @@
 {
-  // P1 Next.js-on-Workers measurement. Separate Worker name: never "planner" or "landingpage".
+  // Next.js on Workers via OpenNext. Test Worker name: never "planner" or "landingpage".
   // No routes: served only on workers.dev. Do not add theoremindustrial.com routes.
   "name": "planner-next-test",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
-  // Measurement only: file store cannot run on Workers; the in-memory store has no persistence.
-  "vars": { "PLANNER_STORE": "memory" },
+  // The planner database (D1). Schema changes live in /migrations; apply them with scripts/apply-migrations.sh.
+  // The file store cannot run on Workers, so the Worker uses D1.
+  "vars": { "PLANNER_STORE": "d1" },
+  "d1_databases": [
+    {
+      "binding": "PLANNER_DB",
+      "database_name": "planner",
+      "database_id": "b2293269-f511-4230-8fe0-ee810cc81b1c",
+      "migrations_dir": "../../migrations"
+    }
+  ],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" }
 }
