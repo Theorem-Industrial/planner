@@ -11,11 +11,11 @@ Command Center is Nick's personal planner and Notion replacement, built on his w
 - If a task needs a decision listed under "Open decisions", don't make it. Stub it behind an interface and flag it in HANDOFF.md.
 - If you're truly blocked (missing credential, external account needed), write `BLOCKED: <reason>` as the first line of `docs/HANDOFF.md` and finish.
 - You can't delete files with `rm`. To get rid of a file, `mv` it into `attic/` (git-ignored) and commit.
-- Before you finish, everything must pass: `pnpm lint && pnpm typecheck && pnpm test` and, if `supabase/` changed, `supabase db reset && supabase test db`. The runner re-checks and rejects the task if anything fails.
+- Before you finish, everything must pass: `pnpm lint && pnpm typecheck && pnpm test`. The runner re-checks and rejects the task if anything fails.
 
 ## Environment
-- **Local only, no hosted credentials.** Run against the local file/memory store or local Supabase (`supabase start`, ports 55321–55329). Never point code, scripts or MCP at a hosted Supabase project, and never add real credentials anywhere.
-- Never run `supabase db push`, `supabase link`, or anything with `--project-ref`. Deploys happen in CI, set up by Nick.
+- **Local only, no hosted credentials.** Run against the local file/memory store or local D1 (wrangler/miniflare). Never read `~/.cf-env` or any Cloudflare credential, and never add real credentials anywhere.
+- Never run `wrangler deploy`, `wrangler d1 ... --remote`, or anything that changes the hosted account. Nick runs deploys and remote migrations himself.
 - You can't read `.env*` files. Environment variable names are listed in ARCHITECTURE.md §4.
 
 ## Domain rules (short version; details in ARCHITECTURE.md §1)
@@ -29,14 +29,14 @@ Command Center is Nick's personal planner and Notion replacement, built on his w
 
 ## Code
 - TypeScript strict. Validate external input (forms, server actions, quick-add) with zod at the boundary.
-- Domain rules live only in `src/domain/` as pure functions with unit tests. The UI and stores call them and never reimplement them.
-- All data access goes through the `PlannerStore` interface (`src/store/`). New store behaviour gets a contract test that runs against every implementation.
+- Domain rules live only in `packages/domain/` as pure functions with unit tests. The UI and stores call them and never reimplement them.
+- All data access goes through the `PlannerStore` interface (`apps/web/src/store/`). New store behaviour gets a contract test that runs against every implementation.
 - Tests are required for: every domain rule, the quick-add parser, every store method, and key UI interactions (React Testing Library).
 - UI: Tailwind tokens from `src/ui/`, 44 px touch targets, iPhone safe areas, dark mode, keyboard shortcuts on desktop. It should look like a real product, not a template.
 
 ## Database (database-phase tasks only)
-- Schema changes happen only as new files in `supabase/migrations/` (`supabase migration new <name>`). Never edit a migration that is already on `dev`.
-- Every table has RLS enabled, with `user_id = auth.uid()` policies and pgTAP tests in `supabase/tests/`.
+- Schema changes happen only as new files in `migrations/` (D1). Never edit a migration that is already on `dev`.
+- There is no RLS and no user table. Access control is Cloudflare Access in front of the app and API (P3).
 - `docs/draft-sql/` holds an earlier draft that was never applied. It's for reference only, not a migration.
 
 ## Off limits
