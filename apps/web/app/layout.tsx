@@ -24,6 +24,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        {/* Behind Cloudflare Access the manifest request needs the Access cookie. */}
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+      </head>
       <body className="min-h-dvh font-sans">{children}
         <QuickAddHost />
         <ShortcutSheet />

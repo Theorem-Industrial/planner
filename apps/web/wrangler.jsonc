@@ -1,14 +1,27 @@
 {
-  // Next.js on Workers via OpenNext. Test Worker name: never "planner" or "landingpage".
-  // No routes: served only on workers.dev. Do not add theoremindustrial.com routes.
-  "name": "planner-next-test",
-  "main": ".open-next/worker.js",
+  // The planner Worker: Next.js (OpenNext) + the JSON API, behind Cloudflare Access.
+  // Deploy only with scripts/deploy.sh (it checks this file first).
+  "name": "planner",
+  "main": "worker.ts",
+  // worker.ts wraps the generated OpenNext Worker with the Access check.
+  "alias": { "@opennext/worker": "./.open-next/worker.js" },
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": true,
+
+  // Reachable only on the custom domain, which is behind Access. No workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "planner.theoremindustrial.com", "custom_domain": true }],
+
+  // Public values, not secrets. NEVER add ACCESS_DEV_BYPASS here: the local-dev bypass lives only in .dev.vars or the shell.
+  "vars": {
+    "PLANNER_STORE": "d1",
+    "ACCESS_TEAM_DOMAIN": "wild-queen-2809.cloudflareaccess.com",
+    "ACCESS_AUD": "4671b4e9dfc565da5c9235f1969129fa445a6e6a54c008f4abbfe8c593f12ad3",
+    "ALLOWED_EMAIL": "nick@theoremindustrial.com"
+  },
+
   // The planner database (D1). Schema changes live in /migrations; apply them with scripts/apply-migrations.sh.
-  // The file store cannot run on Workers, so the Worker uses D1.
-  "vars": { "PLANNER_STORE": "d1" },
   "d1_databases": [
     {
       "binding": "PLANNER_DB",
@@ -17,5 +30,14 @@
       "migrations_dir": "../../migrations"
     }
   ],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" }
+
+  // run_worker_first: every request, static files included, goes through the Access check in worker.ts.
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    // Next serves public files only at their exact path (required by OpenNext).
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
 }

@@ -42,6 +42,8 @@ Imports: `@planner/domain/<module>` and `@planner/domain/store/<module>` for the
 | Name | Meaning |
 |---|---|
 | `PLANNER_STORE` | `memory`, `file` or `d1`. Unset: D1 when the Worker has the `PLANNER_DB` binding, else `file` |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ALLOWED_EMAIL` | Cloudflare Access check in `worker.ts` (public values in wrangler `vars`; missing = deny everything) |
+| `ACCESS_DEV_BYPASS` | `1` skips the Access check for localhost only; set in `.dev.vars` or the shell, never in wrangler config |
 | `PLANNER_DATA_FILE` | Path for the file store (default `.data/planner.json`) |
 
 ## Commands

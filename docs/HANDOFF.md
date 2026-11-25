@@ -107,3 +107,14 @@
   3. P1's open point: after 1 and a deploy, measure CPU per request on `/week` and `/items` against D1 (`wrangler tail`) and revisit the hosting decision if over 10 ms. I could not measure it without a deploy.
 - **Found while working:** `getStore()` now imports `@opennextjs/cloudflare` (moved from devDependencies to dependencies of `apps/web`). `week_snapshots`/`settings` and objective/key-result rows have tables but no store methods yet. `CLAUDE.md` (updated by you) still lists the old slot numbers and day/board-check rules in "Domain rules".
 - Not started: P3.
+
+## P3 done: Cloudflare Access in front of app and API (2026-11-25)
+- `apps/web/wrangler.jsonc`: Worker `planner`, `workers_dev` false, `preview_urls` false, custom domain route, Access values in `vars`, D1 binding, `main` = `worker.ts`, assets `run_worker_first` with `html_handling`/`not_found_handling` none (OpenNext requires them).
+- `worker.ts` + `src/access/` (`verify-access.ts`, `worker-handler.ts`): JWT check on every request, fail closed. 26 tests (valid token passes; wrong aud, wrong issuer, expired, not-yet-valid, wrong email, missing email, missing header, wrong key, tampered, `alg: none`, HS256, JWKS failure, missing or malformed vars all 403; JWKS mocked with a local key set; bypass rules; wrangler config assertions; the Worker never reaches assets or the app on a denied request).
+- Manifest: route handler plus one `<link rel="manifest" crossorigin="use-credentials">` in the layout (tested).
+- `scripts/deploy.sh` replaces `deploy-next-test.sh` (moved to `attic/`). It refuses unless the name is `planner`, `workers_dev` is false and no bypass var is in the config; then OpenNext build, dry run with size, y/N, deploy. Dry run result (not deployed): 6328.6 KiB / 1299.6 KiB gzip, `jose` included.
+- Tests 483, lint, typecheck and `pnpm build` pass. I did not read `~/.cf-env` or deploy.
+- **Your steps:** (1) `scripts/apply-migrations.sh` if you have not yet; (2) `scripts/deploy.sh`; (3) open https://planner.theoremindustrial.com on laptop and iPhone: you should get the Access PIN page, then the app; (4) check a request without Access is refused (the Worker only answers on the custom domain). The old `planner-next-test` Worker, if deployed, can be deleted in the dashboard. Remember D1 CPU measurement from P1/P2g.
+- **Local dev with the Worker:** put `ACCESS_DEV_BYPASS=1` in `apps/web/.dev.vars` (git-ignored; I did not create it).
+- **Open:** service-token handling for `/api/v1` and the nightly backup (see DECISIONS).
+- Not started: P4.

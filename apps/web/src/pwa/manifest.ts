@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
-export default function manifest(): MetadataRoute.Manifest {
+/** The web app manifest. Served by `app/manifest.webmanifest/route.ts`. */
+export function manifest(): MetadataRoute.Manifest {
   return {
     name: "Command Center",
     short_name: "Command",
