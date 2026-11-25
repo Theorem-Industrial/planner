@@ -29,7 +29,7 @@ describe("file store persistence", () => {
   it("writes a versioned file and leaves no temp files", async () => {
     const file = freshFile();
     await createFileStore({ file }).createItem({ title: "x", org: "theorem" });
-    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(2);
+    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(3);
     expect(readdirSync(dirname(file)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
@@ -67,7 +67,7 @@ describe("file store persistence", () => {
 });
 
 describe("file store corrupt files", () => {
-  const valid = { version: 2, counter: 0, weeks: [], events: [], plans: [] };
+  const valid = { version: 3, counter: 0, weeks: [], events: [] };
   const cases: [string, string][] = [
     ["invalid JSON", "{not json"],
     ["an unsupported version", JSON.stringify({ version: 99 })],

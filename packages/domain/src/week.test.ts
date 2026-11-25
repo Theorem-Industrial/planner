@@ -32,7 +32,6 @@ function week(sunday: string, names: string[] = []): Week {
     start_date: sunday,
     end_date: addDays(sunday, 6),
     focus_areas: names.map((name, i) => ({ position: (i + 1) as 1 | 2 | 3, name })),
-    board_check: null,
   };
 }
 
@@ -64,7 +63,7 @@ function item(id: string, org: OrgId, code: Slot | null, extra: Partial<Item> = 
 /** Week 1 with a mix of open, done and dropped items; k1/k2 are connection items in B5/B3. */
 function base(): PlannerState {
   return {
-    weeks: [{ ...week(W1, ["Sales", "Hiring", "Health"]), board_check: { passed: true, notes: "ok", answered_at: TS } }],
+    weeks: [{ ...week(W1, ["Sales", "Hiring", "Health"]) }],
     items: [
       item("a1", "truda", "A1"),
       item("a2", "theorem", "A2", { status: "done", completed_at: TS }),
@@ -173,10 +172,9 @@ describe("startWeek carry-over", () => {
     });
   });
 
-  it("copies focus-area names but not the board check", () => {
+  it("copies focus-area names", () => {
     const w2 = start(base()).weeks.find((w) => w.start_date === W2)!;
     expect(w2.focus_areas.map((f) => f.name)).toEqual(["Sales", "Hiring", "Health"]);
-    expect(w2.board_check).toBeNull();
   });
 
   it("emits a created event for each new row and nothing for the old ones", () => {

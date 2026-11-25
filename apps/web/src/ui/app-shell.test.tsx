@@ -14,7 +14,7 @@ describe("AppShell", () => {
         expect(within(nav).getByRole("link", { name: tab.label })).toHaveAttribute("href", tab.href);
       }
       expect(within(nav).getByRole("link", { name: "Week" })).toHaveAttribute("aria-current", "page");
-      expect(within(nav).getByRole("link", { name: "Day" })).not.toHaveAttribute("aria-current");
+      expect(within(nav).getByRole("link", { name: "Items" })).not.toHaveAttribute("aria-current");
     }
     expect(screen.getByText("content")).toBeInTheDocument();
   });

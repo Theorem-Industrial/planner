@@ -3,13 +3,6 @@
  * this file only holds state, validates input and copies records in and out.
  */
 import { compareDates } from "../dates";
-import {
-  confirmDayPlan as domainConfirm,
-  draftDayPlan,
-  setFreeTextDone,
-  swapEntry,
-  type SwapChoice,
-} from "../day";
 import type { DomainContext } from "../events";
 import {
   createItem as domainCreateItem,
@@ -21,22 +14,15 @@ import { orgKind } from "../orgs";
 import { err, ok } from "../result";
 import { isASlot, requiredOrgKind } from "../slots";
 import {
-  boardCheckSchema,
-  dayPlanSchema,
   focusAreaPositionSchema,
   isoDateSchema,
   itemStatusSchema,
-  sundaySchema,
   orgIdSchema,
   slotSchema,
-  topPositionSchema,
-  type BoardCheck,
-  type DayPlan,
   type FocusAreaPosition,
   type Item,
   type ItemEvent,
   type Slot,
-  type TopPosition,
   type Week,
 } from "../types";
 import {
@@ -49,7 +35,6 @@ import {
   type PlannerUpdate,
 } from "../week";
 import type {
-  DayPlanRange,
   ItemFilter,
   ItemPatch,
   NewItemInput,
@@ -70,7 +55,6 @@ export type MemorySnapshot = {
   items: Item[];
   weeks: Week[];
   events: ItemEvent[];
-  plans: DayPlan[];
   counter: number;
 };
 
@@ -82,7 +66,6 @@ export class MemoryStore implements PlannerStore {
   private items: Item[] = [];
   private weeks: Week[] = [];
   private events: ItemEvent[] = [];
-  private plans: DayPlan[] = [];
   private counter = 0;
   private readonly clock: () => string;
   private readonly idGen: () => string;
@@ -98,7 +81,6 @@ export class MemoryStore implements PlannerStore {
       items: this.items,
       weeks: this.weeks,
       events: this.events,
-      plans: this.plans,
       counter: this.counter,
     });
   }
@@ -109,7 +91,6 @@ export class MemoryStore implements PlannerStore {
     this.items = s.items;
     this.weeks = s.weeks;
     this.events = s.events;
-    this.plans = s.plans;
     this.counter = s.counter;
   }
 
@@ -211,10 +192,6 @@ export class MemoryStore implements PlannerStore {
     if (!this.items.some((i) => i.id === id)) return err({ code: "not_found", id });
     this.items = this.items.filter((i) => i.id !== id);
     this.events = this.events.filter((e) => e.item_id !== id);
-    this.plans = this.plans.map((p) => ({
-      ...p,
-      entries: p.entries.filter((e) => e.item_id !== id),
-    }));
     return ok(undefined);
   }
 
@@ -294,96 +271,6 @@ export class MemoryStore implements PlannerStore {
     if (!week) return err({ code: "week_not_found", start_date: sunday });
     this.weeks = this.weeks.map((w) => (w === week ? renameFocusArea(w, position, name) : w));
     return ok(this.view(sunday));
-  }
-
-  async setBoardCheck(
-    sunday: string,
-    answer: { passed: boolean; notes: string },
-  ): Promise<StoreResult<BoardCheck>> {
-    if (!sundaySchema.safeParse(sunday).success) return invalid("Expected a Sunday");
-    const week = this.weeks.find((w) => w.start_date === sunday);
-    if (!week) return err({ code: "week_not_found", start_date: sunday });
-    const check: BoardCheck = { passed: answer.passed, notes: answer.notes, answered_at: this.clock() };
-    if (!boardCheckSchema.safeParse(check).success) return invalid("Invalid board check");
-    this.weeks = this.weeks.map((w) => (w === week ? { ...w, board_check: check } : w));
-    return ok(copy(check));
-  }
-
-  // ---------- day plans ----------
-
-  private stored(date: string): DayPlan | undefined {
-    return this.plans.find((p) => p.date === date);
-  }
-
-  private currentPlan(date: string): DayPlan {
-    return copy(this.stored(date) ?? draftDayPlan(this.items, this.assignments, date));
-  }
-
-  private put(plan: DayPlan): DayPlan {
-    this.plans = [...this.plans.filter((p) => p.date !== plan.date), copy(plan)];
-    return copy(plan);
-  }
-
-  async getDayPlan(date: string): Promise<DayPlan> {
-    return this.currentPlan(date);
-  }
-
-  async listDayPlans(range: DayPlanRange): Promise<DayPlan[]> {
-    return copy(
-      this.plans
-        .filter((p) => compareDates(p.date, range.from) >= 0 && compareDates(p.date, range.to) <= 0)
-        .sort((a, b) => compareDates(a.date, b.date)),
-    );
-  }
-
-  async saveDayPlan(plan: DayPlan): Promise<StoreResult<DayPlan>> {
-    const parsed = dayPlanSchema.safeParse(plan);
-    if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? "Invalid day plan");
-    const seen = new Set<string>();
-    for (const e of parsed.data.entries) {
-      if (e.item_id === null) continue;
-      if (!this.items.some((i) => i.id === e.item_id)) {
-        return err({ code: "item_not_found", item_id: e.item_id });
-      }
-      if (seen.has(e.item_id)) {
-        return err({ code: "duplicate_item", item_id: e.item_id, position: e.position });
-      }
-      seen.add(e.item_id);
-    }
-    if (parsed.data.status === "confirmed" && parsed.data.entries.length === 0) {
-      return err({ code: "empty_plan", date: parsed.data.date });
-    }
-    return ok(this.put({ ...parsed.data, entries: [...parsed.data.entries].sort((a, b) => a.position - b.position) }));
-  }
-
-  async swapDayPlanEntry(
-    date: string,
-    position: TopPosition,
-    choice: SwapChoice,
-  ): Promise<StoreResult<DayPlan>> {
-    if (!isoDateSchema.safeParse(date).success) return invalid("Date must be YYYY-MM-DD");
-    if (!topPositionSchema.safeParse(position).success) return invalid("Position must be 1–3");
-    const result = swapEntry(this.currentPlan(date), position, choice, this.items);
-    if (!result.ok) return result;
-    return ok(this.put(result.value));
-  }
-
-  async setDayPlanTextDone(
-    date: string,
-    position: TopPosition,
-    done: boolean,
-  ): Promise<StoreResult<DayPlan>> {
-    if (!isoDateSchema.safeParse(date).success) return invalid("Date must be YYYY-MM-DD");
-    const result = setFreeTextDone(this.currentPlan(date), position, done);
-    if (!result.ok) return result;
-    return ok(this.put(result.value));
-  }
-
-  async confirmDayPlan(date: string): Promise<StoreResult<DayPlan>> {
-    if (!isoDateSchema.safeParse(date).success) return invalid("Date must be YYYY-MM-DD");
-    const result = domainConfirm(this.currentPlan(date));
-    if (!result.ok) return result;
-    return ok(this.put(result.value));
   }
 }
 

@@ -1,9 +1,6 @@
-import { isoDate } from "@planner/domain/dates";
-import { renderDay } from "@/features/day/render-day";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-/** Home is today's Day view. */
-export default async function HomePage() {
-  return renderDay(isoDate());
+/** The app opens on Weekly Focus (the current week). */
+export default function HomePage() {
+  redirect("/week");
 }

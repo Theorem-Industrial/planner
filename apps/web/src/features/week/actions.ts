@@ -8,7 +8,6 @@ import {
   sundaySchema,
   orgIdSchema,
   slotSchema,
-  type BoardCheck,
   type SlotAssignment,
   type Week,
 } from "@planner/domain/types";
@@ -84,24 +83,4 @@ export async function addItemToSlotAction(input: unknown): Promise<WeekActionOut
     return out;
   }
   return out;
-}
-
-const boardCheckInput = z.object({
-  sunday: sundaySchema,
-  passed: z.boolean(),
-  notes: z.string().trim().max(2000),
-});
-
-export type BoardCheckOutcome = { ok: true; boardCheck: BoardCheck } | { ok: false; message: string };
-
-/** Server action: answer (or re-answer) the weekly board check. */
-export async function setBoardCheckAction(input: unknown): Promise<BoardCheckOutcome> {
-  const p = boardCheckInput.safeParse(input);
-  if (!p.success) return { ok: false, message: z.prettifyError(p.error) };
-  const { sunday, ...answer } = p.data;
-  const r = await getStore().setBoardCheck(sunday, answer);
-  if (!r.ok) return { ok: false, message: describeError(r.error) };
-  revalidatePath("/week", "layout");
-  revalidatePath("/review", "layout");
-  return { ok: true, boardCheck: r.value };
 }

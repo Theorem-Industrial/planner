@@ -88,12 +88,7 @@ export const focusAreaSchema = z.object({
 });
 export type FocusArea = z.infer<typeof focusAreaSchema>;
 
-export const boardCheckSchema = z.object({
-  passed: z.boolean(),
-  notes: z.string(),
-  answered_at: timestampSchema,
-});
-export type BoardCheck = z.infer<typeof boardCheckSchema>;
+
 
 export const weekSchema = z
   .object({
@@ -108,7 +103,6 @@ export const weekSchema = z
       .refine((fas) => new Set(fas.map((f) => f.position)).size === fas.length, {
         message: "Focus area positions must be unique",
       }),
-    board_check: boardCheckSchema.nullable(),
   })
   .refine((w) => w.end_date === addDays(w.start_date, 6), {
     message: "end_date must be the Saturday after start_date",

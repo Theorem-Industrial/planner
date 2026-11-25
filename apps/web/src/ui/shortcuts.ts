@@ -2,9 +2,9 @@
 export const SHORTCUTS: { keys: string; action: string; where: string }[] = [
   { keys: "n", action: "Quick add an item", where: "Everywhere" },
   { keys: "?", action: "Show this list", where: "Everywhere" },
-  { keys: "j", action: "Next row", where: "Day, Items" },
-  { keys: "k", action: "Previous row", where: "Day, Items" },
-  { keys: "x", action: "Mark the focused row done", where: "Day, Items" },
+  { keys: "j", action: "Next row", where: "Items" },
+  { keys: "k", action: "Previous row", where: "Items" },
+  { keys: "x", action: "Mark the focused row done", where: "Items" },
   { keys: "Esc", action: "Close a sheet", where: "Everywhere" },
 ];
 

@@ -12,7 +12,6 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
-  dayPlanSchema,
   itemEventSchema,
   itemSchema,
   weekSchema,
@@ -20,8 +19,8 @@ import {
 import { createMemoryStore, type MemorySnapshot, type MemoryStoreOptions } from "@planner/domain/store/memory-store";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 
-/** 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored. */
-export const FILE_SCHEMA_VERSION = 2;
+/** 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored. 3: no day plans, no board check. */
+export const FILE_SCHEMA_VERSION = 3;
 export const DEFAULT_DATA_FILE = ".data/planner.json";
 
 export class StoreFileError extends Error {
@@ -40,7 +39,6 @@ const fileSchema = z.object({
   items: z.array(itemSchema),
   weeks: z.array(weekSchema),
   events: z.array(itemEventSchema),
-  plans: z.array(dayPlanSchema),
 });
 
 export type FileStoreOptions = MemoryStoreOptions & {
@@ -52,7 +50,6 @@ const EMPTY: MemorySnapshot = {
   items: [],
   weeks: [],
   events: [],
-  plans: [],
   counter: 0,
 };
 

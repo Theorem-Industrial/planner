@@ -29,7 +29,6 @@ function week(sunday: string): Week {
     start_date: sunday,
     end_date: addDays(sunday, 6),
     focus_areas: [],
-    board_check: null,
   };
 }
 

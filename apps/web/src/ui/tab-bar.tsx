@@ -4,10 +4,8 @@ import Link from "next/link";
 import { cx } from "./cx";
 
 export const TABS = [
-  { id: "day", label: "Day", href: "/" },
   { id: "week", label: "Week", href: "/week" },
   { id: "items", label: "Items", href: "/items" },
-  { id: "review", label: "Review", href: "/review" },
 ] as const;
 
 export type TabId = (typeof TABS)[number]["id"];

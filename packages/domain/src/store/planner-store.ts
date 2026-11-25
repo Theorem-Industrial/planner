@@ -7,14 +7,11 @@
  * reject (throw) for infrastructure failures such as I/O. Records are returned
  * as copies: mutating a result never changes the store.
  */
-import type { DayPlanError, SwapChoice } from "../day";
 import type { OrgId } from "../orgs";
 import type { Result } from "../result";
 import type { SlotError } from "../slots";
 import type { StartWeekError } from "../week";
 import type {
-  BoardCheck,
-  DayPlan,
   FocusAreaPosition,
   Item,
   ItemEvent,
@@ -22,14 +19,12 @@ import type {
   Priority,
   Slot,
   SlotAssignment,
-  TopPosition,
   Week,
 } from "../types";
 
 export type StoreError =
   | SlotError
   | StartWeekError
-  | DayPlanError
   | { code: "invalid"; message: string }
   | { code: "week_not_found"; start_date: string }
   | { code: "item_in_other_week"; item_id: string; week_id: string }
@@ -84,10 +79,6 @@ export type StartedWeek = WeekView & {
   carriedFrom: string | null;
 };
 
-// ---------- day plans ----------
-
-export type DayPlanRange = { from: string; to: string };
-
 export interface PlannerStore {
   // items
   createItem(input: NewItemInput): Promise<StoreResult<Item>>;
@@ -117,34 +108,4 @@ export interface PlannerStore {
     position: FocusAreaPosition,
     name: string | null,
   ): Promise<StoreResult<WeekView>>;
-  /** Pass/fail plus notes; answering again replaces the earlier answer. */
-  setBoardCheck(
-    sunday: string,
-    answer: { passed: boolean; notes: string },
-  ): Promise<StoreResult<BoardCheck>>;
-
-  // day plans
-  /**
-   * The stored plan for `date`, or a freshly suggested draft that isn't stored
-   * until `saveDayPlan` or `confirmDayPlan`.
-   */
-  getDayPlan(date: string): Promise<DayPlan>;
-  /** Stored plans with `from <= date <= to`, by date. */
-  listDayPlans(range: DayPlanRange): Promise<DayPlan[]>;
-  /** Stores a plan (draft or confirmed) as given, after validating its entries. */
-  saveDayPlan(plan: DayPlan): Promise<StoreResult<DayPlan>>;
-  /** Swaps one position on the stored (or suggested) plan and stores it. Keeps status. */
-  swapDayPlanEntry(
-    date: string,
-    position: TopPosition,
-    choice: SwapChoice,
-  ): Promise<StoreResult<DayPlan>>;
-  /** Ticks a free-text entry on the stored (or suggested) plan. */
-  setDayPlanTextDone(
-    date: string,
-    position: TopPosition,
-    done: boolean,
-  ): Promise<StoreResult<DayPlan>>;
-  /** Confirms the stored plan, or the suggested draft when none is stored. */
-  confirmDayPlan(date: string): Promise<StoreResult<DayPlan>>;
 }

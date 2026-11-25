@@ -156,19 +156,16 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(value(await store.updateItem(item.id, { org: "arena" })).org).toBe("arena");
       });
 
-      it("deletes an item with its slot, events and top-3 entries", async () => {
+      it("deletes an item with its slot and events", async () => {
         const keep = await mk("keep");
         const item = await mk("gone");
         value(await store.startWeek(W1));
         value(await store.assignSlot(W1, "A1", item.id));
-        value(await store.swapDayPlanEntry(W1, 1, { item_id: item.id }));
-        value(await store.swapDayPlanEntry(W1, 2, { item_id: keep.id }));
         value(await store.deleteItem(item.id));
         expect(await store.getItem(item.id)).toBeNull();
         expect((await store.getWeek(W1))!.assignments).toEqual([]);
         expect(await store.listItemEvents(item.id)).toEqual([]);
-        const plan = await store.getDayPlan(W1);
-        expect(plan.entries.map((e) => e.item_id)).toEqual([keep.id]);
+        expect((await store.getItem(keep.id))!.id).toBe(keep.id);
         expect(errorOf(await store.deleteItem(item.id)).code).toBe("not_found");
       });
 
@@ -292,23 +289,6 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(errorOf(await store.setFocusAreaName(W2, 1, "x")).code).toBe("week_not_found");
       });
 
-      it("stores the board check and replaces it when answered again", async () => {
-        value(await store.startWeek(W1));
-        clock.set("2026-11-13T17:00:00.000Z");
-        const first = value(await store.setBoardCheck(W1, { passed: false, notes: "A2 is soft" }));
-        expect(first).toEqual({ passed: false, notes: "A2 is soft", answered_at: "2026-11-13T17:00:00.000Z" });
-        clock.set("2026-11-14T08:00:00.000Z");
-        value(await store.setBoardCheck(W1, { passed: true, notes: "fixed" }));
-        expect((await store.getWeek(W1))!.week.board_check).toEqual({
-          passed: true,
-          notes: "fixed",
-          answered_at: "2026-11-14T08:00:00.000Z",
-        });
-        expect(errorOf(await store.setBoardCheck(W2, { passed: true, notes: "" })).code).toBe(
-          "week_not_found",
-        );
-      });
-
       it("starts a Sunday-start week that ends on Saturday", async () => {
         const first = value(await store.startWeek(W1));
         expect(first).toMatchObject({ created: true, carriedFrom: null });
@@ -415,117 +395,6 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(value(await store.startWeek(W3)).created).toBe(false);
         expect((await store.listItems()).length).toBe(count);
         expect((await store.getItem(third.id))!.priority).toBe("C");
-      });
-    });
-
-    // ---------- day plans ----------
-
-    describe("day plans", () => {
-      it("suggests a draft from the week without storing it", async () => {
-        const a = await mk("a", "truda", { due_date: "2026-11-09" });
-        const b = await mk("b", "personal");
-        const c = await mk("c");
-        value(await store.startWeek(W1));
-        value(await store.assignSlot(W1, "B1", b.id));
-        value(await store.assignSlot(W1, "A1", a.id));
-        void c;
-        const plan = await store.getDayPlan(W1);
-        expect(plan.status).toBe("draft");
-        expect(plan.entries.map((e) => [e.position, e.item_id])).toEqual([
-          [1, a.id],
-          [2, b.id],
-        ]);
-        expect(await store.listDayPlans({ from: W1, to: W1 })).toEqual([]);
-      });
-
-      it("confirms the suggested draft and stores it", async () => {
-        const a = await mk("a");
-        value(await store.startWeek(W1));
-        value(await store.assignSlot(W1, "A1", a.id));
-        const plan = value(await store.confirmDayPlan(W1));
-        expect(plan.status).toBe("confirmed");
-        expect(await store.getDayPlan(W1)).toEqual(plan);
-        // Confirmed plans aren't re-suggested when the week changes.
-        value(await store.clearSlot(W1, "A1"));
-        expect((await store.getDayPlan(W1)).entries.map((e) => e.item_id)).toEqual([a.id]);
-        expect(value(await store.confirmDayPlan(W1))).toEqual(plan);
-      });
-
-      it("can't confirm an empty plan", async () => {
-        expect(errorOf(await store.confirmDayPlan(W1)).code).toBe("empty_plan");
-      });
-
-      it("saves a plan as given and rejects bad entries", async () => {
-        const a = await mk("a");
-        const saved = value(
-          await store.saveDayPlan({
-            date: W1,
-            status: "draft",
-            entries: [
-              { position: 2, item_id: null, text: "Call bank", done: false },
-              { position: 1, item_id: a.id, text: null, done: false },
-            ],
-          }),
-        );
-        expect(saved.entries.map((e) => e.position)).toEqual([1, 2]);
-        expect(await store.getDayPlan(W1)).toEqual(saved);
-
-        const bad = (entries: unknown[], status: "draft" | "confirmed" = "draft") =>
-          store.saveDayPlan({ date: W1, status, entries } as never);
-        expect(errorOf(await bad([{ position: 1, item_id: "nope", text: null, done: false }])).code).toBe(
-          "item_not_found",
-        );
-        expect(
-          errorOf(
-            await bad([
-              { position: 1, item_id: a.id, text: null, done: false },
-              { position: 2, item_id: a.id, text: null, done: false },
-            ]),
-          ).code,
-        ).toBe("duplicate_item");
-        expect(errorOf(await bad([{ position: 4, item_id: a.id, text: null, done: false }])).code).toBe(
-          "invalid",
-        );
-        expect(errorOf(await bad([], "confirmed")).code).toBe("empty_plan");
-      });
-
-      it("lists stored plans in a date range, by date", async () => {
-        const entry = [{ position: 1 as const, item_id: null, text: "x", done: false }];
-        for (const date of ["2026-11-11", "2026-11-09", "2026-11-20"]) {
-          value(await store.saveDayPlan({ date, status: "draft", entries: entry }));
-        }
-        const plans = await store.listDayPlans({ from: "2026-11-09", to: "2026-11-15" });
-        expect(plans.map((p) => p.date)).toEqual(["2026-11-09", "2026-11-11"]);
-      });
-
-      it("swaps a position for an item or free text, keeping status", async () => {
-        const a = await mk("a");
-        const b = await mk("b");
-        value(await store.startWeek(W1));
-        value(await store.assignSlot(W1, "A1", a.id));
-        value(await store.confirmDayPlan(W1));
-        let plan = value(await store.swapDayPlanEntry(W1, 1, { item_id: b.id }));
-        expect(plan.status).toBe("confirmed");
-        expect(plan.entries[0]).toMatchObject({ position: 1, item_id: b.id });
-        plan = value(await store.swapDayPlanEntry(W1, 2, { text: " Call mum " }));
-        expect(plan.entries.map((e) => e.position)).toEqual([1, 2]);
-        expect(plan.entries[1]).toMatchObject({ item_id: null, text: "Call mum" });
-        expect(errorOf(await store.swapDayPlanEntry(W1, 3, { item_id: b.id })).code).toBe("duplicate_item");
-        expect(errorOf(await store.swapDayPlanEntry(W1, 3, { item_id: "nope" })).code).toBe("item_not_found");
-        expect(errorOf(await store.swapDayPlanEntry(W1, 3, { text: " " })).code).toBe("empty_text");
-        value(await store.updateItem(a.id, { status: "done" }));
-        expect(errorOf(await store.swapDayPlanEntry(W1, 3, { item_id: a.id })).code).toBe("item_not_open");
-      });
-
-      it("ticks free-text entries only", async () => {
-        const a = await mk("a");
-        value(await store.swapDayPlanEntry(W1, 1, { item_id: a.id }));
-        value(await store.swapDayPlanEntry(W1, 2, { text: "Call mum" }));
-        const plan = value(await store.setDayPlanTextDone(W1, 2, true));
-        expect(plan.entries[1]!.done).toBe(true);
-        expect((await store.getDayPlan(W1)).entries[1]!.done).toBe(true);
-        expect(errorOf(await store.setDayPlanTextDone(W1, 1, true)).code).toBe("not_free_text");
-        expect(errorOf(await store.setDayPlanTextDone(W1, 3, true)).code).toBe("no_entry");
       });
     });
   });

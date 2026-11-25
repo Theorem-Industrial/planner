@@ -102,10 +102,10 @@ describe("TabBar", () => {
         <TabBar active="items" orientation="bottom" />
       </>,
     );
-    expect(TABS.map((t) => t.label)).toEqual(["Day", "Week", "Items", "Review"]);
+    expect(TABS.map((t) => t.label)).toEqual(["Week", "Items"]);
     for (const name of ["Primary", "Tabs"]) {
       const nav = screen.getByRole("navigation", { name });
-      expect(within(nav).getAllByRole("link")).toHaveLength(4);
+      expect(within(nav).getAllByRole("link")).toHaveLength(2);
       expect(within(nav).getByRole("link", { name: "Items" })).toHaveAttribute("aria-current", "page");
       expect(within(nav).getByRole("link", { name: "Items" })).toHaveClass("min-h-11");
     }
@@ -113,7 +113,7 @@ describe("TabBar", () => {
 
   it("switches tabs", async () => {
     function Harness() {
-      const [active, setActive] = useState<TabId>("day");
+      const [active, setActive] = useState<TabId>("week");
       return (
         <>
           <TabBar active={active} orientation="bottom" onSelect={setActive} />
@@ -134,7 +134,7 @@ describe("TabBar", () => {
 describe("AppShell", () => {
   it("lays out rail, bottom bar and content", () => {
     render(
-      <AppShell active="review">
+      <AppShell active="items">
         <p>content</p>
       </AppShell>,
     );

@@ -66,11 +66,10 @@ describe("weekSchema", () => {
       { position: 1, name: "Fundraise" },
       { position: 2, name: "Hiring" },
     ],
-    board_check: { passed: true, notes: "", answered_at: ts },
   };
   it("accepts a valid week", () => {
     expect(weekSchema.safeParse(week).success).toBe(true);
-    expect(weekSchema.safeParse({ ...week, focus_areas: [], board_check: null }).success).toBe(true);
+    expect(weekSchema.safeParse({ ...week, focus_areas: [] }).success).toBe(true);
   });
   it("rejects a non-Sunday start (Monday included) and a wrong end date", () => {
     expect(weekSchema.safeParse({ ...week, start_date: "2026-11-09", end_date: "2026-11-15" }).success).toBe(false);

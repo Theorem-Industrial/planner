@@ -13,7 +13,6 @@ vi.mock("./actions", () => ({
   clearSlotAction: vi.fn(),
   renameFocusAreaAction: vi.fn(),
   addItemToSlotAction: vi.fn(),
-  setBoardCheckAction: vi.fn(),
 }));
 
 const SUNDAY = "2026-11-08";
@@ -147,6 +146,14 @@ describe("WeekView", () => {
     await user.keyboard(" ");
     expect(await screen.findByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
     expect((await store.getWeek(SUNDAY))?.assignments).toEqual([]);
+  });
+
+  it("shows the board check as a static reminder with no input", async () => {
+    const { props } = await setup();
+    render(<WeekView {...props} onAssign={props.onAssign as never} />);
+    expect(screen.getByText(/Would I be embarrassed to share the top 2 business A's with my board\?/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /notes/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pass|fail|save/i })).not.toBeInTheDocument();
   });
 
   it("lists connections (B1–B5) before the focus areas (B6–B14)", async () => {

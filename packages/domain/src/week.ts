@@ -117,7 +117,6 @@ export function startWeek(
     start_date: sunday,
     end_date: weekEnd(sunday),
     focus_areas: source ? source.focus_areas.map((f) => ({ ...f })) : [],
-    board_check: null,
   };
 
   const carried: Item[] = [];
