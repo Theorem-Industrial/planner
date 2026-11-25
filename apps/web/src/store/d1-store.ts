@@ -16,7 +16,7 @@ import {
   setStatus,
 } from "@planner/domain/items";
 import { orgKind } from "@planner/domain/orgs";
-import { err, ok } from "@planner/domain/result";
+import { err, ok, type Result } from "@planner/domain/result";
 import { isASlot, requiredOrgKind } from "@planner/domain/slots";
 import type {
   ItemFilter,
@@ -43,10 +43,14 @@ import {
 import {
   assignToSlot,
   clearFromSlot,
+  moveItem as domainMoveItem,
   renameFocusArea,
+  type ItemMove,
+  type MoveError,
   startWeek as domainStartWeek,
   weekAssignments,
   type PlannerState,
+  type PlannerUpdate,
 } from "@planner/domain/week";
 
 // ---------- the slice of D1 we use ----------
@@ -81,21 +85,21 @@ type WeekRow = {
 type EventRow = { id: string; item_id: string; kind: string; from_value: string | null; to_value: string | null; at: string };
 
 const ITEM_COLUMNS =
-  "id, week_id, code, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id";
+  "id, week_id, code, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id, rank";
 
-const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET week_id = excluded.week_id, code = excluded.code, title = excluded.title,
   sub = excluded.sub, notes = excluded.notes, org = excluded.org, priority = excluded.priority,
   due_date = excluded.due_date, status = excluded.status, move_count = excluded.move_count,
   updated_at = excluded.updated_at, completed_at = excluded.completed_at,
   carried_from = excluded.carried_from, carried_weeks = excluded.carried_weeks,
-  key_result_id = excluded.key_result_id`;
+  key_result_id = excluded.key_result_id, rank = excluded.rank`;
 
 const itemFromRow = (r: ItemRow): Item => ({ ...r });
 
 const itemParams = (i: Item): unknown[] => [
   i.id, i.week_id, i.code, i.title, i.sub, i.notes, i.org, i.priority, i.due_date, i.status,
-  i.move_count, i.created_at, i.updated_at, i.completed_at, i.carried_from, i.carried_weeks, i.key_result_id,
+  i.move_count, i.created_at, i.updated_at, i.completed_at, i.carried_from, i.carried_weeks, i.key_result_id, i.rank,
 ];
 
 function weekFromRow(r: WeekRow): Week {
@@ -335,7 +339,7 @@ export class D1Store implements PlannerStore {
   /** Run a slot write: load the week and its items (plus the item being assigned), apply, persist the diff. */
   private async writeSlot(
     sunday: string,
-    run: (state: PlannerState, ctx: DomainContext) => ReturnType<typeof assignToSlot>,
+    run: (state: PlannerState, ctx: DomainContext) => Result<PlannerUpdate, MoveError>,
     extraItemId: string | null,
   ): Promise<StoreResult<WeekView>> {
     const week = await this.weekByStart(sunday);
@@ -365,6 +369,12 @@ export class D1Store implements PlannerStore {
   async clearSlot(sunday: string, slot: Slot): Promise<StoreResult<WeekView>> {
     if (!slotSchema.safeParse(slot).success) return invalid("Unknown slot");
     return this.writeSlot(sunday, (state, ctx) => clearFromSlot(state, sunday, slot, ctx), null);
+  }
+
+  async moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>> {
+    if (move.to !== undefined && move.to !== "C" && !slotSchema.safeParse(move.to).success) return invalid("Unknown slot");
+    if (move.index !== undefined && !Number.isInteger(move.index)) return invalid("Index must be a whole number");
+    return this.writeSlot(sunday, (state, ctx) => domainMoveItem(state, sunday, id, move, ctx), id);
   }
 
   async setFocusAreaName(

@@ -4,7 +4,7 @@
  * gets a controllable clock and must return a fresh, empty store each call.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Item } from "../types";
+import type { Item, Slot } from "../types";
 import type { OrgId } from "../orgs";
 import type { PlannerStore, StoreError, StoreResult } from "./planner-store";
 
@@ -217,6 +217,173 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         const all = await store.listItemEvents();
         expect(all.map((e) => e.item_id)).toEqual([a.id, b.id]);
         expect(await store.listItemEvents("nope")).toEqual([]);
+      });
+    });
+
+    // ---------- the board: moveItem ----------
+
+    describe("moveItem (the Weekly Focus board)", () => {
+      const inWeek = async (title: string, org: OrgId = "truda", slot?: Slot) => {
+        const created = value(await store.createItem({ title, org, sunday: W1 }));
+        if (slot) value(await store.assignSlot(W1, slot, created.id));
+        return created;
+      };
+      const cRows = async () => {
+        const week = (await store.getWeek(W1))!.week;
+        return (await store.listItems({ week_id: week.id })).filter((i) => i.code === null && i.status !== "done");
+      };
+      const byRank = (rows: Item[]) =>
+        [...rows].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)).map((i) => [i.title, i.rank]);
+
+      beforeEach(async () => {
+        value(await store.startWeek(W1));
+      });
+
+      it("moves a C item into a free slot; priority follows and the events say so", async () => {
+        const item = await inWeek("task");
+        const view = value(await store.moveItem(W1, item.id, { to: "B2" }));
+        expect(view.assignments).toEqual([expect.objectContaining({ slot: "B2", item_id: item.id })]);
+        expect(await store.getItem(item.id)).toMatchObject({ code: "B2", priority: "B" });
+        const kinds = (await store.listItemEvents(item.id)).map((e) => [e.kind, e.from, e.to]);
+        expect(kinds).toEqual([
+          ["created", null, "C"],
+          ["slot_changed", null, "B2"],
+          ["priority_changed", "C", "B"],
+        ]);
+      });
+
+      it("moves between columns into a free slot and frees the old one", async () => {
+        const item = await inWeek("personal thing", "personal", "B7");
+        value(await store.moveItem(W1, item.id, { to: "A4" }));
+        expect(await store.getItem(item.id)).toMatchObject({ code: "A4", priority: "A" });
+        expect((await store.getWeek(W1))!.assignments.map((a) => a.slot)).toEqual(["A4"]);
+      });
+
+      it("swaps two items in the same column (A with A, B with B), displacing nobody", async () => {
+        const a = await inWeek("first", "truda", "A1");
+        const b = await inWeek("second", "theorem", "A2");
+        value(await store.moveItem(W1, a.id, { to: "A2" }));
+        expect(await store.getItem(a.id)).toMatchObject({ code: "A2", priority: "A" });
+        expect(await store.getItem(b.id)).toMatchObject({ code: "A1", priority: "A" });
+        const conn = await inWeek("Sam", "arena", "B2");
+        const focus = await inWeek("focus item", "arena", "B8");
+        value(await store.moveItem(W1, conn.id, { to: "B8" }));
+        expect(await store.getItem(conn.id)).toMatchObject({ code: "B8", priority: "B" });
+        expect(await store.getItem(focus.id)).toMatchObject({ code: "B2", priority: "B" });
+        // Nothing fell to C.
+        expect(await cRows()).toEqual([]);
+        const swapEvents = (await store.listItemEvents(b.id)).filter((e) => e.kind === "slot_changed");
+        expect(swapEvents.map((e) => [e.from, e.to])).toEqual([[null, "A2"], ["A2", "A1"]]);
+      });
+
+      it("refuses a drop on a taken slot in another column (past capacity) and changes nothing", async () => {
+        const held = await inWeek("holds A1", "truda", "A1");
+        const b = await inWeek("in B1", "truda", "B1");
+        const c = await inWeek("in C");
+        const before = JSON.stringify(await store.listItems());
+        expect(errorOf(await store.moveItem(W1, b.id, { to: "A1" }))).toEqual({
+          code: "slot_taken",
+          slot: "A1",
+          occupant_id: held.id,
+        });
+        expect(errorOf(await store.moveItem(W1, c.id, { to: "A1" })).code).toBe("slot_taken");
+        expect(JSON.stringify(await store.listItems())).toBe(before);
+      });
+
+      it("keeps the business/personal rule: into a free slot and across a swap", async () => {
+        const biz = await inWeek("biz", "arena", "A1");
+        const personal = await inWeek("personal", "personal", "A3");
+        const other = await inWeek("also personal", "personal");
+        expect(errorOf(await store.moveItem(W1, personal.id, { to: "A1" })).code).toBe("wrong_org_kind");
+        expect(errorOf(await store.moveItem(W1, biz.id, { to: "A3" })).code).toBe("wrong_org_kind");
+        expect(errorOf(await store.moveItem(W1, biz.id, { to: "A4" })).code).toBe("wrong_org_kind");
+        expect(errorOf(await store.moveItem(W1, other.id, { to: "A2" })).code).toBe("wrong_org_kind");
+        expect(await store.getItem(biz.id)).toMatchObject({ code: "A1" });
+        expect(await store.getItem(personal.id)).toMatchObject({ code: "A3" });
+      });
+
+      it("moves a slotted item to C: frees the slot, becomes C, and orders it among the C rows", async () => {
+        const c1 = await inWeek("c1");
+        const c2 = await inWeek("c2");
+        const a = await inWeek("was A", "truda", "A1");
+        value(await store.moveItem(W1, a.id, { to: "C", index: 1 }));
+        expect(await store.getItem(a.id)).toMatchObject({ code: null, priority: "C" });
+        expect(byRank(await cRows())).toEqual([["c1", 1], ["was A", 2], ["c2", 3]]);
+        expect((await store.getWeek(W1))!.assignments).toEqual([]);
+        void c1;
+        void c2;
+      });
+
+      it("reorders within C, clamps the index, and persists the order", async () => {
+        const x = await inWeek("x");
+        await inWeek("y");
+        const z = await inWeek("z");
+        value(await store.moveItem(W1, z.id, { to: "C", index: 0 }));
+        expect(byRank(await cRows())).toEqual([["z", 1], ["x", 2], ["y", 3]]);
+        value(await store.moveItem(W1, z.id, { to: "C", index: 99 }));
+        expect(byRank(await cRows())).toEqual([["x", 1], ["y", 2], ["z", 3]]);
+        value(await store.moveItem(W1, x.id, { to: "C" })); // no index: bottom
+        expect(byRank(await cRows())).toEqual([["y", 1], ["z", 2], ["x", 3]]);
+        // A fresh store handle on the same data sees the same order (file and D1 persist it).
+        expect((await store.getItem(x.id))!.rank).toBe(3);
+      });
+
+      it("marks done and open without losing the slot, so a done A item still counts as A", async () => {
+        const a = await inWeek("a", "truda", "A1");
+        const done = value(await store.moveItem(W1, a.id, { done: true }));
+        expect(await store.getItem(a.id)).toMatchObject({ status: "done", code: "A1", priority: "A" });
+        expect(done.assignments).toEqual([expect.objectContaining({ slot: "A1" })]);
+        expect((await store.getItem(a.id))!.completed_at).not.toBeNull();
+        value(await store.moveItem(W1, a.id, { done: false }));
+        expect(await store.getItem(a.id)).toMatchObject({ status: "open", completed_at: null, code: "A1" });
+        const kinds = (await store.listItemEvents(a.id)).filter((e) => e.kind === "status_changed").map((e) => [e.from, e.to]);
+        expect(kinds).toEqual([["open", "done"], ["done", "open"]]);
+      });
+
+      it("reopens a done item into a slot in one move, and refuses a done item in a slot", async () => {
+        const item = await inWeek("finished");
+        value(await store.moveItem(W1, item.id, { done: true }));
+        expect(errorOf(await store.moveItem(W1, item.id, { to: "B3" })).code).toBe("item_not_open");
+        value(await store.moveItem(W1, item.id, { to: "B3", done: false }));
+        expect(await store.getItem(item.id)).toMatchObject({ status: "open", code: "B3", priority: "B" });
+      });
+
+      it("a move to the slot it already holds is a no-op", async () => {
+        const a = await inWeek("a", "truda", "A1");
+        const eventsBefore = (await store.listItemEvents()).length;
+        value(await store.moveItem(W1, a.id, { to: "A1" }));
+        expect((await store.listItemEvents()).length).toBe(eventsBefore);
+      });
+
+      it("adopts an item that has no week, and reports typed errors", async () => {
+        const loose = await mk("no week");
+        value(await store.moveItem(W1, loose.id, { to: "A2" }));
+        expect(await store.getItem(loose.id)).toMatchObject({ code: "A2", week_id: (await store.getWeek(W1))!.week.id });
+        expect(errorOf(await store.moveItem(W1, "nope", { to: "A1" })).code).toBe("not_found");
+        expect(errorOf(await store.moveItem(W2, loose.id, { to: "A1" })).code).toBe("week_not_found");
+        expect(errorOf(await store.moveItem(W1, loose.id, { to: "Z9" as Slot })).code).toBe("invalid");
+        expect(errorOf(await store.moveItem(W1, loose.id, { to: "C", index: 1.5 })).code).toBe("invalid");
+      });
+
+      it("respects closed weeks: a carried row moves without touching the old week, and old rows can't be moved from the new week", async () => {
+        const a = await inWeek("carry me", "personal", "A3");
+        const done = await inWeek("finished", "truda", "A1");
+        value(await store.moveItem(W1, done.id, { done: true }));
+        value(await store.startWeek(W2));
+        const week1 = (await store.getWeek(W1))!.week.id;
+        const oldRows = async () => JSON.stringify((await store.listItems()).filter((i) => i.week_id === week1));
+        const frozen = await oldRows();
+        const carried = (await store.listItems()).find((i) => i.carried_from === a.id)!;
+        value(await store.moveItem(W2, carried.id, { to: "A4" }));
+        value(await store.moveItem(W2, carried.id, { to: "C", index: 0 }));
+        value(await store.moveItem(W2, carried.id, { done: true }));
+        expect(await oldRows()).toBe(frozen);
+        expect(errorOf(await store.moveItem(W2, a.id, { to: "A4" }))).toEqual({
+          code: "item_in_other_week",
+          item_id: a.id,
+          week_id: (await store.getWeek(W1))!.week.id,
+        });
+        expect(await oldRows()).toBe(frozen);
       });
     });
 

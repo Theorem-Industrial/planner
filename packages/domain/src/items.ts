@@ -44,6 +44,7 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
     carried_from: null,
     carried_weeks: 0,
     key_result_id: null,
+    rank: null,
   };
   return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
 }
@@ -139,4 +140,12 @@ export function applyPriorityChanges(
 export function currentRows(items: readonly Item[]): Item[] {
   const replaced = new Set(items.map((i) => i.carried_from).filter((id): id is string => id !== null));
   return items.filter((i) => !replaced.has(i.id));
+}
+
+/**
+ * C rows in board order: manually ranked rows first (1 = top), then unranked rows
+ * in their given order. Does not mutate; the sort is stable.
+ */
+export function sortCRows<T extends Pick<Item, "rank">>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || 0);
 }

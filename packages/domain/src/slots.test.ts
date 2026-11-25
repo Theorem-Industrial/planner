@@ -33,6 +33,7 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
     carried_from: null,
     carried_weeks: 0,
     key_result_id: null,
+    rank: null,
     notes: "",
     org,
     priority: "C",

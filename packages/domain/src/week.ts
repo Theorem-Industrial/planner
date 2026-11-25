@@ -16,12 +16,13 @@
  */
 import { compareDates, weekEnd, weekday } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
-import { applyPriorityChanges } from "./items";
+import { applyPriorityChanges, setStatus, sortCRows } from "./items";
 import { err, ok, type Result } from "./result";
 import {
   assignSlot,
   checkSlot,
   clearSlot,
+  isASlot,
   priorityFor,
   type SlotChange,
   type SlotError,
@@ -256,4 +257,103 @@ export function clearFromSlot(
   if (!result.ok) return result;
   const slotEvents: Array<[string, Slot | null, Slot | null]> = occupant ? [[occupant, slot, null]] : [];
   return ok(applySlotChange(state, week, result.value, null, slotEvents, ctx));
+}
+
+// ---------- moving items on the board ----------
+
+/**
+ * One drag on the Weekly Focus board.
+ * - `to`: a slot (A1–A4, B1–B14), or "C" for no slot. Omit to keep the current slot.
+ * - `index`: with `to: "C"`, the position among the week's C rows (0 = top); omit for the bottom.
+ * - `done`: set the item done or open in the same move; omit to leave its status.
+ */
+export type ItemMove = { to?: Slot | "C"; index?: number; done?: boolean };
+
+export type MoveError = WeekWriteError | { code: "slot_taken"; slot: Slot; occupant_id: string };
+
+const sameColumn = (a: Slot, b: Slot) => isASlot(a) === isASlot(b);
+
+/**
+ * Move one row of a week, with the board's rules:
+ * - A free slot just takes the item (priority follows the slot).
+ * - A taken slot in the SAME column (A with A, B with B) swaps the two items:
+ *   the occupant takes the dragged item's old slot. Both must pass the slot rules.
+ * - A taken slot in ANOTHER column is refused (`slot_taken`): nothing is ever
+ *   displaced to C by a drag, so dropping past a column's capacity is blocked.
+ * - "C" frees the slot and puts the row at `index` among the C rows (ranks renumbered 1..n).
+ * - `done` changes status only; a done item keeps its slot, so a done A item still counts for the signal.
+ * Rows of other weeks are never touched, and an item of another week is refused.
+ */
+export function moveItem(
+  state: PlannerState,
+  sunday: string,
+  id: string,
+  move: ItemMove,
+  ctx: DomainContext,
+): Result<PlannerUpdate, MoveError> {
+  const week = state.weeks.find((w) => w.start_date === sunday);
+  if (!week) return err({ code: "week_not_found", start_date: sunday });
+  const original = state.items.find((i) => i.id === id);
+  if (!original) return err({ code: "not_found", id });
+  if (original.week_id !== null && original.week_id !== week.id) {
+    return err({ code: "item_in_other_week", item_id: id, week_id: original.week_id });
+  }
+
+  let items = [...state.items];
+  const events: ItemEvent[] = [];
+  const put = (next: Item) => {
+    items = items.map((i) => (i.id === next.id ? next : i));
+  };
+  const touch = (item: Item): Item => ({ ...item, updated_at: ctx.now });
+  let x: Item = original.week_id === week.id ? original : touch({ ...original, week_id: week.id });
+
+  if (move.done !== undefined) {
+    const u = setStatus(x, move.done ? "done" : "open", ctx);
+    x = u.item;
+    events.push(...u.events);
+  }
+
+  const slotState = (item: Item) => ({ start_date: sunday, assignments: [], items: [item] });
+
+  if (move.to === "C") {
+    if (x.code !== null) events.push(itemEvent(ctx, x.id, "slot_changed", x.code, null));
+    if (x.priority !== "C") events.push(itemEvent(ctx, x.id, "priority_changed", x.priority, "C"));
+    x = touch({ ...x, code: null, priority: "C" });
+    const others = sortCRows(items.filter((i) => i.week_id === week.id && i.code === null && i.id !== x.id));
+    const at = Math.min(Math.max(move.index ?? others.length, 0), others.length);
+    const ordered = [...others.slice(0, at), x, ...others.slice(at)];
+    items = items.map((i) => {
+      const pos = ordered.findIndex((o) => o.id === i.id);
+      if (pos < 0) return i;
+      const base = i.id === x.id ? x : i;
+      return base.rank === pos + 1 ? base : touch({ ...base, rank: pos + 1 });
+    });
+    x = items.find((i) => i.id === x.id)!;
+  } else if (move.to !== undefined && move.to !== x.code) {
+    const slot = move.to;
+    const occupant = items.find((i) => i.week_id === week.id && i.code === slot && i.id !== x.id);
+    const from = x.code;
+    const bad = checkSlot(slotState(x), slot, x.id);
+    if (bad) return err(bad);
+
+    if (occupant) {
+      if (from === null || !sameColumn(from, slot)) {
+        return err({ code: "slot_taken", slot, occupant_id: occupant.id });
+      }
+      const occupantBad = checkSlot(slotState(occupant), from, occupant.id);
+      if (occupantBad) return err(occupantBad);
+      events.push(itemEvent(ctx, x.id, "slot_changed", from, slot));
+      events.push(itemEvent(ctx, occupant.id, "slot_changed", slot, from));
+      put(touch({ ...occupant, code: from }));
+      x = touch({ ...x, code: slot });
+    } else {
+      events.push(itemEvent(ctx, x.id, "slot_changed", from, slot));
+      const priority = priorityFor(slot);
+      if (x.priority !== priority) events.push(itemEvent(ctx, x.id, "priority_changed", x.priority, priority));
+      x = touch({ ...x, code: slot, priority, rank: null });
+    }
+  }
+
+  put(x);
+  return ok({ weeks: [...state.weeks], items, events });
 }

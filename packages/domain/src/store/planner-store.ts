@@ -10,7 +10,7 @@
 import type { OrgId } from "../orgs";
 import type { Result } from "../result";
 import type { SlotError } from "../slots";
-import type { StartWeekError } from "../week";
+import type { ItemMove, MoveError, StartWeekError } from "../week";
 import type {
   FocusAreaPosition,
   Item,
@@ -24,6 +24,7 @@ import type {
 
 export type StoreError =
   | SlotError
+  | MoveError
   | StartWeekError
   | { code: "invalid"; message: string }
   | { code: "week_not_found"; start_date: string }
@@ -106,6 +107,12 @@ export interface PlannerStore {
   assignSlot(sunday: string, slot: Slot, id: string): Promise<StoreResult<WeekView>>;
   /** Empties the slot; its item becomes C. */
   clearSlot(sunday: string, slot: Slot): Promise<StoreResult<WeekView>>;
+  /**
+   * One drag on the Weekly Focus board (see `ItemMove`): move a row of the week to a slot or to C,
+   * swap it with the occupant of a taken slot in the same column, order it among the C rows,
+   * and/or mark it done or open. A drop on a taken slot in another column is refused (`slot_taken`).
+   */
+  moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>>;
   /** An empty or null name removes the focus area. */
   setFocusAreaName(
     sunday: string,

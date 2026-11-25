@@ -29,6 +29,8 @@ import {
   assignmentsOf,
   assignToSlot,
   clearFromSlot,
+  moveItem as domainMoveItem,
+  type ItemMove,
   renameFocusArea,
   startWeek as domainStartWeek,
   type PlannerState,
@@ -261,6 +263,15 @@ export class MemoryStore implements PlannerStore {
     if (!slotSchema.safeParse(slot).success) return invalid("Unknown slot");
     if (!this.weeks.some((w) => w.start_date === sunday)) return err({ code: "week_not_found", start_date: sunday });
     const result = clearFromSlot(this.state(), sunday, slot, this.ctx());
+    if (!result.ok) return result;
+    this.commit(result.value);
+    return ok(this.view(sunday));
+  }
+
+  async moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>> {
+    if (move.to !== undefined && move.to !== "C" && !slotSchema.safeParse(move.to).success) return invalid("Unknown slot");
+    if (move.index !== undefined && !Number.isInteger(move.index)) return invalid("Index must be a whole number");
+    const result = domainMoveItem(this.state(), sunday, id, move, this.ctx());
     if (!result.ok) return result;
     this.commit(result.value);
     return ok(this.view(sunday));

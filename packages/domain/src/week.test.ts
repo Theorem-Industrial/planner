@@ -3,11 +3,13 @@ import { addDays } from "./dates";
 import type { DomainContext } from "./events";
 import { editItem, setStatus } from "./items";
 import type { OrgId } from "./orgs";
+import { sortCRows } from "./items";
 import type { Item, Slot, Week } from "./types";
 import {
   assignmentsOf,
   assignToSlot,
   clearFromSlot,
+  moveItem,
   previousWeek,
   renameFocusArea,
   startWeek,
@@ -47,6 +49,7 @@ function item(id: string, org: OrgId, code: Slot | null, extra: Partial<Item> = 
     carried_from: null,
     carried_weeks: 0,
     key_result_id: null,
+    rank: null,
     notes: "",
     org,
     priority,
@@ -444,5 +447,152 @@ describe("previousWeek", () => {
     const weeks = [week(W3), week(W1), week(W2)];
     expect(previousWeek(weeks, W3)!.start_date).toBe(W2);
     expect(previousWeek(weeks, W1)).toBeNull();
+  });
+});
+
+describe("moveItem (the board)", () => {
+  const move = (state: PlannerState, id: string, m: Parameters<typeof moveItem>[3], sunday = W1) =>
+    moveItem(state, sunday, id, m, ctx());
+  const codes = (state: PlannerState) =>
+    Object.fromEntries(state.items.filter((i) => i.week_id === `wk-${W1}`).map((i) => [i.id, i.code]));
+
+  it("moves an item into a free slot: priority follows, events say so", () => {
+    const out = unwrap(move(base(), "c1", { to: "B2" }));
+    expect(out.items.find((i) => i.id === "c1")).toMatchObject({ code: "B2", priority: "B", week_id: `wk-${W1}` });
+    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
+      ["c1", "slot_changed", null, "B2"],
+      ["c1", "priority_changed", "C", "B"],
+    ]);
+  });
+
+  it("moves a slotted item to a free slot in another column and frees the old one", () => {
+    const out = unwrap(move(base(), "b7", { to: "A4" })); // personal item from B7 to the free personal slot
+    expect(out.items.find((i) => i.id === "b7")).toMatchObject({ code: "A4", priority: "A" });
+    expect(Object.values(codes(out)).filter((c) => c === "B7")).toEqual([]);
+  });
+
+  it("swaps two items in the same column instead of displacing one", () => {
+    // a3 is a personal item in A3; add another personal item in A4 and swap them.
+    const prev = base();
+    prev.items = [...prev.items, item("a4p", "personal", "A4")];
+    const out = unwrap(move(prev, "a3", { to: "A4" }));
+    expect(codes(out)).toMatchObject({ a3: "A4", a4p: "A3" });
+    expect(out.items.find((i) => i.id === "a3")!.priority).toBe("A");
+    expect(out.items.find((i) => i.id === "a4p")!.priority).toBe("A");
+    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
+      ["a3", "slot_changed", "A3", "A4"],
+      ["a4p", "slot_changed", "A4", "A3"],
+    ]);
+  });
+
+  it("swaps within B between a connection slot and a focus slot", () => {
+    const out = unwrap(move(base(), "k1", { to: "B7" })); // k1 in B5, b7 in B7
+    expect(codes(out)).toMatchObject({ k1: "B7", b7: "B5" });
+  });
+
+  it("refuses a swap that would break the business/personal rule, changing nothing", () => {
+    // a1 (business, A1) onto A3 (personal, held by a3): a1 would break A3's rule.
+    const r = move(base(), "a1", { to: "A3" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("wrong_org_kind");
+    // The mirror: a3 (personal) onto A1 would break A1's rule.
+    const r2 = move(base(), "a3", { to: "A1" });
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.error.code).toBe("wrong_org_kind");
+  });
+
+  it("refuses a drop on a taken slot in another column: nothing is displaced", () => {
+    const r = move(base(), "b1", { to: "A1" }); // b1 is B1, a1 holds A1
+    expect(r).toEqual({ ok: false, error: { code: "slot_taken", slot: "A1", occupant_id: "a1" } });
+    const r2 = move(base(), "c1", { to: "A1" }); // from C onto a held A slot
+    expect(r2.ok).toBe(false);
+  });
+
+  it("applies the A rules to a move into an empty A slot", () => {
+    const r = move(base(), "biz", { to: "A4" }); // arena (business) into a personal slot
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("wrong_org_kind");
+  });
+
+  it("moves to C: frees the slot, becomes C, ranked at the requested place", () => {
+    const prev = base();
+    prev.items = [...prev.items, item("c2", "truda", null), item("c3", "truda", null)];
+    // C rows (week 1): none are in week 1 yet except via move; put them in the week.
+    prev.items = prev.items.map((i) => (["c1", "c2", "c3", "biz"].includes(i.id) ? { ...i, week_id: `wk-${W1}` } : i));
+    const out = unwrap(move(prev, "a1", { to: "C", index: 1 }));
+    const c = out.items.filter((i) => i.week_id === `wk-${W1}` && i.code === null);
+    expect(sortCRows(c).map((i) => [i.id, i.rank])).toEqual([
+      ["c1", 1],
+      ["a1", 2],
+      ["biz", 3],
+      ["c2", 4],
+      ["c3", 5],
+    ]);
+    expect(out.items.find((i) => i.id === "a1")).toMatchObject({ code: null, priority: "C" });
+    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
+      ["a1", "slot_changed", "A1", null],
+      ["a1", "priority_changed", "A", "C"],
+    ]);
+  });
+
+  it("reorders within C and clamps the index", () => {
+    const prev = base();
+    prev.items = prev.items.map((i) => (["c1", "biz"].includes(i.id) ? { ...i, week_id: `wk-${W1}` } : i));
+    const top = unwrap(move(prev, "biz", { to: "C", index: 0 }));
+    expect(sortCRows(top.items.filter((i) => i.code === null && i.week_id === `wk-${W1}`)).map((i) => i.id)).toEqual(["biz", "c1"]);
+    const bottom = unwrap(move(top, "biz", { to: "C", index: 99 }));
+    expect(sortCRows(bottom.items.filter((i) => i.code === null && i.week_id === `wk-${W1}`)).map((i) => i.id)).toEqual(["c1", "biz"]);
+    expect(unwrap(move(top, "biz", { to: "C", index: -5 })).items.find((i) => i.id === "biz")!.rank).toBe(1);
+    // Reordering emits no slot events.
+    expect(top.events).toEqual([]);
+  });
+
+  it("done keeps the slot and the A count; reopening restores the open state", () => {
+    const done = unwrap(move(base(), "a1", { done: true }));
+    expect(done.items.find((i) => i.id === "a1")).toMatchObject({ status: "done", code: "A1", priority: "A", completed_at: NOW });
+    expect(done.events.map((e) => [e.kind, e.from, e.to])).toEqual([["status_changed", "open", "done"]]);
+    const reopened = unwrap(move(done, "a1", { done: false }));
+    expect(reopened.items.find((i) => i.id === "a1")).toMatchObject({ status: "open", completed_at: null });
+  });
+
+  it("moves and reopens in one step; a done result cannot take a slot", () => {
+    const prev = base();
+    prev.items = prev.items.map((i) => (i.id === "c1" ? { ...i, status: "done" as const, completed_at: TS, week_id: `wk-${W1}` } : i));
+    const out = unwrap(move(prev, "c1", { to: "B9", done: false }));
+    expect(out.items.find((i) => i.id === "c1")).toMatchObject({ status: "open", code: "B9", priority: "B" });
+    const refused = move(prev, "c1", { to: "B9" });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error.code).toBe("item_not_open");
+  });
+
+  it("a no-op move changes nothing and emits nothing", () => {
+    const prev = base();
+    const out = unwrap(move(prev, "a1", { to: "A1" }));
+    expect(out.items).toEqual(prev.items);
+    expect(out.events).toEqual([]);
+  });
+
+  it("adopts an item that has no week into this week", () => {
+    const out = unwrap(move(base(), "c1", { to: "C", index: 0 }));
+    expect(out.items.find((i) => i.id === "c1")).toMatchObject({ week_id: `wk-${W1}`, code: null, rank: 1 });
+  });
+
+  it("returns typed errors for an unknown week, item or another week's item", () => {
+    expect(move(base(), "a1", { to: "A2" }, W2)).toEqual({ ok: false, error: { code: "week_not_found", start_date: W2 } });
+    expect(move(base(), "nope", { to: "A2" })).toEqual({ ok: false, error: { code: "not_found", id: "nope" } });
+    const first = start(base());
+    const r = move(first, "a1", { to: "A2" }, W2); // a1 belongs to week 1
+    expect(r).toEqual({ ok: false, error: { code: "item_in_other_week", item_id: "a1", week_id: `wk-${W1}` } });
+  });
+
+  it("never touches rows of other weeks, and does not mutate its input", () => {
+    const first = start(base());
+    const carried = first.carried.find((r) => r.carried_from === "b7")!; // personal, B7
+    const before = structuredClone(first);
+    const out = unwrap(moveItem(first, W2, carried.id, { to: "A4" }, ctx()));
+    for (const old of first.items.filter((i) => i.week_id === `wk-${W1}`)) {
+      expect(out.items.find((i) => i.id === old.id)).toEqual(old);
+    }
+    expect(first).toEqual(before);
   });
 });

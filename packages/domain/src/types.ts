@@ -74,6 +74,8 @@ export const itemSchema = z.object({
   carried_weeks: z.number().int().nonnegative(),
   /** The key result this item supports, or null. */
   key_result_id: idSchema.nullable(),
+  /** Manual order among the C rows of its week (1 = top); null until someone orders them. */
+  rank: z.number().int().positive().nullable().default(null),
 });
 export type Item = z.infer<typeof itemSchema>;
 

@@ -50,7 +50,7 @@ describe("D1 schema (migrations/)", () => {
     const cols = async (t: string) =>
       (await db.prepare(`PRAGMA table_info(${t})`).all<{ name: string }>()).results.map((r) => r.name);
     expect(await cols("items")).toEqual(
-      expect.arrayContaining(["id", "week_id", "code", "title", "sub", "org", "due_date", "status", "key_result_id", "carried_from", "updated_at"]),
+      expect.arrayContaining(["id", "week_id", "code", "title", "sub", "org", "due_date", "status", "key_result_id", "carried_from", "updated_at", "rank"]),
     );
     expect(await cols("weeks")).toEqual(
       expect.arrayContaining(["id", "start_date", "end_date", "status", "closed_at"]),
@@ -78,7 +78,7 @@ describe("D1 schema (migrations/)", () => {
 
   it("splits the migrations into plain statements", () => {
     const stmts = migrationStatements();
-    expect(stmts.length).toBeGreaterThanOrEqual(10);
+    expect(stmts.length).toBeGreaterThanOrEqual(11); // 0001 plus 0002_item_rank
     expect(stmts.every((s) => /^(CREATE|ALTER|DROP|INSERT)/i.test(s))).toBe(true);
   });
 });
