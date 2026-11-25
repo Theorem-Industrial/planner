@@ -19,6 +19,8 @@ export type NewItem = {
   org: OrgId;
   sub?: string;
   notes?: string;
+  /** Subcategory id; the caller checks it against the settings list. */
+  category?: string | null;
   /** Defaults to C. A and B normally come from assigning a slot. */
   priority?: Priority;
   due_date?: string | null;
@@ -45,6 +47,8 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
     carried_weeks: 0,
     key_result_id: null,
     rank: null,
+    lane: null,
+    category: input.category ?? null,
   };
   return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
 }
@@ -89,7 +93,7 @@ export function setStatus(item: Item, status: ItemStatus, ctx: DomainContext): I
   };
 }
 
-export type ItemEdit = { title?: string; sub?: string; notes?: string; org?: OrgId };
+export type ItemEdit = { title?: string; sub?: string; notes?: string; org?: OrgId; category?: string | null };
 
 /**
  * Edit title, sub line, notes or org. These have no event kind, so no events.
@@ -103,12 +107,14 @@ export function editItem(item: Item, edit: ItemEdit, ctx: DomainContext): ItemUp
     sub: edit.sub !== undefined ? edit.sub.trim() : item.sub,
     notes: edit.notes ?? item.notes,
     org: edit.org ?? item.org,
+    category: edit.category !== undefined ? edit.category : item.category,
   };
   if (
     next.title === item.title &&
     next.sub === item.sub &&
     next.notes === item.notes &&
-    next.org === item.org
+    next.org === item.org &&
+    next.category === item.category
   ) {
     return { item, events: [] };
   }

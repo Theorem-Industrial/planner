@@ -16,18 +16,18 @@
  */
 import { compareDates, weekEnd, weekday } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
+import { laneCapacity, laneOfSlot, placement, slotAt } from "./lanes";
 import { applyPriorityChanges, setStatus, sortCRows } from "./items";
 import { err, ok, type Result } from "./result";
 import {
   assignSlot,
   checkSlot,
   clearSlot,
-  isASlot,
   priorityFor,
   type SlotChange,
   type SlotError,
 } from "./slots";
-import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "./types";
+import type { FocusAreaPosition, Item, ItemEvent, Lane, Slot, SlotAssignment, Week } from "./types";
 
 /** Everything the week rules read and write. */
 export type PlannerState = {
@@ -131,7 +131,7 @@ export function startWeek(
         ...old,
         id: ctx.newId(),
         week_id: week.id,
-        code: fits ? old.code : null,
+        ...placement(fits ? old.code : null),
         priority: fits ? priorityFor(old.code) : "C",
         carried_from: old.id,
         carried_weeks: old.carried_weeks + 1,
@@ -200,7 +200,7 @@ function applySlotChange(
     if (item.week_id !== week.id && item.id !== assignedId) return item;
     const code = slotOfId.get(item.id) ?? null;
     if (item.week_id === week.id && item.code === code) return item;
-    return { ...item, week_id: week.id, code, updated_at: ctx.now };
+    return { ...item, week_id: week.id, ...placement(code), updated_at: ctx.now };
   });
   const events = slotEvents.map(([id, from, to]) => itemEvent(ctx, id, "slot_changed", from, to));
   const applied = applyPriorityChanges(items, change.priorityChanges, ctx);
@@ -263,25 +263,32 @@ export function clearFromSlot(
 
 /**
  * One drag on the Weekly Focus board.
- * - `to`: a slot (A1–A4, B1–B14), or "C" for no slot. Omit to keep the current slot.
+ * - `to`: a slot (A1–A4, B1–B14) meaning "this position in that slot's lane", or "C" for no slot.
+ *   Omit to keep the current slot.
  * - `index`: with `to: "C"`, the position among the week's C rows (0 = top); omit for the bottom.
  * - `done`: set the item done or open in the same move; omit to leave its status.
  */
 export type ItemMove = { to?: Slot | "C"; index?: number; done?: boolean };
 
-export type MoveError = WeekWriteError | { code: "slot_taken"; slot: Slot; occupant_id: string };
+export type MoveError = WeekWriteError | { code: "lane_full"; slot: Slot; lane: Lane };
 
-const sameColumn = (a: Slot, b: Slot) => isASlot(a) === isASlot(b);
+/** Rows of a lane in rank order. */
+function inLane(items: readonly Item[], weekId: string, lane: Lane, exceptId?: string): Item[] {
+  return items
+    .filter((i) => i.week_id === weekId && i.lane === lane && i.code !== null && i.id !== exceptId)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+}
 
 /**
- * Move one row of a week, with the board's rules:
- * - A free slot just takes the item (priority follows the slot).
- * - A taken slot in the SAME column (A with A, B with B) swaps the two items:
- *   the occupant takes the dragged item's old slot. Both must pass the slot rules.
- * - A taken slot in ANOTHER column is refused (`slot_taken`): nothing is ever
- *   displaced to C by a drag, so dropping past a column's capacity is blocked.
- * - "C" frees the slot and puts the row at `index` among the C rows (ranks renumbered 1..n).
- * - `done` changes status only; a done item keeps its slot, so a done A item still counts for the signal.
+ * Move one row of a week. Rank order is the truth; slot labels follow from it:
+ * - Moving to a position in a lane INSERTS the row there: the lane is renumbered in the new order,
+ *   so moving the item labelled B9 above the one labelled B8 makes it B8 and the old B8 B9.
+ *   The lane it leaves closes up the same way. Gaps in a lane close whenever it is reordered.
+ * - A drop on a lane that is full and does not already hold the row is refused (`lane_full`);
+ *   a move never pushes an item down to C.
+ * - A lane keeps its rule (business in A1–A2, personal in A3–A4); a break is refused and nothing changes.
+ * - "C" frees the position and puts the row at `index` among the C rows (ranks renumbered 1..n).
+ * - `done` changes status only; a done item keeps its position, so a done A item still counts for the signal.
  * Rows of other weeks are never touched, and an item of another week is refused.
  */
 export function moveItem(
@@ -299,26 +306,42 @@ export function moveItem(
     return err({ code: "item_in_other_week", item_id: id, week_id: original.week_id });
   }
 
+  const touch = (item: Item): Item => ({ ...item, updated_at: ctx.now });
+  const before = new Map(state.items.filter((i) => i.week_id === week.id).map((i) => [i.id, i.code]));
   let items = [...state.items];
   const events: ItemEvent[] = [];
   const put = (next: Item) => {
     items = items.map((i) => (i.id === next.id ? next : i));
   };
-  const touch = (item: Item): Item => ({ ...item, updated_at: ctx.now });
+  /** Write a lane's rows in the given order as positions 1..n. */
+  const renumber = (lane: Lane, order: readonly Item[]) => {
+    order.forEach((row, i) => {
+      const slot = slotAt(lane, i + 1)!;
+      const current = items.find((r) => r.id === row.id)!;
+      if (current.code !== slot || current.rank !== i + 1 || current.lane !== lane) {
+        put(touch({ ...current, ...placement(slot) }));
+      }
+    });
+  };
+
   let x: Item = original.week_id === week.id ? original : touch({ ...original, week_id: week.id });
+  put(x);
 
   if (move.done !== undefined) {
     const u = setStatus(x, move.done ? "done" : "open", ctx);
     x = u.item;
+    put(x);
     events.push(...u.events);
   }
 
-  const slotState = (item: Item) => ({ start_date: sunday, assignments: [], items: [item] });
+  const fromLane = x.code !== null ? laneOfSlot(x.code).lane : null;
+  let priorityEvent: ItemEvent | null = null;
 
   if (move.to === "C") {
-    if (x.code !== null) events.push(itemEvent(ctx, x.id, "slot_changed", x.code, null));
-    if (x.priority !== "C") events.push(itemEvent(ctx, x.id, "priority_changed", x.priority, "C"));
-    x = touch({ ...x, code: null, priority: "C" });
+    if (x.priority !== "C") priorityEvent = itemEvent(ctx, x.id, "priority_changed", x.priority, "C");
+    x = touch({ ...x, ...placement(null), priority: "C" });
+    put(x);
+    if (fromLane) renumber(fromLane, inLane(items, week.id, fromLane));
     const others = sortCRows(items.filter((i) => i.week_id === week.id && i.code === null && i.id !== x.id));
     const at = Math.min(Math.max(move.index ?? others.length, 0), others.length);
     const ordered = [...others.slice(0, at), x, ...others.slice(at)];
@@ -329,31 +352,36 @@ export function moveItem(
       return base.rank === pos + 1 ? base : touch({ ...base, rank: pos + 1 });
     });
     x = items.find((i) => i.id === x.id)!;
-  } else if (move.to !== undefined && move.to !== x.code) {
+  } else if (move.to !== undefined) {
     const slot = move.to;
-    const occupant = items.find((i) => i.week_id === week.id && i.code === slot && i.id !== x.id);
-    const from = x.code;
-    const bad = checkSlot(slotState(x), slot, x.id);
+    const { lane, position } = laneOfSlot(slot);
+    const bad = checkSlot({ start_date: sunday, assignments: [], items: [x] }, slot, x.id);
     if (bad) return err(bad);
-
-    if (occupant) {
-      if (from === null || !sameColumn(from, slot)) {
-        return err({ code: "slot_taken", slot, occupant_id: occupant.id });
-      }
-      const occupantBad = checkSlot(slotState(occupant), from, occupant.id);
-      if (occupantBad) return err(occupantBad);
-      events.push(itemEvent(ctx, x.id, "slot_changed", from, slot));
-      events.push(itemEvent(ctx, occupant.id, "slot_changed", slot, from));
-      put(touch({ ...occupant, code: from }));
-      x = touch({ ...x, code: slot });
-    } else {
-      events.push(itemEvent(ctx, x.id, "slot_changed", from, slot));
-      const priority = priorityFor(slot);
-      if (x.priority !== priority) events.push(itemEvent(ctx, x.id, "priority_changed", x.priority, priority));
-      x = touch({ ...x, code: slot, priority, rank: null });
+    const others = inLane(items, week.id, lane, x.id);
+    if (fromLane !== lane && others.length >= laneCapacity(lane)) return err({ code: "lane_full", slot, lane });
+    const index = Math.min(position, others.length + 1) - 1;
+    const priority = priorityFor(slot);
+    if (x.priority !== priority) {
+      priorityEvent = itemEvent(ctx, x.id, "priority_changed", x.priority, priority);
+      x = touch({ ...x, priority });
+      put(x);
     }
+    renumber(lane, [...others.slice(0, index), x, ...others.slice(index)]);
+    if (fromLane && fromLane !== lane) renumber(fromLane, inLane(items, week.id, fromLane, x.id));
+    x = items.find((i) => i.id === x.id)!;
   }
 
-  put(x);
+  // Slot events come from what actually changed: the dragged row first, then rows that shifted.
+  const slotEvents: ItemEvent[] = [];
+  const changed = (row: Item) => before.has(row.id) ? before.get(row.id) !== row.code : row.code !== null;
+  const afterRows = items.filter((i) => i.week_id === week.id);
+  const mine = afterRows.find((r) => r.id === x.id);
+  if (mine && changed(mine)) slotEvents.push(itemEvent(ctx, mine.id, "slot_changed", before.get(mine.id) ?? null, mine.code));
+  if (priorityEvent) slotEvents.push(priorityEvent);
+  for (const row of afterRows) {
+    if (row.id === x.id || !changed(row)) continue;
+    slotEvents.push(itemEvent(ctx, row.id, "slot_changed", before.get(row.id) ?? null, row.code));
+  }
+  events.push(...slotEvents);
   return ok({ weeks: [...state.weeks], items, events });
 }

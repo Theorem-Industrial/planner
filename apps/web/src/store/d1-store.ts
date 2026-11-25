@@ -8,7 +8,18 @@
  * It takes a structural `D1Like`, so it works with a real `D1Database`
  * binding on Workers and with a local Miniflare D1 in tests.
  */
+import {
+  addCategory,
+  categoryListSchema,
+  checkItemCategory,
+  DEFAULT_CATEGORIES,
+  renameCategory,
+  setCategoryRetired,
+  type CategoryDef,
+  type CategoryError,
+} from "@planner/domain/categories";
 import type { DomainContext } from "@planner/domain/events";
+import { deriveCode } from "@planner/domain/lanes";
 import {
   createItem as domainCreateItem,
   editItem,
@@ -75,7 +86,8 @@ export type D1StoreOptions = {
 
 // ---------- row mapping ----------
 
-type ItemRow = Omit<Item, never>;
+/** A stored item row: `lane` and `rank` are stored, the slot label (`code`) is derived from them. */
+type ItemRow = Omit<Item, "code">;
 type WeekRow = {
   id: string;
   start_date: string;
@@ -85,21 +97,21 @@ type WeekRow = {
 type EventRow = { id: string; item_id: string; kind: string; from_value: string | null; to_value: string | null; at: string };
 
 const ITEM_COLUMNS =
-  "id, week_id, code, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id, rank";
+  "id, week_id, lane, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id, rank, category";
 
-const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET week_id = excluded.week_id, code = excluded.code, title = excluded.title,
+const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET week_id = excluded.week_id, lane = excluded.lane, title = excluded.title,
   sub = excluded.sub, notes = excluded.notes, org = excluded.org, priority = excluded.priority,
   due_date = excluded.due_date, status = excluded.status, move_count = excluded.move_count,
   updated_at = excluded.updated_at, completed_at = excluded.completed_at,
   carried_from = excluded.carried_from, carried_weeks = excluded.carried_weeks,
-  key_result_id = excluded.key_result_id, rank = excluded.rank`;
+  key_result_id = excluded.key_result_id, rank = excluded.rank, category = excluded.category`;
 
-const itemFromRow = (r: ItemRow): Item => ({ ...r });
+const itemFromRow = (r: ItemRow): Item => ({ ...r, code: deriveCode(r) });
 
 const itemParams = (i: Item): unknown[] => [
-  i.id, i.week_id, i.code, i.title, i.sub, i.notes, i.org, i.priority, i.due_date, i.status,
-  i.move_count, i.created_at, i.updated_at, i.completed_at, i.carried_from, i.carried_weeks, i.key_result_id, i.rank,
+  i.id, i.week_id, i.lane, i.title, i.sub, i.notes, i.org, i.priority, i.due_date, i.status,
+  i.move_count, i.created_at, i.updated_at, i.completed_at, i.carried_from, i.carried_weeks, i.key_result_id, i.rank, i.category,
 ];
 
 function weekFromRow(r: WeekRow): Week {
@@ -201,8 +213,12 @@ export class D1Store implements PlannerStore {
     }
     const week = input.sunday === undefined ? null : await this.weekByStart(input.sunday);
     if (input.sunday !== undefined && !week) return err({ code: "week_not_found", start_date: input.sunday });
+    if (input.category != null) {
+      const badCategory = checkItemCategory(await this.categoryList(), null, input.category);
+      if (badCategory) return err(badCategory);
+    }
     const created = domainCreateItem(
-      { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date },
+      { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date, category: input.category },
       this.ctx(),
     );
     const { events } = created;
@@ -227,6 +243,10 @@ export class D1Store implements PlannerStore {
     if (patch.status !== undefined && !itemStatusSchema.safeParse(patch.status).success) {
       return invalid("Unknown status");
     }
+    if (patch.category !== undefined) {
+      const badCategory = checkItemCategory(await this.categoryList(), current.category, patch.category);
+      if (badCategory) return err(badCategory);
+    }
 
     // An org change must still fit the A slot the item holds in its week.
     if (patch.org !== undefined && patch.org !== current.org) {
@@ -250,7 +270,7 @@ export class D1Store implements PlannerStore {
       item = u.item;
       events.push(...u.events);
     };
-    step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org }, ctx));
+    step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org, category: patch.category }, ctx));
     if (patch.due_date !== undefined) step(setDueDate(item, patch.due_date, ctx));
     if (patch.status !== undefined) step(setStatus(item, patch.status, ctx));
 
@@ -278,6 +298,8 @@ export class D1Store implements PlannerStore {
     if (filter.priority) add("priority = ?", filter.priority);
     if (filter.status) add("status = ?", filter.status);
     if (filter.week_id !== undefined) add("week_id = ?", filter.week_id);
+    if (filter.category === null) add("category IS NULL");
+    else if (filter.category !== undefined) add("category = ?", filter.category);
     if (filter.no_due_date) add("due_date IS NULL");
     if (filter.due_from !== undefined) add("due_date IS NOT NULL AND due_date >= ?", filter.due_from);
     if (filter.due_to !== undefined) add("due_date IS NOT NULL AND due_date <= ?", filter.due_to);
@@ -369,6 +391,46 @@ export class D1Store implements PlannerStore {
   async clearSlot(sunday: string, slot: Slot): Promise<StoreResult<WeekView>> {
     if (!slotSchema.safeParse(slot).success) return invalid("Unknown slot");
     return this.writeSlot(sunday, (state, ctx) => clearFromSlot(state, sunday, slot, ctx), null);
+  }
+
+  // ---------- subcategories (settings) ----------
+
+  /** The list from the `categories` setting; a missing row reads as the seeded default. */
+  private async categoryList(): Promise<CategoryDef[]> {
+    const row = await this.db.prepare("SELECT value FROM settings WHERE key = 'categories'").first<{ value: string }>();
+    if (!row) return DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    return categoryListSchema.parse(JSON.parse(row.value));
+  }
+
+  async listCategories(): Promise<CategoryDef[]> {
+    return this.categoryList();
+  }
+
+  private async saveCategories(
+    compute: (list: CategoryDef[]) => Result<CategoryDef[], CategoryError>,
+  ): Promise<StoreResult<CategoryDef[]>> {
+    const result = compute(await this.categoryList());
+    if (!result.ok) return result.error.code === "not_found" ? err(result.error) : invalid(result.error.message);
+    await this.db.batch([
+      this.db
+        .prepare(
+          "INSERT INTO settings (key, value, updated_at) VALUES ('categories', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(JSON.stringify(result.value), this.clock()),
+    ]);
+    return ok(result.value);
+  }
+
+  async addCategory(label: string): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories((list) => addCategory(list, label));
+  }
+
+  async renameCategory(id: string, label: string): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories((list) => renameCategory(list, id, label));
+  }
+
+  async setCategoryRetired(id: string, retired: boolean): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories((list) => setCategoryRetired(list, id, retired));
   }
 
   async moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>> {

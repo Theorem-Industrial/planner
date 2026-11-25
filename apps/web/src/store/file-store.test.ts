@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ describe("file store persistence", () => {
   it("writes a versioned file and leaves no temp files", async () => {
     const file = freshFile();
     await createFileStore({ file }).createItem({ title: "x", org: "theorem" });
-    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(3);
+    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(4);
     expect(readdirSync(dirname(file)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
@@ -58,6 +58,45 @@ describe("file store persistence", () => {
     ]);
   });
 
+  it("writes lane and rank, never the derived slot label", async () => {
+    const file = freshFile();
+    const s = createFileStore({ file });
+    await s.startWeek("2026-11-08");
+    const made = await s.createItem({ title: "Ranked", org: "truda", sunday: "2026-11-08" });
+    if (!made.ok) throw new Error("setup");
+    await s.moveItem("2026-11-08", made.value.id, { to: "B9" });
+    const onDisk = JSON.parse(readFileSync(file, "utf8")) as { items: Array<Record<string, unknown>> };
+    expect(onDisk.items[0]).toMatchObject({ lane: "b_focus", rank: 1 });
+    expect(onDisk.items[0]).not.toHaveProperty("code");
+    // Reading it back derives the label from lane and rank.
+    expect((await createFileStore({ file }).getItem(made.value.id))!.code).toBe("B6");
+  });
+
+  it("still reads a version 3 file: its slot label becomes lane and rank", async () => {
+    const file = freshFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const item = {
+      id: "i1", title: "Old", sub: "", notes: "", org: "truda", priority: "B", due_date: null, status: "open",
+      move_count: 0, created_at: "2026-11-01T09:00:00.000Z", updated_at: "2026-11-01T09:00:00.000Z", completed_at: null,
+      week_id: "w1", code: "B9", carried_from: null, carried_weeks: 0, key_result_id: null, rank: null,
+    };
+    const week = { id: "w1", start_date: "2026-11-08", end_date: "2026-11-14", focus_areas: [] };
+    writeFileSync(file, JSON.stringify({ version: 3, counter: 1, items: [item], weeks: [week], events: [] }));
+    const store = createFileStore({ file });
+    expect(await store.getItem("i1")).toMatchObject({ code: "B9", lane: "b_focus", rank: 4, category: null });
+    // The next write upgrades the file to version 4.
+    await store.createItem({ title: "New", org: "truda" });
+    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(4);
+  });
+
+  it("keeps the subcategory list across a reload", async () => {
+    const file = freshFile();
+    await createFileStore({ file }).addCategory("Partnerships");
+    const list = await createFileStore({ file }).listCategories();
+    expect(list.at(-1)).toEqual({ id: "partnerships", label: "Partnerships", retired: false });
+    expect(list).toHaveLength(8);
+  });
+
   it("serialises concurrent writes", async () => {
     const file = freshFile();
     const s = createFileStore({ file });
@@ -67,7 +106,7 @@ describe("file store persistence", () => {
 });
 
 describe("file store corrupt files", () => {
-  const valid = { version: 3, counter: 0, weeks: [], events: [] };
+  const valid = { version: 4, counter: 0, weeks: [], events: [] };
   const cases: [string, string][] = [
     ["invalid JSON", "{not json"],
     ["an unsupported version", JSON.stringify({ version: 99 })],

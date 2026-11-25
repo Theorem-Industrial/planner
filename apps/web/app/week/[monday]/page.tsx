@@ -30,10 +30,11 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const view = await store.getWeek(sunday);
   if (!view) redirect(`/week/${thisWeek}`); // a past week that was never started
 
-  const [allItems, weeks, events] = await Promise.all([
+  const [allItems, weeks, events, categories] = await Promise.all([
     store.listItems(),
     store.listWeeks(),
     store.listItemEvents(),
+    store.listCategories(),
   ]);
   const weekItems = allItems.filter((i) => i.week_id === view.week.id);
   const candidates = allItems.filter((i) => i.status === "open" && (i.week_id === null || i.week_id === view.week.id));
@@ -58,6 +59,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
         weekItems={weekItems}
         readOnly={compareDates(view.week.end_date, today) < 0}
         events={weekEvents}
+        categories={categories}
         picker={{ current: view.week, prev, next, thisWeek, history }}
       />
     </AppShell>

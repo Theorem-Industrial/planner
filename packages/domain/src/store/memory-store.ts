@@ -2,6 +2,15 @@
  * In-memory `PlannerStore` for tests. Every rule is delegated to `src/domain`;
  * this file only holds state, validates input and copies records in and out.
  */
+import {
+  addCategory,
+  checkItemCategory,
+  DEFAULT_CATEGORIES,
+  renameCategory,
+  setCategoryRetired,
+  type CategoryDef,
+  type CategoryError,
+} from "../categories";
 import { compareDates } from "../dates";
 import type { DomainContext } from "../events";
 import {
@@ -11,7 +20,7 @@ import {
   setDueDate,
 } from "../items";
 import { orgKind } from "../orgs";
-import { err, ok } from "../result";
+import { err, ok, type Result } from "../result";
 import { isASlot, requiredOrgKind } from "../slots";
 import {
   focusAreaPositionSchema,
@@ -58,6 +67,8 @@ export type MemorySnapshot = {
   weeks: Week[];
   events: ItemEvent[];
   counter: number;
+  /** The subcategory list, or null while it is still the seeded default. */
+  categories: CategoryDef[] | null;
 };
 
 const copy = <T>(value: T): T => structuredClone(value);
@@ -68,6 +79,7 @@ export class MemoryStore implements PlannerStore {
   private items: Item[] = [];
   private weeks: Week[] = [];
   private events: ItemEvent[] = [];
+  private categories: CategoryDef[] | null = null;
   private counter = 0;
   private readonly clock: () => string;
   private readonly idGen: () => string;
@@ -84,6 +96,7 @@ export class MemoryStore implements PlannerStore {
       weeks: this.weeks,
       events: this.events,
       counter: this.counter,
+      categories: this.categories,
     });
   }
 
@@ -94,6 +107,7 @@ export class MemoryStore implements PlannerStore {
     this.weeks = s.weeks;
     this.events = s.events;
     this.counter = s.counter;
+    this.categories = s.categories ?? null;
   }
 
   private ctx(): DomainContext {
@@ -133,8 +147,10 @@ export class MemoryStore implements PlannerStore {
     }
     const week = input.sunday === undefined ? null : this.weeks.find((w) => w.start_date === input.sunday);
     if (input.sunday !== undefined && !week) return err({ code: "week_not_found", start_date: input.sunday });
+    const badCategory = checkItemCategory(this.categoryList(), null, input.category ?? null);
+    if (badCategory) return err(badCategory);
     const created = domainCreateItem(
-      { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date },
+      { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date, category: input.category },
       this.ctx(),
     );
     const { events } = created;
@@ -162,6 +178,10 @@ export class MemoryStore implements PlannerStore {
     if (patch.status !== undefined && !itemStatusSchema.safeParse(patch.status).success) {
       return invalid("Unknown status");
     }
+    if (patch.category !== undefined) {
+      const badCategory = checkItemCategory(this.categoryList(), current.category, patch.category);
+      if (badCategory) return err(badCategory);
+    }
 
     // An org change must still fit the A slot the item holds in its week.
     if (patch.org !== undefined && patch.org !== current.org) {
@@ -185,7 +205,7 @@ export class MemoryStore implements PlannerStore {
       item = u.item;
       events.push(...u.events);
     };
-    step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org }, ctx));
+    step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org, category: patch.category }, ctx));
     if (patch.due_date !== undefined) step(setDueDate(item, patch.due_date, ctx));
     if (patch.status !== undefined) step(setStatus(item, patch.status, ctx));
 
@@ -207,6 +227,7 @@ export class MemoryStore implements PlannerStore {
       if (filter.priority && i.priority !== filter.priority) return false;
       if (filter.status && i.status !== filter.status) return false;
       if (filter.week_id !== undefined && i.week_id !== filter.week_id) return false;
+      if (filter.category !== undefined && i.category !== filter.category) return false;
       if (filter.no_due_date && i.due_date !== null) return false;
       if (filter.due_from !== undefined) {
         if (i.due_date === null || compareDates(i.due_date, filter.due_from) < 0) return false;
@@ -266,6 +287,34 @@ export class MemoryStore implements PlannerStore {
     if (!result.ok) return result;
     this.commit(result.value);
     return ok(this.view(sunday));
+  }
+
+  // ---------- subcategories (settings) ----------
+
+  private categoryList(): CategoryDef[] {
+    return this.categories ?? DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  async listCategories(): Promise<CategoryDef[]> {
+    return copy(this.categoryList());
+  }
+
+  private saveCategories(result: Result<CategoryDef[], CategoryError>): StoreResult<CategoryDef[]> {
+    if (!result.ok) return result.error.code === "not_found" ? err(result.error) : invalid(result.error.message);
+    this.categories = result.value;
+    return ok(copy(result.value));
+  }
+
+  async addCategory(label: string): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories(addCategory(this.categoryList(), label));
+  }
+
+  async renameCategory(id: string, label: string): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories(renameCategory(this.categoryList(), id, label));
+  }
+
+  async setCategoryRetired(id: string, retired: boolean): Promise<StoreResult<CategoryDef[]>> {
+    return this.saveCategories(setCategoryRetired(this.categoryList(), id, retired));
   }
 
   async moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>> {

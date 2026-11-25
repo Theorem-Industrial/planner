@@ -53,6 +53,8 @@ function row(sunday: string, code: Slot | null, done = false, extra: Partial<Ite
     carried_weeks: 0,
     key_result_id: null,
     rank: null,
+    lane: null,
+    category: null,
     ...extra,
   };
 }

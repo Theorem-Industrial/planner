@@ -3,20 +3,23 @@
  * means, and why a drop is blocked. Pure, so every rule is unit-tested; the
  * store enforces the same rules again (`moveItem`).
  *
- * Columns: A (A1–A4, four positions), B (B1–B5 connections then B6–B14 focus
- * areas, fourteen positions), C (no slot, ordered by rank) and Done. A row's
- * position in A or B IS its slot, so dragging a card to another position is
- * reprioritising it. A done row keeps its slot (it still counts as an A item
- * for the weekly signal), so its position stays taken.
+ * Columns: A (A1–A2 business, A3–A4 personal), B (B1–B5 connections, then the
+ * B6–B14 focus grid, row-major), C (no slot, ordered by rank) and Done. Rank
+ * order is the truth and the slot label is derived from it: dropping a card on a
+ * position INSERTS it there and the cards below it move down one (so the label
+ * of every card that shifts changes). A done row keeps its place in its lane (it
+ * still counts as an A item for the weekly signal).
  */
+import { laneCapacity, laneOfSlot, LANE_SLOTS, aLaneFor } from "@planner/domain/lanes";
 import { orgKind } from "@planner/domain/orgs";
 import { sortCRows } from "@planner/domain/items";
-import { A_SLOTS, B_SLOTS, slotSchema, type Item, type Slot } from "@planner/domain/types";
+import { requiredOrgKind } from "@planner/domain/slots";
+import { slotSchema, type Item, type Lane, type Slot } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 
 export type ColumnId = "A" | "B" | "C" | "done";
 
-export const COLUMN_SLOTS: Record<"A" | "B", readonly Slot[]> = { A: A_SLOTS, B: B_SLOTS };
+const COLUMN_LANE_LIST: Record<"A" | "B", readonly Lane[]> = { A: ["a_pro", "a_personal"], B: ["b_conn", "b_focus"] };
 
 export const COLUMN_LABEL: Record<ColumnId, string> = {
   A: "A · Top priorities",
@@ -31,8 +34,6 @@ export function columnOf(item: Pick<Item, "status" | "code">): ColumnId {
   if (item.code === null) return "C";
   return item.code.startsWith("A") ? "A" : "B";
 }
-
-const tierOf = (slot: Slot): "A" | "B" => (slot.startsWith("A") ? "A" : "B");
 
 // ---------- drop ids ----------
 
@@ -71,15 +72,22 @@ export function nextDropId(order: readonly string[], current: string | null, key
 
 // ---------- capacity ----------
 
-/** Positions of a column that no row holds. Done rows hold theirs too. `ignoreId` is the row being moved. */
-export function freeSlots(rows: readonly Item[], column: "A" | "B", ignoreId?: string): Slot[] {
-  const held = new Set(rows.filter((r) => r.id !== ignoreId && r.code !== null).map((r) => r.code));
-  return COLUMN_SLOTS[column].filter((s) => !held.has(s));
+const rowsInLane = (rows: readonly Item[], lane: Lane, exceptId?: string) =>
+  rows.filter((r) => r.lane === lane && r.code !== null && r.id !== exceptId);
+
+/** Positions of a lane that no row holds. Done rows hold theirs too. `ignoreId` is the row being moved. */
+export function freeSlots(rows: readonly Item[], lane: Lane, ignoreId?: string): Slot[] {
+  const held = new Set(rowsInLane(rows, lane, ignoreId).map((r) => r.code));
+  return LANE_SLOTS[lane].filter((s) => !held.has(s));
 }
 
+/** Rows and capacity of a whole column (A: 4 over two lanes; B: 14 over two lanes). */
 export function columnUsage(rows: readonly Item[], column: "A" | "B"): { used: number; capacity: number } {
-  const slots = COLUMN_SLOTS[column];
-  return { used: rows.filter((r) => r.code !== null && slots.includes(r.code)).length, capacity: slots.length };
+  const lanes = COLUMN_LANE_LIST[column];
+  return {
+    used: lanes.reduce((n, lane) => n + rowsInLane(rows, lane).length, 0),
+    capacity: lanes.reduce((n, lane) => n + laneCapacity(lane), 0),
+  };
 }
 
 /** The C rows in board order (done rows are in the Done column). */
@@ -104,6 +112,13 @@ export type DropPlan =
 
 const columnName = (c: ColumnId) => (c === "A" ? "A" : c === "B" ? "B" : c === "C" ? "C" : "Done");
 
+const LANE_NAME: Record<Lane, string> = {
+  a_pro: "the business positions (A1–A2)",
+  a_personal: "the personal positions (A3–A4)",
+  b_conn: "the connections (B1–B5)",
+  b_focus: "the focus grid (B6–B14)",
+};
+
 /**
  * Turn "card `activeId` dropped on `target`" into a store move, or the reason it
  * is blocked. Blocked drops never reach the store.
@@ -115,19 +130,16 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
 
   if (target.kind === "slot") {
     const slot = target.slot;
+    const { lane } = laneOfSlot(slot);
     if (slot === active.code) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
-    const holder = rows.find((r) => r.id !== active.id && r.code === slot);
-    if (!holder) return { ok: true, move: { to: slot, ...reopen } };
-    if (holder.status === "done") {
-      return { ok: false, message: `${slot} is held by a finished item, so it can't be swapped. Reopen that one first.` };
+    const need = requiredOrgKind(slot);
+    if (need && orgKind(active.org) !== need) {
+      return { ok: false, message: `${slot} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
-    if (active.code !== null && active.status !== "done" && tierOf(active.code) === tierOf(slot)) {
-      return { ok: true, move: { to: slot } }; // swap inside the column
+    if (active.lane !== lane && rowsInLane(rows, lane, active.id).length >= laneCapacity(lane)) {
+      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} are taken. Move one out first.` };
     }
-    return {
-      ok: false,
-      message: `${slot} is taken by "${holder.title}". Drop on the column to use a free slot, or move that one first.`,
-    };
+    return { ok: true, move: { to: slot, ...reopen } }; // inserted here; the cards below move down
   }
 
   if (target.kind === "card") {
@@ -144,26 +156,21 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
   if (column === "done") return active.status === "done" ? { ok: true, move: null } : { ok: true, move: { done: true } };
   if (column === "C") return { ok: true, move: { to: "C", ...reopen } };
 
-  // Dropped on the A or B column itself: use a free position in it.
-  if (active.status !== "done" && active.code !== null && columnOf(active) === column) return { ok: true, move: null };
-  if (active.status === "done" && active.code !== null && columnOf({ status: "open", code: active.code }) === column) {
-    return { ok: true, move: { done: false } }; // reopen in place
+  // Dropped on the A or B column itself: the first free position of a lane that suits the card.
+  const inColumn = active.lane !== null && COLUMN_LANE_LIST[column].includes(active.lane);
+  if (inColumn) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
+  const lanes: readonly Lane[] = column === "A" ? [aLaneFor(orgKind(active.org))] : COLUMN_LANE_LIST.B;
+  for (const lane of lanes) {
+    const free = freeSlots(rows, lane, active.id);
+    if (free.length > 0) return { ok: true, move: { to: free[0]!, ...reopen } };
   }
-  const free = freeSlots(rows, column, active.id);
-  if (free.length === 0) {
-    const { capacity } = columnUsage(rows, column);
-    return { ok: false, message: `${columnName(column)} is full (${capacity} of ${capacity} positions in use). Move something out first.` };
-  }
-  let usable = free;
   if (column === "A") {
-    const kind = orgKind(active.org);
-    usable = free.filter((s) => (kind === "business" ? s === "A1" || s === "A2" : s === "A3" || s === "A4"));
-    if (usable.length === 0) {
-      return {
-        ok: false,
-        message: `No free ${kind} position in A (${kind === "business" ? "A1–A2" : "A3–A4"}). Move something out first.`,
-      };
-    }
+    const lane = lanes[0]!;
+    return {
+      ok: false,
+      message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} are taken. Move one out first.`,
+    };
   }
-  return { ok: true, move: { to: usable[0]!, ...reopen } };
+  const { capacity } = columnUsage(rows, "B");
+  return { ok: false, message: `${columnName(column)} is full (${capacity} of ${capacity} positions in use). Move something out first.` };
 }

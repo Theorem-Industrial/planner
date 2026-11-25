@@ -59,7 +59,7 @@ A view switcher, quick to toggle: **month, week, day**. Shows items that have a 
 
 ### 3c. Weekly Focus
 
-> **Amended 2026-11-25 (P4b):** the tables below are shown as a kanban board with four columns, A, B, C and Done; see `docs/DECISIONS.md`. The data, rules, header cards, week picker and read-only behaviour are unchanged.
+> **Amended 2026-11-25 (P4b):** the tables below are shown as a kanban board with four columns, A, B, C and Done, and the focus areas B6–B14 are a 3 × 3 grid ranked row-major (a focus area is a COLUMN of the grid: B6 B9 B12 / B7 B10 B13 / B8 B11 B14). Order is the truth: slot labels are derived from an item's rank, so reordering renumbers them. Items also carry an optional subcategory. See `docs/DECISIONS.md`. The data model otherwise, rules, header cards, week picker and read-only behaviour are unchanged.
 
 The old Week page minus the calendar. The page always opens on the CURRENT week (today's date, America/Chicago). Weeks start Sunday.
 
@@ -70,7 +70,7 @@ The old Week page minus the calendar. The page always opens on the CURRENT week 
 **Week picker and history** (see below), then **tables, in this order.** Each row = checkbox, priority badge, title (with optional sub line), then "category, due day, KR tag":
 1. Two side by side: Professional (A1-A2) on the left, Personal (A3-A4) on the right.
 2. Top 5 connections to make: B1-B5. The person is the title and the ask is the sub line.
-3. Three side by side: Focus area 1, 2, 3, each with three items: B6-B8, B9-B11, B12-B14. Focus-area names are editable settings.
+3. Three side by side: Focus area 1, 2, 3, each a column of the 3 × 3 focus grid, which ranks row-major (B6 B7 B8 / B9 B10 B11 / B12 B13 B14). Focus-area names are editable settings. (Amended 2026-11-25.)
 4. Everything else: C, a running list.
 
 Each table header shows done / total. Checking an item toggles done and updates the signal. An **add-item control** creates an item in the open week.
@@ -98,7 +98,7 @@ The cross-week items list (today's Items view): every item across all weeks, inc
 - A1-A2 professional.
 - A3-A4 personal.
 - B1-B5 connections.
-- B6-B14 focus areas (3 x 3).
+- B6-B14 focus areas (3 x 3 grid, ranked row-major: B6 B7 B8 / B9 B10 B11 / B12 B13 B14). Order is the truth: the label of an item is derived from its rank in its lane, so moving an item above another renumbers the labels. (Amended 2026-11-25.)
 - C = everything else.
 
 Every item has: code or tier, title, optional sub line, category, optional due date, done, optional key_result_id, week_id, carried_from.
@@ -120,11 +120,11 @@ Every item has: code or tier, title, optional sub line, category, optional due d
 Tables: `weeks`, `items`, `objectives`, `key_results`, `week_snapshots`, `settings`.
 
 - `weeks`: id, start_date, end_date, status (open or closed), closed_at. (No `board_check`: the board check is a static reminder, nothing is stored.)
-- `items`: id, week_id, code or tier, title, sub, category, due_date, done, key_result_id, carried_from, updated_at.
+- `items`: id, week_id, lane and rank (the slot label, code or tier, is DERIVED from them), title, sub, org (the category: Truda, Theorem, Arena, Personal), category (the nullable subcategory id from the settings list; the code field is named `category`, the org is `org`), due_date, status, key_result_id, carried_from, updated_at. (Amended 2026-11-25.)
 - `objectives`: id, level (annual or quarterly), parent_id, period, title, updated_at.
 - `key_results`: id, objective_id, label, current, target, updated_at.
 - `week_snapshots`: week_id, signal_pct, counts, closed_at, corrected_at.
-- `settings`: focus-area names, categories and colors.
+- `settings`: focus-area names, categories and colors, and the subcategory list (key `categories`: a JSON list of id, label, retired; seeded fundraising, executive, finance, sales, product, family, self). Amended 2026-11-25.
 
 Every table has a stable text ID (ULID or UUID) and `updated_at`. No cross-app foreign keys.
 

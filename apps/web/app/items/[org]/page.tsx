@@ -9,16 +9,31 @@ import { AppShell } from "@/ui/app-shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrgItemsPage({ params }: { params: Promise<{ org: string }> }) {
+export default async function OrgItemsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ org: string }>;
+  searchParams?: Promise<{ cat?: string; group?: string }>;
+}) {
   const { org } = await params;
+  const { cat, group } = (await searchParams) ?? {};
   if (!isOrgId(org)) notFound();
   const store = getStore();
-  const [all, events] = await Promise.all([store.listItems({ org }), store.listItemEvents()]);
+  const [all, events, categories] = await Promise.all([store.listItems({ org }), store.listItemEvents(), store.listCategories()]);
   const items = currentRows(all).filter((i) => i.status === "open");
   return (
     <AppShell active="items">
       <h2 className="mb-4 text-xl font-semibold tracking-tight">{getOrg(org).label} · All Tasks</h2>
-      <ItemsView items={items} org={org} today={isoDate()} events={eventsByItem(events)} />
+      <ItemsView
+        items={items}
+        org={org}
+        today={isoDate()}
+        events={eventsByItem(events)}
+        categories={categories}
+        category={cat}
+        groupBy={group === "category" ? "category" : undefined}
+      />
     </AppShell>
   );
 }

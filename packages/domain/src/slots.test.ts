@@ -6,6 +6,7 @@ import {
   CONNECTION_SLOTS,
   FOCUS_SLOTS,
   focusAreaFor,
+  focusGridRows,
   isConnectionSlot,
   isFocusSlot,
   occupantOf,
@@ -34,6 +35,8 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
     carried_weeks: 0,
     key_result_id: null,
     rank: null,
+    lane: null,
+    category: null,
     notes: "",
     org,
     priority: "C",
@@ -87,15 +90,24 @@ describe("slot classification", () => {
     expect(requiredOrgKind("B12")).toBeNull();
   });
 
-  it("maps B1–B9 to focus areas F1–F3, three each", () => {
-    expect(["B6", "B7", "B8"].map((s) => focusAreaFor(s as Slot))).toEqual([1, 1, 1]);
-    expect(["B9", "B10", "B11"].map((s) => focusAreaFor(s as Slot))).toEqual([2, 2, 2]);
-    expect(["B12", "B13", "B14"].map((s) => focusAreaFor(s as Slot))).toEqual([3, 3, 3]);
+  it("the 3 × 3 focus grid ranks row-major; a focus area is a column", () => {
+    // Row 1: B6 B7 B8, row 2: B9 B10 B11, row 3: B12 B13 B14.
+    expect(focusGridRows()).toEqual([
+      ["B6", "B7", "B8"],
+      ["B9", "B10", "B11"],
+      ["B12", "B13", "B14"],
+    ]);
+    expect(FOCUS_SLOTS.map((s) => focusAreaFor(s))).toEqual([1, 2, 3, 1, 2, 3, 1, 2, 3]);
+    expect(slotsForFocusArea(1)).toEqual(["B6", "B9", "B12"]);
+    expect(slotsForFocusArea(2)).toEqual(["B7", "B10", "B13"]);
+    expect(slotsForFocusArea(3)).toEqual(["B8", "B11", "B14"]);
+    // The whole first column no longer outranks the others: the top row does.
+    const rank = (slot: Slot) => FOCUS_SLOTS.indexOf(slot as never);
+    expect(rank("B8")).toBeLessThan(rank("B9")); // top-right outranks middle-left
+    expect(rank("B6")).toBeLessThan(rank("B7"));
+    expect(rank("B7")).toBeLessThan(rank("B12"));
     expect(focusAreaFor("A1")).toBeNull();
     for (const s of ["B1", "B2", "B3", "B4", "B5"] as const) expect(focusAreaFor(s)).toBeNull();
-    expect(slotsForFocusArea(1)).toEqual(["B6", "B7", "B8"]);
-    expect(slotsForFocusArea(2)).toEqual(["B9", "B10", "B11"]);
-    expect(slotsForFocusArea(3)).toEqual(["B12", "B13", "B14"]);
     expect(CONNECTION_SLOTS).toEqual(["B1", "B2", "B3", "B4", "B5"]);
     expect(FOCUS_SLOTS).toHaveLength(9);
     expect(isConnectionSlot("B5")).toBe(true);

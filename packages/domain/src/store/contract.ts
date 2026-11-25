@@ -4,6 +4,7 @@
  * gets a controllable clock and must return a fresh, empty store each call.
  */
 import { beforeEach, describe, expect, it } from "vitest";
+import { slotAt } from "../lanes";
 import type { Item, Slot } from "../types";
 import type { OrgId } from "../orgs";
 import type { PlannerStore, StoreError, StoreResult } from "./planner-store";
@@ -220,7 +221,97 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       });
     });
 
-    // ---------- the board: moveItem ----------
+    // ---------- subcategories (settings) ----------
+
+    describe("subcategories", () => {
+      const ids = (list: Array<{ id: string }>) => list.map((c) => c.id);
+
+      it("starts with the seeded list, in order, none retired", async () => {
+        const list = await store.listCategories();
+        expect(ids(list)).toEqual(["fundraising", "executive", "finance", "sales", "product", "family", "self"]);
+        expect(list.map((c) => c.label)).toEqual(["Fundraising", "Executive", "Finance", "Sales", "Product", "Family", "Self"]);
+        expect(list.every((c) => !c.retired)).toBe(true);
+      });
+
+      it("adds, renames and retires, and the list persists", async () => {
+        const added = value(await store.addCategory(" Partnerships "));
+        expect(added.at(-1)).toEqual({ id: "partnerships", label: "Partnerships", retired: false });
+        const renamed = value(await store.renameCategory("self", "Personal growth"));
+        expect(renamed.find((c) => c.id === "self")).toEqual({ id: "self", label: "Personal growth", retired: false });
+        const retired = value(await store.setCategoryRetired("finance", true));
+        expect(retired.find((c) => c.id === "finance")!.retired).toBe(true);
+        const again = await store.listCategories();
+        expect(again).toEqual(retired);
+        expect(ids(again)).toHaveLength(8); // retiring removes nothing
+        value(await store.setCategoryRetired("finance", false));
+        expect((await store.listCategories()).find((c) => c.id === "finance")!.retired).toBe(false);
+      });
+
+      it("refuses an empty or duplicate name and an unknown id", async () => {
+        expect(errorOf(await store.addCategory("  ")).code).toBe("invalid");
+        expect(errorOf(await store.addCategory("sales")).code).toBe("invalid");
+        expect(errorOf(await store.renameCategory("self", "Sales")).code).toBe("invalid");
+        expect(errorOf(await store.renameCategory("nope", "X")).code).toBe("not_found");
+        expect(errorOf(await store.setCategoryRetired("nope", true)).code).toBe("not_found");
+        expect(ids(await store.listCategories())).toHaveLength(7);
+      });
+
+      it("an item carries a subcategory id: set at creation, changed, cleared, and shown by id after a rename", async () => {
+        const item = value(await store.createItem({ title: "raise seed", org: "truda", category: "fundraising" }));
+        expect(item.category).toBe("fundraising");
+        expect((await mk("plain")).category).toBeNull();
+        expect(value(await store.updateItem(item.id, { category: "sales" })).category).toBe("sales");
+        expect(value(await store.updateItem(item.id, { category: null })).category).toBeNull();
+        value(await store.updateItem(item.id, { category: "family" }));
+        value(await store.renameCategory("family", "Home"));
+        expect((await store.getItem(item.id))!.category).toBe("family"); // the id is what items hold
+      });
+
+      it("refuses an unknown subcategory, and a retired one for new use", async () => {
+        expect(errorOf(await store.createItem({ title: "x", org: "truda", category: "nope" })).code).toBe("invalid");
+        value(await store.setCategoryRetired("finance", true));
+        expect(errorOf(await store.createItem({ title: "x", org: "truda", category: "finance" })).code).toBe("invalid");
+        const item = await mk("y");
+        expect(errorOf(await store.updateItem(item.id, { category: "finance" })).code).toBe("invalid");
+        expect(errorOf(await store.updateItem(item.id, { category: "nope" })).code).toBe("invalid");
+        expect((await store.getItem(item.id))!.category).toBeNull();
+      });
+
+      it("retired subcategories stay on old items, which can keep, clear or change away from them", async () => {
+        const item = value(await store.createItem({ title: "old", org: "truda", category: "finance" }));
+        value(await store.setCategoryRetired("finance", true));
+        expect((await store.getItem(item.id))!.category).toBe("finance");
+        expect(value(await store.updateItem(item.id, { category: "finance", title: "old, edited" })).category).toBe("finance");
+        expect(value(await store.updateItem(item.id, { category: "sales" })).category).toBe("sales");
+        // Once changed away, the retired one can't be picked again.
+        expect(errorOf(await store.updateItem(item.id, { category: "finance" })).code).toBe("invalid");
+        value(await store.setCategoryRetired("finance", false));
+        expect(value(await store.updateItem(item.id, { category: "finance" })).category).toBe("finance");
+      });
+
+      it("filters by subcategory, or by none", async () => {
+        const a = value(await store.createItem({ title: "a", org: "truda", category: "sales" }));
+        const b = value(await store.createItem({ title: "b", org: "truda", category: "family" }));
+        const c = await mk("c");
+        const titles = async (f: Parameters<PlannerStore["listItems"]>[0]) => (await store.listItems(f)).map((i) => i.title);
+        expect(await titles({ category: "sales" })).toEqual([a.title]);
+        expect(await titles({ category: "family" })).toEqual([b.title]);
+        expect(await titles({ category: null })).toEqual([c.title]);
+        expect(await titles({ category: "self" })).toEqual([]);
+        expect(await titles({})).toHaveLength(3);
+      });
+
+      it("carries the subcategory over with the item", async () => {
+        value(await store.startWeek(W1));
+        const item = value(await store.createItem({ title: "carry", org: "truda", sunday: W1, category: "product" }));
+        value(await store.moveItem(W1, item.id, { to: "A1" }));
+        value(await store.startWeek(W2));
+        const carried = (await store.listItems()).find((i) => i.carried_from === item.id)!;
+        expect(carried.category).toBe("product");
+      });
+    });
+
+    // ---------- the board: moveItem (rank is the truth, labels are derived) ----------
 
     describe("moveItem (the Weekly Focus board)", () => {
       const inWeek = async (title: string, org: OrgId = "truda", slot?: Slot) => {
@@ -234,84 +325,141 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       };
       const byRank = (rows: Item[]) =>
         [...rows].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)).map((i) => [i.title, i.rank]);
+      /** title → label for every slotted row of the week. */
+      const labels = async () => {
+        const week = (await store.getWeek(W1))!.week;
+        return Object.fromEntries(
+          (await store.listItems({ week_id: week.id })).filter((i) => i.code !== null).map((i) => [i.title, i.code]),
+        );
+      };
+      /** The invariant: a label is always derived from lane and rank, never independent of them. */
+      const expectDerived = async () => {
+        const week = (await store.getWeek(W1))!.week;
+        for (const row of await store.listItems({ week_id: week.id })) {
+          if (row.code === null) {
+            expect(row.lane).toBeNull();
+          } else {
+            expect(row.code).toBe(slotAt(row.lane!, row.rank!));
+          }
+        }
+      };
 
       beforeEach(async () => {
         value(await store.startWeek(W1));
       });
 
-      it("moves a C item into a free slot; priority follows and the events say so", async () => {
+      it("moves a C item into a lane: lane, rank and the derived label; priority follows", async () => {
         const item = await inWeek("task");
         const view = value(await store.moveItem(W1, item.id, { to: "B2" }));
-        expect(view.assignments).toEqual([expect.objectContaining({ slot: "B2", item_id: item.id })]);
-        expect(await store.getItem(item.id)).toMatchObject({ code: "B2", priority: "B" });
-        const kinds = (await store.listItemEvents(item.id)).map((e) => [e.kind, e.from, e.to]);
-        expect(kinds).toEqual([
+        // The connection lane was empty, so the item is its first: rank 1, label B1.
+        expect(await store.getItem(item.id)).toMatchObject({ lane: "b_conn", rank: 1, code: "B1", priority: "B" });
+        expect(view.assignments).toEqual([expect.objectContaining({ slot: "B1", item_id: item.id })]);
+        expect((await store.listItemEvents(item.id)).map((e) => [e.kind, e.from, e.to])).toEqual([
           ["created", null, "C"],
-          ["slot_changed", null, "B2"],
+          ["slot_changed", null, "B1"],
           ["priority_changed", "C", "B"],
         ]);
+        await expectDerived();
       });
 
-      it("moves between columns into a free slot and frees the old one", async () => {
-        const item = await inWeek("personal thing", "personal", "B7");
-        value(await store.moveItem(W1, item.id, { to: "A4" }));
-        expect(await store.getItem(item.id)).toMatchObject({ code: "A4", priority: "A" });
-        expect((await store.getWeek(W1))!.assignments.map((a) => a.slot)).toEqual(["A4"]);
+      it("moving the item labelled B9 above the item labelled B8 makes it B8 and the old B8 B9", async () => {
+        for (const [i, slot] of (["B6", "B7", "B8", "B9"] as const).entries()) await inWeek(`item ${i + 6}`, "truda", slot);
+        expect(await labels()).toEqual({ "item 6": "B6", "item 7": "B7", "item 8": "B8", "item 9": "B9" });
+        const b9 = (await store.listItems()).find((i) => i.title === "item 9")!;
+        value(await store.moveItem(W1, b9.id, { to: "B8" }));
+        expect(await labels()).toEqual({ "item 6": "B6", "item 7": "B7", "item 9": "B8", "item 8": "B9" });
+        // The shifted item got an event too, so the history shows its label changing.
+        const old8 = (await store.listItems()).find((i) => i.title === "item 8")!;
+        expect((await store.listItemEvents(old8.id)).filter((e) => e.kind === "slot_changed").map((e) => [e.from, e.to])).toEqual([
+          [null, "B8"],
+          ["B8", "B9"],
+        ]);
+        await expectDerived();
       });
 
-      it("swaps two items in the same column (A with A, B with B), displacing nobody", async () => {
-        const a = await inWeek("first", "truda", "A1");
-        const b = await inWeek("second", "theorem", "A2");
-        value(await store.moveItem(W1, a.id, { to: "A2" }));
-        expect(await store.getItem(a.id)).toMatchObject({ code: "A2", priority: "A" });
-        expect(await store.getItem(b.id)).toMatchObject({ code: "A1", priority: "A" });
-        const conn = await inWeek("Sam", "arena", "B2");
-        const focus = await inWeek("focus item", "arena", "B8");
-        value(await store.moveItem(W1, conn.id, { to: "B8" }));
-        expect(await store.getItem(conn.id)).toMatchObject({ code: "B8", priority: "B" });
-        expect(await store.getItem(focus.id)).toMatchObject({ code: "B2", priority: "B" });
-        // Nothing fell to C.
-        expect(await cRows()).toEqual([]);
-        const swapEvents = (await store.listItemEvents(b.id)).filter((e) => e.kind === "slot_changed");
-        expect(swapEvents.map((e) => [e.from, e.to])).toEqual([[null, "A2"], ["A2", "A1"]]);
+      it("a longer move renumbers everything it passes, up and down", async () => {
+        const ids: string[] = [];
+        for (const [i, slot] of (["B6", "B7", "B8", "B9", "B10"] as const).entries()) ids.push((await inWeek(`n${i + 1}`, "truda", slot)).id);
+        value(await store.moveItem(W1, ids[4]!, { to: "B7" })); // n5 up to the second place
+        expect(await labels()).toEqual({ n1: "B6", n5: "B7", n2: "B8", n3: "B9", n4: "B10" });
+        value(await store.moveItem(W1, ids[0]!, { to: "B10" })); // n1 down to the last place
+        expect(await labels()).toEqual({ n5: "B6", n2: "B7", n3: "B8", n4: "B9", n1: "B10" });
+        await expectDerived();
       });
 
-      it("refuses a drop on a taken slot in another column (past capacity) and changes nothing", async () => {
-        const held = await inWeek("holds A1", "truda", "A1");
-        const b = await inWeek("in B1", "truda", "B1");
-        const c = await inWeek("in C");
-        const before = JSON.stringify(await store.listItems());
-        expect(errorOf(await store.moveItem(W1, b.id, { to: "A1" }))).toEqual({
-          code: "slot_taken",
-          slot: "A1",
-          occupant_id: held.id,
+      it("the focus grid fills row-major: the first nine B items land on B6 B7 B8 / B9 B10 B11 / B12 B13 B14", async () => {
+        for (let n = 1; n <= 9; n++) {
+          const row = await inWeek(`g${n}`);
+          value(await store.moveItem(W1, row.id, { to: "B14" })); // "the end of the grid"
+        }
+        expect(await labels()).toEqual({
+          g1: "B6", g2: "B7", g3: "B8", g4: "B9", g5: "B10", g6: "B11", g7: "B12", g8: "B13", g9: "B14",
         });
-        expect(errorOf(await store.moveItem(W1, c.id, { to: "A1" })).code).toBe("slot_taken");
+        await expectDerived();
+      });
+
+      it("a lane closes up when an item leaves it, and the lane it joins renumbers", async () => {
+        const a = await inWeek("a", "truda", "B1");
+        const b = await inWeek("b", "truda", "B2");
+        await inWeek("c", "truda", "B3");
+        await inWeek("f", "truda", "B6");
+        value(await store.moveItem(W1, b.id, { to: "B6" })); // a connection goes to the top of the grid
+        expect(await labels()).toEqual({ a: "B1", c: "B2", b: "B6", f: "B7" });
+        value(await store.moveItem(W1, a.id, { to: "C" }));
+        expect(await labels()).toEqual({ c: "B1", b: "B6", f: "B7" });
+        await expectDerived();
+      });
+
+      it("a full lane refuses an outside item and never pushes anything to C; reordering its own is fine", async () => {
+        const slots = ["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"] as const;
+        const rows: Item[] = [];
+        for (const [i, slot] of slots.entries()) rows.push(await inWeek(`f${i}`, "truda", slot));
+        const outside = await inWeek("outside");
+        const before = JSON.stringify(await store.listItems());
+        expect(errorOf(await store.moveItem(W1, outside.id, { to: "B6" }))).toEqual({ code: "lane_full", slot: "B6", lane: "b_focus" });
         expect(JSON.stringify(await store.listItems())).toBe(before);
+        value(await store.moveItem(W1, rows[8]!.id, { to: "B6" }));
+        expect((await labels()).f8).toBe("B6");
+        expect((await labels()).f0).toBe("B7");
+        expect((await store.getItem(outside.id))!.code).toBeNull();
+        await expectDerived();
       });
 
-      it("keeps the business/personal rule: into a free slot and across a swap", async () => {
-        const biz = await inWeek("biz", "arena", "A1");
-        const personal = await inWeek("personal", "personal", "A3");
-        const other = await inWeek("also personal", "personal");
+      it("A is two lanes of two: A1–A2 business, A3–A4 personal, each full at two", async () => {
+        await inWeek("biz1", "truda", "A1");
+        await inWeek("biz2", "theorem", "A2");
+        const third = await inWeek("biz3", "arena");
+        const me = await inWeek("me", "personal");
+        expect(errorOf(await store.moveItem(W1, third.id, { to: "A1" })).code).toBe("lane_full");
+        expect(errorOf(await store.moveItem(W1, third.id, { to: "A3" })).code).toBe("wrong_org_kind");
+        expect(errorOf(await store.moveItem(W1, me.id, { to: "A1" })).code).toBe("wrong_org_kind");
+        value(await store.moveItem(W1, me.id, { to: "A4" })); // the personal lane's first place: A3
+        expect((await labels()).me).toBe("A3");
+        // Reordering the business lane swaps the two labels.
+        const biz2 = (await store.listItems()).find((i) => i.title === "biz2")!;
+        value(await store.moveItem(W1, biz2.id, { to: "A1" }));
+        expect(await labels()).toMatchObject({ biz2: "A1", biz1: "A2", me: "A3" });
+        await expectDerived();
+      });
+
+      it("keeps the business/personal rule when moving between columns", async () => {
+        const personal = await inWeek("personal", "personal", "B1");
         expect(errorOf(await store.moveItem(W1, personal.id, { to: "A1" })).code).toBe("wrong_org_kind");
-        expect(errorOf(await store.moveItem(W1, biz.id, { to: "A3" })).code).toBe("wrong_org_kind");
-        expect(errorOf(await store.moveItem(W1, biz.id, { to: "A4" })).code).toBe("wrong_org_kind");
-        expect(errorOf(await store.moveItem(W1, other.id, { to: "A2" })).code).toBe("wrong_org_kind");
-        expect(await store.getItem(biz.id)).toMatchObject({ code: "A1" });
-        expect(await store.getItem(personal.id)).toMatchObject({ code: "A3" });
+        expect(await store.getItem(personal.id)).toMatchObject({ code: "B1" });
+        value(await store.moveItem(W1, personal.id, { to: "A3" }));
+        expect(await store.getItem(personal.id)).toMatchObject({ code: "A3", priority: "A", lane: "a_personal", rank: 1 });
       });
 
-      it("moves a slotted item to C: frees the slot, becomes C, and orders it among the C rows", async () => {
-        const c1 = await inWeek("c1");
-        const c2 = await inWeek("c2");
+      it("moves a slotted item to C: closes the lane and orders it among the C rows", async () => {
+        await inWeek("c1");
+        await inWeek("c2");
         const a = await inWeek("was A", "truda", "A1");
+        await inWeek("next A", "truda", "A2");
         value(await store.moveItem(W1, a.id, { to: "C", index: 1 }));
-        expect(await store.getItem(a.id)).toMatchObject({ code: null, priority: "C" });
+        expect(await store.getItem(a.id)).toMatchObject({ code: null, lane: null, priority: "C" });
         expect(byRank(await cRows())).toEqual([["c1", 1], ["was A", 2], ["c2", 3]]);
-        expect((await store.getWeek(W1))!.assignments).toEqual([]);
-        void c1;
-        void c2;
+        expect(await labels()).toEqual({ "next A": "A1" });
+        await expectDerived();
       });
 
       it("reorders within C, clamps the index, and persists the order", async () => {
@@ -324,14 +472,13 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(byRank(await cRows())).toEqual([["x", 1], ["y", 2], ["z", 3]]);
         value(await store.moveItem(W1, x.id, { to: "C" })); // no index: bottom
         expect(byRank(await cRows())).toEqual([["y", 1], ["z", 2], ["x", 3]]);
-        // A fresh store handle on the same data sees the same order (file and D1 persist it).
         expect((await store.getItem(x.id))!.rank).toBe(3);
       });
 
-      it("marks done and open without losing the slot, so a done A item still counts as A", async () => {
+      it("marks done and open without losing the position, so a done A item still counts as A", async () => {
         const a = await inWeek("a", "truda", "A1");
         const done = value(await store.moveItem(W1, a.id, { done: true }));
-        expect(await store.getItem(a.id)).toMatchObject({ status: "done", code: "A1", priority: "A" });
+        expect(await store.getItem(a.id)).toMatchObject({ status: "done", code: "A1", priority: "A", lane: "a_pro", rank: 1 });
         expect(done.assignments).toEqual([expect.objectContaining({ slot: "A1" })]);
         expect((await store.getItem(a.id))!.completed_at).not.toBeNull();
         value(await store.moveItem(W1, a.id, { done: false }));
@@ -340,15 +487,15 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(kinds).toEqual([["open", "done"], ["done", "open"]]);
       });
 
-      it("reopens a done item into a slot in one move, and refuses a done item in a slot", async () => {
+      it("reopens a done item into a lane in one move, and refuses a done item in a lane", async () => {
         const item = await inWeek("finished");
         value(await store.moveItem(W1, item.id, { done: true }));
         expect(errorOf(await store.moveItem(W1, item.id, { to: "B3" })).code).toBe("item_not_open");
         value(await store.moveItem(W1, item.id, { to: "B3", done: false }));
-        expect(await store.getItem(item.id)).toMatchObject({ status: "open", code: "B3", priority: "B" });
+        expect(await store.getItem(item.id)).toMatchObject({ status: "open", code: "B1", priority: "B" });
       });
 
-      it("a move to the slot it already holds is a no-op", async () => {
+      it("a move to the place an item already holds in a packed lane is a no-op", async () => {
         const a = await inWeek("a", "truda", "A1");
         const eventsBefore = (await store.listItemEvents()).length;
         value(await store.moveItem(W1, a.id, { to: "A1" }));
@@ -358,32 +505,53 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       it("adopts an item that has no week, and reports typed errors", async () => {
         const loose = await mk("no week");
         value(await store.moveItem(W1, loose.id, { to: "A2" }));
-        expect(await store.getItem(loose.id)).toMatchObject({ code: "A2", week_id: (await store.getWeek(W1))!.week.id });
+        expect(await store.getItem(loose.id)).toMatchObject({ code: "A1", week_id: (await store.getWeek(W1))!.week.id });
         expect(errorOf(await store.moveItem(W1, "nope", { to: "A1" })).code).toBe("not_found");
         expect(errorOf(await store.moveItem(W2, loose.id, { to: "A1" })).code).toBe("week_not_found");
         expect(errorOf(await store.moveItem(W1, loose.id, { to: "Z9" as Slot })).code).toBe("invalid");
         expect(errorOf(await store.moveItem(W1, loose.id, { to: "C", index: 1.5 })).code).toBe("invalid");
       });
 
-      it("respects closed weeks: a carried row moves without touching the old week, and old rows can't be moved from the new week", async () => {
+      it("clearing or deleting an item leaves the other labels alone until the lane is reordered", async () => {
+        const first = await inWeek("first", "truda", "B6");
+        await inWeek("second", "truda", "B7");
+        value(await store.clearSlot(W1, "B6"));
+        expect((await store.getItem(first.id))!.code).toBeNull();
+        expect((await labels()).second).toBe("B7"); // assign/clear keep positions; a drag closes gaps
+        const third = await inWeek("third");
+        value(await store.moveItem(W1, third.id, { to: "B14" }));
+        expect(await labels()).toEqual({ second: "B6", third: "B7" });
+        await expectDerived();
+      });
+
+      it("respects closed weeks: a carried row moves and renumbers without touching the old week", async () => {
         const a = await inWeek("carry me", "personal", "A3");
         const done = await inWeek("finished", "truda", "A1");
+        const b1 = await inWeek("b one", "truda", "B6");
+        await inWeek("b two", "truda", "B7");
         value(await store.moveItem(W1, done.id, { done: true }));
         value(await store.startWeek(W2));
         const week1 = (await store.getWeek(W1))!.week.id;
         const oldRows = async () => JSON.stringify((await store.listItems()).filter((i) => i.week_id === week1));
         const frozen = await oldRows();
         const carried = (await store.listItems()).find((i) => i.carried_from === a.id)!;
+        const carriedB2 = (await store.listItems()).find((i) => i.title === "b two" && i.carried_from !== null)!;
         value(await store.moveItem(W2, carried.id, { to: "A4" }));
+        value(await store.moveItem(W2, carriedB2.id, { to: "B6" })); // above "b one" in week 2
         value(await store.moveItem(W2, carried.id, { to: "C", index: 0 }));
         value(await store.moveItem(W2, carried.id, { done: true }));
         expect(await oldRows()).toBe(frozen);
+        const week2Labels = Object.fromEntries(
+          (await store.listItems({ week_id: (await store.getWeek(W2))!.week.id })).filter((i) => i.code).map((i) => [i.title, i.code]),
+        );
+        expect(week2Labels).toMatchObject({ "b two": "B6", "b one": "B7" });
         expect(errorOf(await store.moveItem(W2, a.id, { to: "A4" }))).toEqual({
           code: "item_in_other_week",
           item_id: a.id,
-          week_id: (await store.getWeek(W1))!.week.id,
+          week_id: week1,
         });
         expect(await oldRows()).toBe(frozen);
+        void b1;
       });
     });
 

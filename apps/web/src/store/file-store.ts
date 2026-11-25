@@ -11,16 +11,26 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { categoryListSchema } from "@planner/domain/categories";
+import { deriveCode, placement } from "@planner/domain/lanes";
 import {
   itemEventSchema,
   itemSchema,
+  slotSchema,
   weekSchema,
+  type Item,
 } from "@planner/domain/types";
 import { createMemoryStore, type MemorySnapshot, type MemoryStoreOptions } from "@planner/domain/store/memory-store";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 
-/** 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored. 3: no day plans, no board check. */
-export const FILE_SCHEMA_VERSION = 3;
+/**
+ * 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored.
+ * 3: no day plans, no board check.
+ * 4: items store `lane` and `rank`; the slot label (`code`) is derived and no longer written; subcategories.
+ * Version 3 files are still read: their `code` becomes lane and rank.
+ */
+export const FILE_SCHEMA_VERSION = 4;
+const READABLE_VERSIONS: readonly number[] = [3, 4];
 export const DEFAULT_DATA_FILE = ".data/planner.json";
 
 export class StoreFileError extends Error {
@@ -33,13 +43,27 @@ export class StoreFileError extends Error {
   }
 }
 
+// On disk an item has no `code` (it is derived from lane and rank); a version 3 file still has one.
+const fileItemSchema = itemSchema.omit({ code: true }).extend({ code: slotSchema.nullable().optional() });
+
 const fileSchema = z.object({
   version: z.number().int(),
   counter: z.number().int().nonnegative(),
-  items: z.array(itemSchema),
+  items: z.array(fileItemSchema),
   weeks: z.array(weekSchema),
   events: z.array(itemEventSchema),
+  categories: categoryListSchema.nullable().default(null),
 });
+
+type FileItem = z.infer<typeof fileItemSchema>;
+
+/** Rebuild the in-memory item: version 3 gives lane and rank from `code`; otherwise the label derives from them. */
+function toItem(file: FileItem, version: number): Item {
+  if (version === 3 && file.code) return { ...file, ...placement(file.code) };
+  const { code: _code, ...rest } = file;
+  void _code;
+  return { ...rest, code: deriveCode(rest) };
+}
 
 export type FileStoreOptions = MemoryStoreOptions & {
   /** Defaults to `PLANNER_DATA_FILE`, then `.data/planner.json`. */
@@ -51,6 +75,7 @@ const EMPTY: MemorySnapshot = {
   weeks: [],
   events: [],
   counter: 0,
+  categories: null,
 };
 
 function load(file: string): MemorySnapshot | null {
@@ -68,7 +93,7 @@ function load(file: string): MemorySnapshot | null {
     throw new StoreFileError(file, `not valid JSON (${(e as Error).message})`);
   }
   const version = (json as { version?: unknown } | null)?.version;
-  if (version !== FILE_SCHEMA_VERSION) {
+  if (typeof version !== "number" || !READABLE_VERSIONS.includes(version)) {
     throw new StoreFileError(
       file,
       `schema version ${JSON.stringify(version)} is not supported (expected ${FILE_SCHEMA_VERSION})`,
@@ -79,9 +104,8 @@ function load(file: string): MemorySnapshot | null {
     const issue = parsed.error.issues[0];
     throw new StoreFileError(file, `invalid data at ${issue?.path.join(".") || "(root)"}: ${issue?.message}`);
   }
-  const { version: _version, ...snap } = parsed.data;
-  void _version;
-  return snap;
+  const { version: fileVersion, items, ...rest } = parsed.data;
+  return { ...rest, items: items.map((i) => toItem(i, fileVersion)) };
 }
 
 function save(file: string, snap: MemorySnapshot): void {
@@ -89,7 +113,12 @@ function save(file: string, snap: MemorySnapshot): void {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
   try {
-    writeFileSync(tmp, JSON.stringify({ version: FILE_SCHEMA_VERSION, ...snap }, null, 2) + "\n");
+    // The slot label is derived from lane and rank, so it is not written.
+    const items = snap.items.map(({ code: _code, ...item }) => {
+      void _code;
+      return item;
+    });
+    writeFileSync(tmp, JSON.stringify({ version: FILE_SCHEMA_VERSION, ...snap, items }, null, 2) + "\n");
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });

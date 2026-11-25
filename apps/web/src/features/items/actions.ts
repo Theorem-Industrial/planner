@@ -32,6 +32,7 @@ export async function dropItemAction(id: unknown): Promise<ItemActionOutcome> {
 const patchSchema = z.object({
   title: z.string().trim().min(1, "Title can't be empty").optional(),
   sub: z.string().max(500).optional(),
+  category: z.string().min(1).nullable().optional(),
   notes: z.string().optional(),
   org: orgIdSchema.optional(),
   due_date: isoDateSchema.nullable().optional(),

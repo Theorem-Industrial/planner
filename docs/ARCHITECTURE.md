@@ -34,7 +34,7 @@ Imports: `@planner/domain/<module>` and `@planner/domain/store/<module>` for the
 - All domain rules live in `packages/domain` as pure functions with unit tests. Stores and UI call them and never reimplement them.
 - The app talks only to the `PlannerStore` interface. `PLANNER_STORE=memory|file|d1` picks the implementation (default `file`; `d1` from P2g). Every implementation must pass the contract suite in `packages/domain/src/store/contract.ts`.
 - Validate external input (forms, server actions, quick-add, API) with zod at the boundary.
-- Items belong to a week (`week_id`) and hold their slot in `code`. Slot assignments are derived from items. Carry-over creates new rows (`carried_from`, `carried_weeks`) and never changes a closed week's rows.
+- Items belong to a week (`week_id`) and sit in a ranked lane (`lane`, `rank`); the slot label (`code`: A1…B14) is derived from them and never stored. Slot assignments are derived from items. A subcategory (`category`) is an id from the settings list. Carry-over creates new rows (`carried_from`, `carried_weeks`) and never changes a closed week's rows.
 - No LLM calls or agents. New ideas go in `docs/roadmap.md`.
 
 ## Environment variables

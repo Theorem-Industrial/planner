@@ -105,7 +105,7 @@ describe("TabBar", () => {
     expect(TABS.map((t) => t.label)).toEqual(["Summary", "Calendar", "Weekly Focus", "All Tasks"]);
     for (const name of ["Primary", "Tabs"]) {
       const nav = screen.getByRole("navigation", { name });
-      expect(within(nav).getAllByRole("link")).toHaveLength(4);
+      expect(within(nav).getAllByRole("link").filter((l) => l.textContent !== "Settings")).toHaveLength(4);
       expect(within(nav).getByRole("link", { name: "All Tasks" })).toHaveAttribute("aria-current", "page");
       expect(within(nav).getByRole("link", { name: "All Tasks" })).toHaveClass("min-h-11");
     }

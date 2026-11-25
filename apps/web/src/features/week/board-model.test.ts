@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OrgId } from "@planner/domain/orgs";
+import { placement } from "@planner/domain/lanes";
 import type { Item, Slot } from "@planner/domain/types";
 import {
   cColumn,
@@ -31,11 +32,11 @@ function row(title: string, code: Slot | null, extra: Partial<Item> = {}, org: O
     updated_at: "2026-11-01T09:00:00.000Z",
     completed_at: null,
     week_id: "w1",
-    code,
+    ...placement(code),
     carried_from: null,
     carried_weeks: 0,
     key_result_id: null,
-    rank: null,
+    category: null,
     ...extra,
   };
 }
@@ -75,9 +76,11 @@ describe("drop ids", () => {
 describe("capacity", () => {
   const rows = [row("a1", "A1"), done("a2", "A2"), row("b1", "B1"), row("c", null)];
   it("a done row still holds its position", () => {
-    expect(freeSlots(rows, "A")).toEqual(["A3", "A4"]);
-    expect(freeSlots(rows, "A", "a1")).toEqual(["A1", "A3", "A4"]);
-    expect(freeSlots(rows, "B")).toHaveLength(13);
+    expect(freeSlots(rows, "a_pro")).toEqual([]);
+    expect(freeSlots(rows, "a_pro", "a1")).toEqual(["A1"]);
+    expect(freeSlots(rows, "a_personal")).toEqual(["A3", "A4"]);
+    expect(freeSlots(rows, "b_conn")).toEqual(["B2", "B3", "B4", "B5"]);
+    expect(freeSlots(rows, "b_focus")).toHaveLength(9);
     expect(columnUsage(rows, "A")).toEqual({ used: 2, capacity: 4 });
     expect(columnUsage(rows, "B")).toEqual({ used: 1, capacity: 14 });
   });
@@ -98,43 +101,45 @@ describe("column contents", () => {
   });
 });
 
-describe("planDrop on a position (lane)", () => {
+describe("planDrop on a position", () => {
   const rows = [
     row("a1", "A1"),
     row("a2", "A2", {}, "theorem"),
     row("p3", "A3", {}, "personal"),
     row("b1", "B1"),
-    row("b7", "B7"),
+    row("f1", "B6"),
+    row("f2", "B7"),
     row("c1", null),
     done("fin", "A4", undefined, "personal"),
   ];
   const slot = (s: Slot) => ({ kind: "slot", slot: s }) as const;
 
-  it("into a free position: a plain move", () => {
-    expect(planDrop(rows, "c1", slot("B2"))).toEqual({ ok: true, move: { to: "B2" } });
-    expect(planDrop(rows, "b1", slot("B3"))).toEqual({ ok: true, move: { to: "B3" } });
+  it("onto a position in a lane with room: an insert (the cards below move down)", () => {
+    expect(planDrop(rows, "c1", slot("B7"))).toEqual({ ok: true, move: { to: "B7" } });
+    expect(planDrop(rows, "b1", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // connection to the top of the grid
+    expect(planDrop(rows, "f2", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // reorder inside the grid
   });
 
-  it("onto a taken position in the same column: a swap", () => {
+  it("onto a taken position in the same column: a reorder, not a block", () => {
     expect(planDrop(rows, "a1", slot("A2"))).toEqual({ ok: true, move: { to: "A2" } });
-    expect(planDrop(rows, "b1", slot("B7"))).toEqual({ ok: true, move: { to: "B7" } });
   });
 
-  it("onto a taken position in another column, or from C: blocked, with the reason", () => {
-    const a = planDrop(rows, "b1", slot("A1"));
-    expect(a).toEqual({ ok: false, message: expect.stringContaining('A1 is taken by "a1"') });
-    const c = planDrop(rows, "c1", slot("B1"));
-    expect(c.ok).toBe(false);
+  it("a full lane blocks an outside item, with the reason", () => {
+    const r = planDrop(rows, "c1", slot("A1")); // A1–A2 hold a1 and a2
+    expect(r).toEqual({ ok: false, message: expect.stringContaining("No room in the business positions (A1–A2): all 2 are taken") });
+    const full = [...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("out", null)];
+    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("the focus grid (B6–B14): all 9 are taken") });
+    expect(planDrop(full, "g8", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // its own lane can still reorder
   });
 
-  it("onto a finished item's position: blocked", () => {
-    const r = planDrop(rows, "p3", slot("A4"));
-    expect(r).toEqual({ ok: false, message: expect.stringContaining("held by a finished item") });
+  it("the business/personal rule blocks a wrong-kind drop on the lane", () => {
+    expect(planDrop(rows, "p3", slot("A1"))).toEqual({ ok: false, message: "A1 only takes business items, and this one is personal." });
+    expect(planDrop(rows, "a1", slot("A3"))).toEqual({ ok: false, message: "A3 only takes personal items, and this one is business." });
   });
 
   it("a done card dropped on a position reopens it there; on its own position, in place", () => {
     expect(planDrop(rows, "fin", slot("A4"))).toEqual({ ok: true, move: { done: false } });
-    expect(planDrop(rows, "fin", slot("B5"))).toEqual({ ok: true, move: { to: "B5", done: false } });
+    expect(planDrop(rows, "fin", slot("A3"))).toEqual({ ok: true, move: { to: "A3", done: false } });
   });
 
   it("dropping where it already is does nothing", () => {
@@ -150,26 +155,24 @@ describe("planDrop on a column", () => {
   const colC = { kind: "column", column: "C" } as const;
   const colDone = { kind: "column", column: "done" } as const;
 
-  it("A: takes the first free position that suits the item's org", () => {
+  it("A: the lane that suits the card's org, first free position", () => {
     const rows = [row("a1", "A1"), row("biz", null), row("me", null, {}, "personal")];
     expect(planDrop(rows, "biz", colA)).toEqual({ ok: true, move: { to: "A2" } });
     expect(planDrop(rows, "me", colA)).toEqual({ ok: true, move: { to: "A3" } });
   });
 
-  it("A: blocked past capacity (all four positions in use, finished ones included)", () => {
-    const rows = [row("a1", "A1"), row("a2", "A2"), row("a3", "A3", {}, "personal"), done("a4", "A4", undefined, "personal"), row("x", "B1")];
-    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("A is full (4 of 4") });
-  });
-
-  it("A: blocked when only the other org's positions are free", () => {
+  it("A: blocked when that lane is full, even if the other lane has room", () => {
     const rows = [row("a1", "A1"), row("a2", "A2"), row("x", null)];
-    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("No free business position in A (A1–A2)") });
+    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("No room in the business positions (A1–A2)") });
   });
 
-  it("B: first free position, connections first; blocked when all 14 are used", () => {
+  it("B: connections first, then the grid row-major; blocked when all 14 are used", () => {
     const rows = [row("b1", "B1"), row("b2", "B2"), row("x", null)];
     expect(planDrop(rows, "x", colB)).toEqual({ ok: true, move: { to: "B3" } });
-    const full = Array.from({ length: 14 }, (_, i) => row(`b${i + 1}`, `B${i + 1}` as Slot)).concat(row("x", null));
+    const conn = Array.from({ length: 5 }, (_, i) => row(`c${i}`, `B${i + 1}` as Slot));
+    const grid = [...conn, row("g1", "B6"), row("g2", "B7"), row("x", null)];
+    expect(planDrop(grid, "x", colB)).toEqual({ ok: true, move: { to: "B8" } }); // the next cell of the top row
+    const full = [...conn, ...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("x", null)];
     expect(planDrop(full, "x", colB)).toEqual({ ok: false, message: expect.stringContaining("B is full (14 of 14") });
   });
 
@@ -179,7 +182,7 @@ describe("planDrop on a column", () => {
     expect(planDrop(rows, "b1", colB)).toEqual({ ok: true, move: null });
   });
 
-  it("C: frees the slot and goes to the bottom; Done: just marks it done", () => {
+  it("C: frees the position and goes to the bottom; Done: just marks it done", () => {
     const rows = [row("a1", "A1"), row("c1", null)];
     expect(planDrop(rows, "a1", colC)).toEqual({ ok: true, move: { to: "C" } });
     expect(planDrop(rows, "a1", colDone)).toEqual({ ok: true, move: { done: true } });
@@ -203,7 +206,7 @@ describe("planDrop on a C card", () => {
 
   it("inserts before the card it lands on, counting without the dragged card", () => {
     expect(planDrop(rows, "c3", card("c1"))).toEqual({ ok: true, move: { to: "C", index: 0 } });
-    expect(planDrop(rows, "c1", card("c3"))).toEqual({ ok: true, move: { to: "C", index: 1 } }); // c1 removed: [c2, c3] → before c3
+    expect(planDrop(rows, "c1", card("c3"))).toEqual({ ok: true, move: { to: "C", index: 1 } });
     expect(planDrop(rows, "a1", card("c2"))).toEqual({ ok: true, move: { to: "C", index: 1 } });
   });
 

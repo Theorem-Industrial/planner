@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition, type FormEvent } from "react";
+import type { CategoryDef } from "@planner/domain/categories";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { weeklySignal } from "@planner/domain/signal";
 import { isConnectionSlot } from "@planner/domain/slots";
@@ -38,6 +39,8 @@ export type WeekViewProps = {
   okr?: OkrBar[];
   /** Item events by item id, for the edit panel's history. */
   events?: Record<string, ItemEvent[]>;
+  /** The subcategory list from settings (retired ones included). */
+  categories?: CategoryDef[];
   onAssign?: (input: { sunday: string; slot: Slot; id: string; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onClear?: (input: { sunday: string; slot: Slot; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onRename?: (input: {
@@ -50,10 +53,12 @@ export type WeekViewProps = {
   onAddItem?: (input: {
     sunday: string;
     slot: Slot | null;
+    lane?: "a" | "b_conn" | "b_focus" | null;
     title: string;
     org: OrgId;
     sub: string;
     due_date: string | null;
+    category?: string | null;
     unlocked?: boolean;
   }) => Promise<WeekActionOutcome>;
   onToggleDone?: (input: { sunday: string; id: string; done: boolean; unlocked?: boolean }) => Promise<WeekActionOutcome>;
@@ -73,6 +78,7 @@ export function WeekView({
   picker,
   okr = [],
   events = {},
+  categories = [],
   onAssign = assignSlotAction,
   onClear = clearSlotAction,
   onRename = renameFocusAreaAction,
@@ -254,7 +260,7 @@ export function WeekView({
         </p>
       )}
 
-      {!locked && <AddItemForm onAdd={addFromForm} />}
+      {!locked && <AddItemForm categories={categories} onAdd={addFromForm} />}
 
       <p className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink-muted">
         Would I be embarrassed to share the top 2 business A&apos;s with my board?
@@ -263,6 +269,7 @@ export function WeekView({
       <Board
         rows={rows}
         week={week}
+        categories={categories}
         locked={locked}
         onMove={moveCard}
         onBlocked={(message) => setPageError(message)}
@@ -307,6 +314,7 @@ export function WeekView({
           key={editing.id}
           item={editing}
           events={events[editing.id] ?? []}
+          categories={categories}
           onClose={() => setEditing(null)}
           onSaved={(saved) => setRows((rs) => rs.map((r) => (r.id === saved.id ? saved : r)))}
         />

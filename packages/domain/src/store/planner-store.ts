@@ -7,6 +7,7 @@
  * reject (throw) for infrastructure failures such as I/O. Records are returned
  * as copies: mutating a result never changes the store.
  */
+import type { CategoryDef } from "../categories";
 import type { OrgId } from "../orgs";
 import type { Result } from "../result";
 import type { SlotError } from "../slots";
@@ -45,6 +46,8 @@ export type NewItemInput = {
   due_date?: string | null;
   /** Start date (Sunday) of an existing week to put the new item in as a C row; omit for a backlog item with no week. */
   sunday?: string;
+  /** Subcategory id: an existing, active one from the settings list. */
+  category?: string | null;
 };
 
 /**
@@ -58,6 +61,8 @@ export type ItemPatch = {
   org?: OrgId;
   due_date?: string | null;
   status?: ItemStatus;
+  /** Subcategory id (null clears it). An unchanged retired one is fine; a new value must be active. */
+  category?: string | null;
 };
 
 export type ItemFilter = {
@@ -66,6 +71,8 @@ export type ItemFilter = {
   status?: ItemStatus;
   /** Only rows of this week (by week id). */
   week_id?: string;
+  /** Only rows with this subcategory id; `null` means rows with none. */
+  category?: string | null;
   /** Inclusive bounds on `due_date`. Items without a date never match a bound. */
   due_from?: string;
   due_to?: string;
@@ -113,6 +120,14 @@ export interface PlannerStore {
    * and/or mark it done or open. A drop on a taken slot in another column is refused (`slot_taken`).
    */
   moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>>;
+  /** The subcategory list from settings: the seeded defaults until someone changes it. Retired ones stay in the list. */
+  listCategories(): Promise<CategoryDef[]>;
+  /** Add a subcategory at the end of the list. Returns the new list. */
+  addCategory(label: string): Promise<StoreResult<CategoryDef[]>>;
+  /** Rename a subcategory (its id, which items store, does not change). Returns the new list. */
+  renameCategory(id: string, label: string): Promise<StoreResult<CategoryDef[]>>;
+  /** Retire or restore a subcategory. Items that have it keep it. Returns the new list. */
+  setCategoryRetired(id: string, retired: boolean): Promise<StoreResult<CategoryDef[]>>;
   /** An empty or null name removes the focus area. */
   setFocusAreaName(
     sunday: string,

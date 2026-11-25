@@ -52,6 +52,40 @@ describe("week server actions", () => {
     expect(out.items![0]).toMatchObject({ code: "A1", priority: "A" });
   });
 
+  it("adds to the next free position of a lane: A by org, connections, and the focus grid row-major", async () => {
+    const lane = (title: string, org: string, l: "a" | "b_conn" | "b_focus") =>
+      addItemAction({ sunday: THIS, title, org, lane: l });
+    await lane("biz1", "truda", "a");
+    await lane("biz2", "theorem", "a");
+    await lane("me1", "personal", "a");
+    for (const n of [1, 2, 3, 4]) await lane(`grid${n}`, "truda", "b_focus");
+    const out = await lane("Sam", "arena", "b_conn");
+    if (!out.ok) throw new Error(out.message);
+    const labels = Object.fromEntries(out.items!.filter((i) => i.code).map((i) => [i.title, i.code]));
+    expect(labels).toEqual({
+      biz1: "A1", biz2: "A2", me1: "A3", grid1: "B6", grid2: "B7", grid3: "B8", grid4: "B9", Sam: "B1",
+    });
+    // A third business item: the business lane is full, so it is refused (and nothing is created).
+    expect(await lane("biz3", "truda", "a")).toEqual({
+      ok: false,
+      message: "There is no room at A2: its lane is full. Move one of its items out first.",
+    });
+    expect((await getStore().listItems()).some((i) => i.title === "biz3")).toBe(false);
+  });
+
+  it("adds an item with a subcategory, and refuses an unknown or retired one", async () => {
+    const out = await addItemAction({ sunday: THIS, title: "pitch", org: "truda", category: "fundraising" });
+    if (!out.ok) throw new Error(out.message);
+    expect(out.items![0]!.category).toBe("fundraising");
+    expect((await addItemAction({ sunday: THIS, title: "x", org: "truda", category: "nope" })).ok).toBe(false);
+    await getStore().setCategoryRetired("finance", true);
+    expect(await addItemAction({ sunday: THIS, title: "x", org: "truda", category: "finance" })).toEqual({
+      ok: false,
+      message: '"Finance" is retired, so it can\'t be chosen for more items.',
+    });
+    expect((await getStore().listItems()).map((i) => i.title)).toEqual(["pitch"]);
+  });
+
   it("creates nothing when the slot refuses the item, and says why", async () => {
     const out = await addItemAction({ sunday: THIS, title: "Gym", org: "personal", slot: "A1" });
     expect(out).toEqual({ ok: false, message: "A1 only takes business items, and this one is personal." });
@@ -101,7 +135,7 @@ describe("week server actions", () => {
     const first = a.items![0]!;
     const swapped = await moveItemAction({ sunday: THIS, id: first.id, to: "A2" });
     if (!swapped.ok) throw new Error(swapped.message);
-    expect(swapped.items!.map((i) => [i.title, i.code])).toEqual([["first", "A2"], ["second", "A1"]]);
+    expect(swapped.items!.map((i) => [i.title, i.code])).toEqual([["first", "A2"], ["second", "A1"]]); // first inserted at A2, second moves up
     expect(swapped.displacedId).toBeNull();
 
     const toC = await moveItemAction({ sunday: THIS, id: first.id, to: "C", index: 0 });
@@ -113,16 +147,17 @@ describe("week server actions", () => {
     expect(done.items!.find((i) => i.id === first.id)).toMatchObject({ status: "done" });
   });
 
-  it("refuses a drop on a taken position in another column, and a rule break, with a message", async () => {
-    const a = await addItemAction({ sunday: THIS, title: "held", org: "truda", slot: "A1" });
+  it("refuses a drop on a full lane, and a rule break, with a message", async () => {
+    await addItemAction({ sunday: THIS, title: "held 1", org: "truda", slot: "A1" });
+    await addItemAction({ sunday: THIS, title: "held 2", org: "theorem", slot: "A2" });
     const c = await addItemAction({ sunday: THIS, title: "loose", org: "truda" });
     const p = await addItemAction({ sunday: THIS, title: "personal loose", org: "personal" });
-    if (!a.ok || !c.ok || !p.ok) throw new Error("setup");
+    if (!c.ok || !p.ok) throw new Error("setup");
     const loose = p.items!.find((i) => i.title === "loose")!;
     const personal = p.items!.find((i) => i.title === "personal loose")!;
     expect(await moveItemAction({ sunday: THIS, id: loose.id, to: "A1" })).toEqual({
       ok: false,
-      message: "A1 is already taken. Drop on the column to use a free position, or move that item first.",
+      message: "There is no room at A1: its lane is full. Move one of its items out first.",
     });
     expect(await moveItemAction({ sunday: THIS, id: personal.id, to: "A2" })).toEqual({
       ok: false,
@@ -172,7 +207,7 @@ describe("week server actions", () => {
     it("allows changes with unlocked: true", async () => {
       const id = await seedPast();
       const moved = await moveItemAction({ sunday: PAST, id, to: "A2", unlocked: true });
-      expect(moved.ok && moved.items![0]!.code).toBe("A2");
+      expect(moved.ok && moved.items![0]!.code).toBe("A1"); // the business lane has one item: its first position
       const out = await setDoneAction({ sunday: PAST, id, done: true, unlocked: true });
       if (!out.ok) throw new Error(out.message);
       expect(out.items![0]).toMatchObject({ status: "done" });

@@ -7,6 +7,7 @@ import { createMemoryStore } from "@planner/domain/store/memory-store";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 import type { WeekActionOutcome } from "./actions";
 import { describeError } from "./messages";
+import { DEFAULT_CATEGORIES } from "@planner/domain/categories";
 import { BOARD_SENSOR_OPTIONS } from "./board";
 import { WeekView, type WeekViewProps } from "./week-view";
 
@@ -78,20 +79,37 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
     return r.ok ? outcome() : ({ ok: false, message: describeError(r.error) } as const);
   });
   const onAddItem = vi.fn(
-    async (input: { sunday: string; slot: Slot | null; title: string; org: Org; sub: string; due_date: string | null; unlocked?: boolean }) => {
-      const created = await store.createItem({ title: input.title, org: input.org, sub: input.sub, due_date: input.due_date, sunday: SUNDAY });
+    async (input: {
+      sunday: string;
+      slot: Slot | null;
+      lane?: "a" | "b_conn" | "b_focus" | null;
+      title: string;
+      org: Org;
+      sub: string;
+      due_date: string | null;
+      category?: string | null;
+      unlocked?: boolean;
+    }) => {
+      const created = await store.createItem({
+        title: input.title,
+        org: input.org,
+        sub: input.sub,
+        due_date: input.due_date,
+        category: input.category,
+        sunday: SUNDAY,
+      });
       if (!created.ok) return { ok: false, message: describeError(created.error) } as const;
-      let displaced: string | null = null;
-      if (input.slot) {
-        const before = await store.getWeek(SUNDAY);
-        displaced = before?.assignments.find((a) => a.slot === input.slot)?.item_id ?? null;
-        const placed = await store.assignSlot(SUNDAY, input.slot, created.value.id);
+      const lastOf = { b_conn: "B5", b_focus: "B14" } as const;
+      const target: Slot | null =
+        input.slot ?? (input.lane === "a" ? (input.org === "personal" ? "A4" : "A2") : input.lane ? lastOf[input.lane] : null);
+      if (target) {
+        const placed = await store.moveItem(SUNDAY, created.value.id, { to: target });
         if (!placed.ok) {
           await store.deleteItem(created.value.id);
           return { ok: false, message: describeError(placed.error) } as const;
         }
       }
-      return outcome(displaced);
+      return outcome(null);
     },
   );
   const onToggleDone = vi.fn(async ({ id, done }: { sunday: string; id: string; done: boolean; unlocked?: boolean }) => {
@@ -122,6 +140,7 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
       onAddItem,
       onToggleDone,
       onMove,
+      categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
       ...extra,
     };
   }
@@ -152,26 +171,27 @@ describe("WeekView board layout", () => {
     ]);
   });
 
-  it("puts connections (B1–B5) before the focus areas (B6–B14) inside the B column", async () => {
+  it("puts connections (B1–B5) before the focus grid, and the grid ranks row-major: B6 B7 B8 / B9 B10 B11 / B12 B13 B14", async () => {
     const { props } = await setup();
     render(<WeekView {...await props()} />);
     const b = screen.getByRole("region", { name: "B · Connections and focus areas" });
     const conn = within(b).getByLabelText("Connections B1–B5");
     for (let n = 1; n <= 5; n++) expect(within(conn).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
     expect(within(conn).queryByRole("button", { name: /^B6: empty/ })).not.toBeInTheDocument();
-    const f1 = within(b).getByLabelText("Focus area 1 positions");
-    expect(within(f1).getAllByRole("button", { name: /^B\d+: empty/ }).map((x) => x.getAttribute("aria-label")?.split(":")[0])).toEqual(["B6", "B7", "B8"]);
-    const f3 = within(b).getByLabelText("Focus area 3 positions");
-    expect(within(f3).getAllByRole("button", { name: /^B\d+: empty/ }).map((x) => x.getAttribute("aria-label")?.split(":")[0])).toEqual(["B12", "B13", "B14"]);
+    const rowSlots = (n: number) =>
+      within(within(b).getByLabelText(`Focus grid row ${n}`))
+        .getAllByRole("button", { name: /^B\d+: empty/ })
+        .map((x) => x.getAttribute("aria-label")?.split(":")[0]);
+    expect(rowSlots(1)).toEqual(["B6", "B7", "B8"]);
+    expect(rowSlots(2)).toEqual(["B9", "B10", "B11"]);
+    expect(rowSlots(3)).toEqual(["B12", "B13", "B14"]);
+    // The three focus-area names head the three columns.
     for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Focus area ${n} name`)).toBeInTheDocument();
-    expect(connBeforeFocus(b)).toBe(true);
+    expect(within(b).getByText(/Focus area 1: B6, B9, B12 · Focus area 2: B7, B10, B13 · Focus area 3: B8, B11, B14/)).toBeInTheDocument();
+    // Connections come before the grid in the document.
+    const grid = within(b).getByLabelText("Focus grid");
+    expect(Boolean(conn.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
-
-  function connBeforeFocus(b: HTMLElement) {
-    const conn = within(b).getByLabelText("Connections B1–B5");
-    const f1 = within(b).getByLabelText("Focus area 1 positions");
-    return Boolean(conn.compareDocumentPosition(f1) & Node.DOCUMENT_POSITION_FOLLOWING);
-  }
 
   it("shows the board check as a static reminder with no input", async () => {
     const { props } = await setup();
@@ -228,39 +248,65 @@ describe("WeekView positions", () => {
     expect(screen.getByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
   });
 
-  it("adding an item into a taken position toasts who was displaced", async () => {
+  it("adding an item to a lane puts it in the next free position, in order", async () => {
     const user = userEvent.setup();
     const { props } = await setup(seedA1);
     render(<WeekView {...await props()} />);
     const form = screen.getByRole("form", { name: "Add item" });
-    await user.type(within(form).getByLabelText("Title"), "New first");
-    await user.selectOptions(within(form).getByLabelText("Slot"), "A1");
+    await user.type(within(form).getByLabelText("Title"), "Second business");
+    await user.selectOptions(within(form).getByLabelText("Where"), "a");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    expect(await screen.findByText("Board deck was displaced from A1 and is now C.")).toBeInTheDocument();
-    expect(card(/^A1: New first/)).toBeInTheDocument();
+    expect(await screen.findByRole("listitem", { name: /^A2: Second business/ })).toBeInTheDocument();
+    expect(card(/^A1: Board deck/)).toBeInTheDocument();
   });
 
   it("moves a card with the keyboard: Space picks up, arrows choose a position, Space drops", async () => {
     const user = userEvent.setup();
-    const { props, store } = await setup(seedA1);
+    const { props, store, mk } = await setup(seedA1);
+    const second = await mk("Second A", "arena");
+    await store.assignSlot(SUNDAY, "A2", second.id);
     render(<WeekView {...await props()} />);
     screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
     await user.keyboard(" ");
     await user.keyboard("{ArrowDown}{ArrowDown}");
     await user.keyboard(" ");
-    // A3 is a personal position: the store refuses and says why; the card stays.
-    expect(await screen.findByRole("alert")).toHaveTextContent("A3 only takes personal items");
+    // A3 is a personal position: blocked with the reason, and the cards stay.
+    expect(await screen.findByRole("alert")).toHaveTextContent("A3 only takes personal items, and this one is business.");
     expect(card(/^A1: Board deck/)).toBeInTheDocument();
 
     screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
     await user.keyboard(" ");
     await user.keyboard("{ArrowDown}");
     await user.keyboard(" ");
+    // Dropped on A2: Board deck is now A2 and Second A moved up to A1.
     expect(await screen.findByRole("listitem", { name: /^A2: Board deck/ })).toBeInTheDocument();
-    expect((await store.getWeek(SUNDAY))?.assignments).toEqual([expect.objectContaining({ slot: "A2" })]);
+    expect(card(/^A1: Second A/)).toBeInTheDocument();
+    expect((await store.getWeek(SUNDAY))?.assignments.map((a) => a.slot)).toEqual(["A2", "A1"]);
   });
 
-  it("reordering onto a taken position in the same column swaps the two cards", async () => {
+  it("moving the card labelled B9 above the one labelled B8 renumbers both labels on the board", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      for (const [slot, title] of [["B6", "b6"], ["B7", "b7"], ["B8", "b8"], ["B9", "b9"]] as const) {
+        const c = await s.createItem({ title, org: "truda", sunday: SUNDAY });
+        if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: slot });
+      }
+    });
+    render(<WeekView {...await props()} />);
+    expect(card("B9: b9")).toBeInTheDocument();
+    screen.getByRole("button", { name: "Pick up b9 from B9" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowUp}"); // B9 → B8
+    await user.keyboard(" ");
+    expect(await screen.findByRole("listitem", { name: "B8: b9" })).toBeInTheDocument();
+    expect(card("B9: b8")).toBeInTheDocument();
+    expect(card("B6: b6")).toBeInTheDocument();
+    expect(card("B7: b7")).toBeInTheDocument();
+    const labels = Object.fromEntries((await store.listItems()).filter((i) => i.code).map((i) => [i.title, i.code]));
+    expect(labels).toMatchObject({ b6: "B6", b7: "B7", b9: "B8", b8: "B9" });
+  });
+
+  it("reordering onto a taken position in the same lane renumbers: both labels change, nothing falls to C", async () => {
     const user = userEvent.setup();
     const { props, store, mk } = await setup(seedA1);
     const second = await mk("Second A", "arena");
@@ -272,26 +318,29 @@ describe("WeekView positions", () => {
     await user.keyboard(" ");
     expect(await screen.findByRole("listitem", { name: /^A2: Board deck/ })).toBeInTheDocument();
     expect(card(/^A1: Second A/)).toBeInTheDocument();
-    expect(await store.getItem(second.id)).toMatchObject({ code: "A1", priority: "A" });
+    expect(await store.getItem(second.id)).toMatchObject({ code: "A1", priority: "A", lane: "a_pro", rank: 1 });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("a drop on a taken position in another column is blocked with the reason, and nothing is saved", async () => {
+  it("a drop on a full lane is blocked with the reason, and nothing is saved", async () => {
     const user = userEvent.setup();
-    const { props, store, onMove } = await setup(async (s) => {
-      await seedA1(s);
-      await s.createItem({ title: "Loose C", org: "truda", sunday: SUNDAY });
+    const { props, store, onMove, mk } = await setup(async (s) => {
+      for (const [slot, org] of [["A1", "truda"], ["A2", "theorem"]] as const) {
+        const c = await s.createItem({ title: `held ${slot}`, org, sunday: SUNDAY });
+        if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: slot });
+      }
+      await s.createItem({ title: "Loose C", org: "arena", sunday: SUNDAY });
     });
+    void mk;
     render(<WeekView {...await props()} />);
     const before = JSON.stringify(await store.listItems());
     screen.getByRole("button", { name: "Pick up Loose C from C" }).focus();
     await user.keyboard(" ");
     await user.keyboard("{ArrowUp>18/}"); // back through B14…B1 to A1
     await user.keyboard(" ");
-    expect(await screen.findByRole("alert")).toHaveTextContent('A1 is taken by "Board deck"');
+    expect(await screen.findByRole("alert")).toHaveTextContent("No room in the business positions (A1–A2): all 2 are taken");
     expect(onMove).not.toHaveBeenCalled();
     expect(JSON.stringify(await store.listItems())).toBe(before);
-    expect(card(/^A1: Board deck/)).toBeInTheDocument();
   });
 
   it("moves a card to the Done column with the keyboard: marked done, keeps its position", async () => {
@@ -411,29 +460,58 @@ describe("WeekView add and edit", () => {
     });
   });
 
-  it("adds an item straight into a slot", async () => {
+  it("adds an item straight into a lane: business items to A1–A2, personal items to A3–A4", async () => {
     const user = userEvent.setup();
     const { props, store } = await setup();
     render(<WeekView {...await props()} />);
     const form = screen.getByRole("form", { name: "Add item" });
     await user.type(within(form).getByLabelText("Title"), "Ship v1");
-    await user.selectOptions(within(form).getByLabelText("Slot"), "A2");
+    await user.selectOptions(within(form).getByLabelText("Where"), "a");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    expect(await screen.findByRole("listitem", { name: /^A2: Ship v1/ })).toBeInTheDocument();
-    expect((await store.listItems()).find((i) => i.title === "Ship v1")).toMatchObject({ code: "A2", priority: "A" });
-  });
-
-  it("refuses a personal item in A1 with an error and creates nothing", async () => {
-    const user = userEvent.setup();
-    const { props, store } = await setup();
-    render(<WeekView {...await props()} />);
-    const form = screen.getByRole("form", { name: "Add item" });
+    expect(await screen.findByRole("listitem", { name: /^A1: Ship v1/ })).toBeInTheDocument();
     await user.type(within(form).getByLabelText("Title"), "Gym");
     await user.selectOptions(within(form).getByLabelText("Category"), "personal");
-    await user.selectOptions(within(form).getByLabelText("Slot"), "A1");
+    await user.selectOptions(within(form).getByLabelText("Where"), "a");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent("A1 only takes business items");
-    expect((await store.listItems()).some((i) => i.title === "Gym")).toBe(false);
+    expect(await screen.findByRole("listitem", { name: /^A3: Gym/ })).toBeInTheDocument();
+    expect((await store.listItems()).find((i) => i.title === "Ship v1")).toMatchObject({ code: "A1", priority: "A" });
+  });
+
+  it("refuses a third business item with an error and creates nothing", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      for (const [slot, org] of [["A1", "truda"], ["A2", "theorem"]] as const) {
+        const c = await s.createItem({ title: `held ${slot}`, org, sunday: SUNDAY });
+        if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: slot });
+      }
+    });
+    render(<WeekView {...await props()} />);
+    const form = screen.getByRole("form", { name: "Add item" });
+    await user.type(within(form).getByLabelText("Title"), "One too many");
+    await user.selectOptions(within(form).getByLabelText("Where"), "a");
+    await user.click(within(form).getByRole("button", { name: "Add item" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent("There is no room at A2: its lane is full");
+    expect((await store.listItems()).some((i) => i.title === "One too many")).toBe(false);
+  });
+
+  it("fills the focus grid row-major when items are added to it", async () => {
+    const user = userEvent.setup();
+    const { props } = await setup();
+    render(<WeekView {...await props()} />);
+    const form = screen.getByRole("form", { name: "Add item" });
+    for (const n of [1, 2, 3, 4]) {
+      await user.type(within(form).getByLabelText("Title"), `cell ${n}`);
+      await user.selectOptions(within(form).getByLabelText("Where"), "b_focus");
+      await user.click(within(form).getByRole("button", { name: "Add item" }));
+      await screen.findByRole("listitem", { name: new RegExp(`cell ${n}$`) });
+    }
+    const grid = screen.getByLabelText("Focus grid");
+    const labelsOf = (el: HTMLElement) =>
+      within(el).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")).filter((l): l is string => l !== null);
+    const labels = labelsOf(grid);
+    expect(labels.filter((l) => /^B\d+: cell/.test(l ?? ""))).toEqual(["B6: cell 1", "B7: cell 2", "B8: cell 3", "B9: cell 4"]);
+    expect(labelsOf(screen.getByLabelText("Focus grid row 1"))).toEqual(["B6: cell 1", "B7: cell 2", "B8: cell 3"]);
+    expect(labelsOf(screen.getByLabelText("Focus grid row 2"))[0]).toBe("B9: cell 4");
   });
 
   it("needs a title", async () => {
@@ -536,5 +614,117 @@ describe("WeekView read-only past weeks", () => {
     expect(screen.queryByRole("button", { name: "Edit this week" })).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Mark done: Old A" })).toBeEnabled();
     void onToggleDone;
+  });
+});
+
+describe("WeekView subcategories", () => {
+  async function seedCats(store: PlannerStore) {
+    const specs: Array<[string, string | undefined]> = [["pitch deck", "fundraising"], ["pay bills", "finance"], ["no label", undefined], ["call mum", "family"]];
+    for (const [title, category] of specs) {
+      await store.createItem({ title, org: "truda", sunday: SUNDAY, category });
+    }
+  }
+
+  it("shows the subcategory as a chip on each card, and none when there is none", async () => {
+    const { props } = await setup(seedCats);
+    render(<WeekView {...await props()} />);
+    const c = screen.getByRole("region", { name: "C · Everything else" });
+    expect(within(within(c).getByRole("listitem", { name: "C: pitch deck" })).getByTestId("subcategory-chip")).toHaveTextContent("Fundraising");
+    expect(within(within(c).getByRole("listitem", { name: "C: call mum" })).getByTestId("subcategory-chip")).toHaveTextContent("Family");
+    expect(within(within(c).getByRole("listitem", { name: "C: no label" })).queryByTestId("subcategory-chip")).not.toBeInTheDocument();
+  });
+
+  it("marks a retired subcategory on cards that still have it", async () => {
+    const { props, store } = await setup(seedCats);
+    await store.setCategoryRetired("finance", true);
+    const categories = await store.listCategories();
+    render(<WeekView {...await props({ categories })} />);
+    expect(screen.getByRole("listitem", { name: "C: pay bills" })).toHaveTextContent("Finance (retired)");
+  });
+
+  it("filters by subcategory: other cards are dimmed, nothing moves or disappears", async () => {
+    const user = userEvent.setup();
+    const { props } = await setup(seedCats);
+    render(<WeekView {...await props()} />);
+    const view = screen.getByRole("group", { name: "Board view" });
+    await user.selectOptions(within(view).getByLabelText("Subcategory"), "fundraising");
+    expect(screen.getByRole("listitem", { name: "C: pitch deck" }).className).not.toContain("opacity-40");
+    for (const other of ["C: pay bills", "C: no label", "C: call mum"]) {
+      expect(screen.getByRole("listitem", { name: other }).className).toContain("opacity-40");
+    }
+    expect(screen.getAllByRole("listitem", { name: /^C: / })).toHaveLength(4);
+    await user.selectOptions(within(view).getByLabelText("Subcategory"), "none");
+    expect(screen.getByRole("listitem", { name: "C: no label" }).className).not.toContain("opacity-40");
+    expect(screen.getByRole("listitem", { name: "C: pitch deck" }).className).toContain("opacity-40");
+    await user.selectOptions(within(view).getByLabelText("Subcategory"), "");
+    for (const li of screen.getAllByRole("listitem", { name: /^C: / })) expect(li.className).not.toContain("opacity-40");
+  });
+
+  it("offers a retired subcategory in the filter only while some card has it", async () => {
+    const { props, store } = await setup(seedCats);
+    await store.setCategoryRetired("finance", true); // "pay bills" has it
+    await store.setCategoryRetired("sales", true); // nobody has it
+    const categories = await store.listCategories();
+    render(<WeekView {...await props({ categories })} />);
+    const select = within(screen.getByRole("group", { name: "Board view" })).getByLabelText("Subcategory");
+    const options = within(select).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toContain("Finance (retired)");
+    expect(options).not.toContain("Sales");
+    expect(options).not.toContain("Sales (retired)");
+  });
+
+  it("groups the C and Done columns by subcategory, in list order with 'No subcategory' last", async () => {
+    const user = userEvent.setup();
+    const { props } = await setup(seedCats);
+    render(<WeekView {...await props()} />);
+    const c = screen.getByRole("region", { name: "C · Everything else" });
+    expect(within(c).queryByText("No subcategory")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Group C and Done by subcategory" }));
+    const order = Array.from(c.querySelectorAll("ul[aria-label='C items'] > li")).map((li) =>
+      li.getAttribute("role") === "presentation" ? `# ${li.textContent}` : li.getAttribute("aria-label"),
+    );
+    expect(order).toEqual(["# Fundraising", "C: pitch deck", "# Finance", "C: pay bills", "# Family", "C: call mum", "# No subcategory", "C: no label"]);
+  });
+
+  it("adds an item with a subcategory from the form (active ones only)", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup();
+    await store.setCategoryRetired("sales", true);
+    render(<WeekView {...await props({ categories: await store.listCategories() })} />);
+    const form = screen.getByRole("form", { name: "Add item" });
+    const options = within(within(form).getByLabelText("Subcategory (optional)")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["None", "Fundraising", "Executive", "Finance", "Product", "Family", "Self"]);
+    await user.type(within(form).getByLabelText("Title"), "Close the round");
+    await user.selectOptions(within(form).getByLabelText("Subcategory (optional)"), "fundraising");
+    await user.click(within(form).getByRole("button", { name: "Add item" }));
+    const card = await screen.findByRole("listitem", { name: "C: Close the round" });
+    expect(within(card).getByTestId("subcategory-chip")).toHaveTextContent("Fundraising");
+    expect((await store.listItems()).find((i) => i.title === "Close the round")!.category).toBe("fundraising");
+  });
+
+  it("changes a subcategory from the edit panel", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(seedCats);
+    render(<WeekView {...await props()} />);
+    await user.click(screen.getByRole("button", { name: "Edit: no label" }));
+    const panel = screen.getByRole("dialog", { name: "Item details" });
+    await user.selectOptions(within(panel).getByLabelText("Subcategory"), "sales");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "C: no label" })).getByTestId("subcategory-chip")).toHaveTextContent("Sales"));
+    expect((await store.listItems()).find((i) => i.title === "no label")!.category).toBe("sales");
+  });
+
+  it("the edit panel keeps a retired subcategory selectable for that item, and lists no other retired ones", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(seedCats);
+    await store.setCategoryRetired("finance", true);
+    await store.setCategoryRetired("sales", true);
+    render(<WeekView {...await props({ categories: await store.listCategories() })} />);
+    await user.click(screen.getByRole("button", { name: "Edit: pay bills" }));
+    const select = within(screen.getByRole("dialog", { name: "Item details" })).getByLabelText("Subcategory");
+    const options = within(select).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toContain("Finance (retired)");
+    expect(options).not.toContain("Sales");
+    expect(select).toHaveValue("finance");
   });
 });

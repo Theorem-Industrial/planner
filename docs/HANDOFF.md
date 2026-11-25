@@ -159,3 +159,27 @@ Local only; not deployed. 555 tests, lint, typecheck, `pnpm build` and the OpenN
 - Not changed: carry-over timing, the OKR card placeholder, snapshots (P6).
 - Found while working: local `.wrangler/` state had been committed in earlier commits; now untracked and ignored (history unchanged, nothing was pushed).
 - Not started: P5.
+
+## P4b amended: ranked lanes, row-major B grid, subcategories (2026-11-25)
+Local only; not deployed. 644 tests, lint, typecheck, `pnpm build` and the OpenNext dry run pass (6465 KiB / 1329 KiB gzip). **Migration 0002 was rewritten** (still never applied remotely): `migrations/0002_ranked_lanes_and_categories.sql`. Run `scripts/apply-migrations.sh` before deploying; it converts existing slot labels to lane + rank and drops the stored `code` column. Details in DECISIONS ("Rank is the truth…").
+
+**What changed**
+- **Rank is the truth.** Items store `lane` and `rank`; the label (A1…B14) is derived. Dropping a card on a position inserts it and renumbers (B9 above B8: it becomes B8, the old B8 becomes B9). A full lane refuses an outside card. History gets a `slot_changed` event for every card that shifted.
+- **B grid is row-major**: B6 B7 B8 / B9 B10 B11 / B12 B13 B14; a focus area is a column. The board shows it as a 3 × 3 grid under the three focus-area names. New B items take the next free cell in that order. A1–A4 and B1–B5 unchanged.
+- **Subcategories.** Seeded fundraising, executive, finance, sales, product, family, self. A chip on every card/row; "Subcategory" select in Add item and the edit panel; board filter (dims, nothing moves) and "Group C and Done by subcategory"; All Tasks has "Any / None / each" filter chips and "Group by subcategory"; **Settings** (link in the left rail and the phone header) to add, rename, retire; retired ones stay on old items.
+- **P9** (calendar) now says day/week reordering within a date writes through the same `moveItem` rank mechanism, so board and calendar agree.
+
+**What to click** (`pnpm dev`, /week):
+1. Add several items with "Where: B: next free focus grid cell": they fill B6, B7, B8 across the top row, then B9…
+2. Drag the card in B9 onto B8 (or keyboard: ⠿ handle, Space, ArrowUp, Space): it becomes B8 and the old B8 shows B9. Drag a card from B14 to B6: everything between shifts one cell.
+3. Drag a card out of a lane: the lane closes up (labels renumber). Fill A1–A2 with business items: a third business card is refused ("No room in the business positions"); a personal card goes to A3–A4.
+4. Settings: add "Partnerships", rename "Self", retire "Finance"; then check the Add item select (retired not offered) and a card that still has Finance (shows "Finance (retired)").
+5. Board: pick a subcategory in the filter (others dim); tick "Group C and Done by subcategory".
+6. All Tasks: the subcategory chips and "Group by subcategory".
+
+**Things to know**
+- The file store is now version 4 (lane + rank on disk, no label); version 3 files still load. D1 needs the migration first.
+- The delete/clear/sheet paths keep gaps (labels do not move) until the next drag in that lane closes them.
+- `category` on an item is the subcategory; the org (Truda…) is `org` in code. UI labels: "Category" = org, "Subcategory" = `category`.
+- Not changed: carry-over timing, snapshots (P6), the OKR card placeholder.
+- No existing data is moved by the row-major change: B7 keeps number 7, which now sits in the second column of the top row.

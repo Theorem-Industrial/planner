@@ -13,7 +13,8 @@ export const TABS = [
 export type TabId = (typeof TABS)[number]["id"];
 
 export type TabBarProps = {
-  active: TabId;
+  /** The open tab; null on a page that is not a tab (Settings). */
+  active: TabId | null;
   /** "bottom" is the iPhone bar, "rail" is the desktop left rail. */
   orientation: "bottom" | "rail";
   label?: string;
@@ -51,6 +52,14 @@ export function TabBar({ active, orientation, label, onSelect }: TabBarProps) {
           </Link>
         );
       })}
+      {!bottom && (
+        <Link
+          href="/settings"
+          className="mt-auto flex min-h-11 min-w-11 items-center rounded-md px-3 text-sm font-medium text-ink-muted hover:text-ink"
+        >
+          Settings
+        </Link>
+      )}
     </nav>
   );
 }

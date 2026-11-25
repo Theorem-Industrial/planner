@@ -3,8 +3,8 @@
  * assignments plus the items they point at.
  *
  * - A1–A2 hold business items, A3–A4 personal items.
- * - B1–B5 are the 5 connections and B6–B14 the 3 focus areas × 3 items
- *   (F1: B6–B8, F2: B9–B11, F3: B12–B14). Connections are ordinary items: the
+ * - B1–B5 are the 5 connections and B6–B14 the 3 × 3 focus grid, ranked row-major
+ *   (B6 B7 B8 / B9 B10 B11 / B12 B13 B14; a focus area is a column). Connections are ordinary items: the
  *   person is the title and the ask is the sub line. Any open item fits any B slot.
  * - One slot per item per week: assigning moves it out of its old slot.
  * - Whatever loses its slot (displaced or cleared) becomes C.
@@ -55,17 +55,27 @@ export function requiredOrgKind(slot: Slot): OrgKind | null {
   return null;
 }
 
-/** Focus area (1–3) a B6–B14 slot belongs to, or null for any other slot. */
+/**
+ * The focus grid is 3 × 3 and ranks ROW-MAJOR: B6 B7 B8 / B9 B10 B11 / B12 B13 B14. A focus
+ * area is a COLUMN of that grid, so the top row outranks the rows below it whatever the column.
+ */
+export const FOCUS_GRID_COLUMNS = 3;
+
+/** Focus area (1–3: the grid column) a B6–B14 slot sits in, or null for any other slot. */
 export function focusAreaFor(slot: Slot): FocusAreaPosition | null {
   const i = (FOCUS_SLOTS as readonly Slot[]).indexOf(slot);
   if (i < 0) return null;
-  return (Math.floor(i / 3) + 1) as FocusAreaPosition;
+  return ((i % FOCUS_GRID_COLUMNS) + 1) as FocusAreaPosition;
 }
 
-/** The three B slots of focus area 1–3, in order (F1: B6–B8, F2: B9–B11, F3: B12–B14). */
+/** The three B slots in focus area 1–3: that grid column, top to bottom (area 1: B6, B9, B12). */
 export function slotsForFocusArea(position: FocusAreaPosition): FocusSlot[] {
-  const start = (position - 1) * 3;
-  return FOCUS_SLOTS.slice(start, start + 3);
+  return [0, 1, 2].map((row) => FOCUS_SLOTS[row * FOCUS_GRID_COLUMNS + position - 1]!);
+}
+
+/** The grid rows, top to bottom, each left to right: [[B6, B7, B8], [B9, B10, B11], [B12, B13, B14]]. */
+export function focusGridRows(): FocusSlot[][] {
+  return [0, 1, 2].map((row) => FOCUS_SLOTS.slice(row * FOCUS_GRID_COLUMNS, (row + 1) * FOCUS_GRID_COLUMNS));
 }
 
 // ---------- priority ----------

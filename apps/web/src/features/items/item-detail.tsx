@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import type { CategoryDef } from "@planner/domain/categories";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { ITEM_STATUSES, type Item, type ItemEvent, type ItemStatus } from "@planner/domain/types";
 import { Button, Chip, Sheet } from "@/ui";
@@ -15,17 +16,20 @@ export type ItemDetailProps = {
   onSave?: (id: string, patch: Record<string, unknown>) => Promise<ItemUpdateOutcome>;
   /** Called with the saved item so lists can refresh. */
   onSaved?: (item: Item) => void;
+  /** The subcategory list; the select offers the active ones (and the item's own, even if retired). */
+  categories?: CategoryDef[];
 };
 
 const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
 
 /** Bottom sheet on iPhone, right-hand side panel on desktop. */
-export function ItemDetail({ item, events, onClose, onSave = updateItemAction, onSaved }: ItemDetailProps) {
+export function ItemDetail({ item, events, onClose, onSave = updateItemAction, onSaved, categories = [] }: ItemDetailProps) {
   const [saved, setSaved] = useState(item);
   const [history, setHistory] = useState(events);
   const [title, setTitle] = useState(item.title);
   const [sub, setSub] = useState(item.sub);
+  const [category, setCategory] = useState(item.category ?? "");
   const [notes, setNotes] = useState(item.notes);
   const [org, setOrg] = useState<OrgId>(item.org);
   const [target, setTarget] = useState(item.due_date ?? "");
@@ -39,6 +43,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
     const patch: Record<string, unknown> = {};
     if (title !== saved.title) patch.title = title;
     if (sub !== saved.sub) patch.sub = sub;
+    if ((category || null) !== saved.category) patch.category = category || null;
     if (notes !== saved.notes) patch.notes = notes;
     if (org !== saved.org) patch.org = org;
     if ((target || null) !== saved.due_date) patch.due_date = target || null;
@@ -101,6 +106,23 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
             </select>
           </label>
         </div>
+        <label className={LABEL}>
+          Subcategory
+          <select className={FIELD} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">None</option>
+            {categories
+              .filter((c) => !c.retired || c.id === saved.category)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                  {c.retired ? " (retired)" : ""}
+                </option>
+              ))}
+            {saved.category !== null && !categories.some((c) => c.id === saved.category) && (
+              <option value={saved.category}>{saved.category}</option>
+            )}
+          </select>
+        </label>
         <label className={LABEL}>
           Due date
           <input type="date" className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)} />

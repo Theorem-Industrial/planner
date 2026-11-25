@@ -108,6 +108,8 @@ describe("ItemsView details", () => {
       carried_weeks: 0,
       key_result_id: null,
       rank: null,
+      lane: null,
+      category: null,
       notes: "",
       org: "theorem",
       priority: "C",

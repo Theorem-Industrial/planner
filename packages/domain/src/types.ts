@@ -42,6 +42,10 @@ export const B_SLOTS = [
 export const SLOTS = [...A_SLOTS, ...B_SLOTS] as const;
 
 export const slotSchema = z.enum(SLOTS);
+
+export const LANE_IDS = ["a_pro", "a_personal", "b_conn", "b_focus"] as const;
+export const laneSchema = z.enum(LANE_IDS);
+export type Lane = z.infer<typeof laneSchema>;
 export type Slot = z.infer<typeof slotSchema>;
 
 export const FOCUS_AREA_POSITIONS = [1, 2, 3] as const;
@@ -66,16 +70,26 @@ export const itemSchema = z.object({
   completed_at: timestampSchema.nullable(),
   /** The week this row belongs to, or null for an item not yet planned into a week. */
   week_id: idSchema.nullable(),
-  /** The slot (A1…B14) the item holds in its week, or null for C. Priority follows it. */
+  /**
+   * The slot label (A1…B14) the item holds in its week, or null for C. DERIVED from
+   * `lane` and `rank` (see lanes.ts), never stored on its own. Priority follows it.
+   */
   code: slotSchema.nullable(),
+  /** The ranked lane the item sits in (a_pro, a_personal, b_conn, b_focus), or null for C. */
+  lane: laneSchema.nullable().default(null),
   /** The item this row was carried over from (the previous week's row), or null. */
   carried_from: idSchema.nullable(),
   /** How many week-ends this item has been carried across: 0 for an original row. */
   carried_weeks: z.number().int().nonnegative(),
   /** The key result this item supports, or null. */
   key_result_id: idSchema.nullable(),
-  /** Manual order among the C rows of its week (1 = top); null until someone orders them. */
+  /**
+   * In a lane: the position in it (1 = first), which derives the slot label. In C: the manual
+   * order among the week's C rows (1 = top); null until someone orders them.
+   */
   rank: z.number().int().positive().nullable().default(null),
+  /** Subcategory id (see the settings list of categories), or null. Not the org. */
+  category: z.string().min(1).nullable().default(null),
 });
 export type Item = z.infer<typeof itemSchema>;
 

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isoDate } from "@planner/domain/dates";
+import { aLaneFor, LANE_SLOTS } from "@planner/domain/lanes";
+import { orgKind } from "@planner/domain/orgs";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 import {
   focusAreaPositionSchema,
@@ -12,6 +14,7 @@ import {
   slotSchema,
   sundaySchema,
   type Item,
+  type Slot,
   type SlotAssignment,
   type Week,
 } from "@planner/domain/types";
@@ -95,13 +98,21 @@ const newItemInput = z.object({
   org: orgIdSchema,
   sub: z.string().trim().max(500).default(""),
   due_date: isoDateSchema.nullable().default(null),
-  /** null or absent: the item goes in the C list. */
+  /** Subcategory id (an active one from the settings list). */
+  category: z.string().min(1).nullable().default(null),
+  /** A specific position to insert at (the board's empty positions). */
   slot: slotSchema.nullable().default(null),
+  /**
+   * Or just a lane: the item goes to the next free position of it, in order. "a" is A1–A2 for a
+   * business item and A3–A4 for a personal one; the grid fills row-major (B6 B7 B8 / B9 …).
+   * null (with no slot) puts it in the C list.
+   */
+  lane: z.enum(["a", "b_conn", "b_focus"]).nullable().default(null),
 });
 
 /**
- * Server action: add an item to a week, optionally straight into a slot. If the
- * slot refuses it (for example a personal item in A1) nothing is created.
+ * Server action: add an item to a week, optionally straight into a position. A full lane or a
+ * rule break (a personal item in A1) refuses it and nothing is created.
  */
 export async function addItemAction(input: unknown): Promise<WeekActionOutcome> {
   const p = newItemInput.safeParse(input);
@@ -114,20 +125,25 @@ export async function addItemAction(input: unknown): Promise<WeekActionOutcome> 
     org: p.data.org,
     sub: p.data.sub,
     due_date: p.data.due_date,
+    category: p.data.category,
     sunday: p.data.sunday,
   });
   if (!created.ok) return fail(describeError(created.error));
-  let displaced: string | null = null;
-  if (p.data.slot) {
-    const before = await store.getWeek(p.data.sunday);
-    displaced = before?.assignments.find((a) => a.slot === p.data.slot)?.item_id ?? null;
-    const placed = await store.assignSlot(p.data.sunday, p.data.slot, created.value.id);
+  const target = p.data.slot ?? (p.data.lane ? appendSlot(p.data.lane, p.data.org) : null);
+  if (target) {
+    const placed = await store.moveItem(p.data.sunday, created.value.id, { to: target });
     if (!placed.ok) {
       await store.deleteItem(created.value.id);
       return fail(describeError(placed.error));
     }
   }
-  return outcomeFor(store, p.data.sunday, displaced);
+  return outcomeFor(store, p.data.sunday, null);
+}
+
+/** The last position of a lane: moving there appends, since a move clamps to the end of the lane. */
+function appendSlot(lane: "a" | "b_conn" | "b_focus", org: z.infer<typeof orgIdSchema>): Slot {
+  const target = lane === "a" ? aLaneFor(orgKind(org)) : lane;
+  return LANE_SLOTS[target].at(-1)!;
 }
 
 const doneInput = z.object({ ...base, id: idSchema, done: z.boolean() });

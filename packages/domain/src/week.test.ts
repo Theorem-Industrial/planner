@@ -4,6 +4,7 @@ import type { DomainContext } from "./events";
 import { editItem, setStatus } from "./items";
 import type { OrgId } from "./orgs";
 import { sortCRows } from "./items";
+import { placement, slotAt } from "./lanes";
 import type { Item, Slot, Week } from "./types";
 import {
   assignmentsOf,
@@ -45,11 +46,11 @@ function item(id: string, org: OrgId, code: Slot | null, extra: Partial<Item> = 
     title: id,
     sub: "",
     week_id: code === null ? null : `wk-${W1}`,
-    code,
+    ...placement(code),
     carried_from: null,
     carried_weeks: 0,
     key_result_id: null,
-    rank: null,
+    category: null,
     notes: "",
     org,
     priority,
@@ -455,84 +456,115 @@ describe("moveItem (the board)", () => {
     moveItem(state, sunday, id, m, ctx());
   const codes = (state: PlannerState) =>
     Object.fromEntries(state.items.filter((i) => i.week_id === `wk-${W1}`).map((i) => [i.id, i.code]));
+  /** A state with only the given slotted rows in week 1 (all open, all truda unless said). */
+  const lane = (specs: Array<[string, Slot, OrgId?]>): PlannerState => ({
+    weeks: [week(W1)],
+    items: specs.map(([id, slot, org]) => item(id, org ?? "truda", slot)),
+  });
 
-  it("moves an item into a free slot: priority follows, events say so", () => {
+  it("moves an item into a lane: the label is derived from the lane and rank, priority follows", () => {
     const out = unwrap(move(base(), "c1", { to: "B2" }));
-    expect(out.items.find((i) => i.id === "c1")).toMatchObject({ code: "B2", priority: "B", week_id: `wk-${W1}` });
+    // base() has connection items in B1 (b1), B3 (k2 done), B4 (b4 dropped), B5 (k1): the lane is renumbered 1..n with c1 at position 2.
+    const row = out.items.find((i) => i.id === "c1")!;
+    expect(row).toMatchObject({ lane: "b_conn", priority: "B", week_id: `wk-${W1}` });
+    expect(row.code).toBe(slotAtFor(row.lane!, row.rank!));
+    expect(row.rank).toBe(2);
+    expect(out.events[0]).toMatchObject({ item_id: "c1", kind: "slot_changed", from: null, to: "B2" });
+    expect(out.events.map((e) => e.kind)).toContain("priority_changed");
+  });
+
+  it("derives the label from the rank: code is slotAt(lane, rank), always", () => {
+    const out = unwrap(move(base(), "c1", { to: "B7" }));
+    for (const row of out.items.filter((i) => i.week_id === `wk-${W1}` && i.code !== null)) {
+      expect(row.code).toBe(slotAtFor(row.lane!, row.rank!));
+    }
+  });
+
+  it("an empty lane starts at its first position whatever position you drop on", () => {
+    const s: PlannerState = { weeks: [week(W1)], items: [item("x", "truda", null, { week_id: `wk-${W1}` })] };
+    const out = unwrap(move(s, "x", { to: "B12" }));
+    expect(out.items[0]).toMatchObject({ code: "B6", lane: "b_focus", rank: 1 });
+  });
+
+  it("moving the item labelled B9 above the item labelled B8 makes it B8, and the old B8 becomes B9", () => {
+    const s = lane([["a", "B6"], ["b", "B7"], ["c", "B8"], ["d", "B9"]]);
+    const out = unwrap(move(s, "d", { to: "B8" }));
+    expect(codes(out)).toEqual({ a: "B6", b: "B7", d: "B8", c: "B9" });
     expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
-      ["c1", "slot_changed", null, "B2"],
-      ["c1", "priority_changed", "C", "B"],
+      ["d", "slot_changed", "B9", "B8"],
+      ["c", "slot_changed", "B8", "B9"],
     ]);
   });
 
-  it("moves a slotted item to a free slot in another column and frees the old one", () => {
-    const out = unwrap(move(base(), "b7", { to: "A4" })); // personal item from B7 to the free personal slot
-    expect(out.items.find((i) => i.id === "b7")).toMatchObject({ code: "A4", priority: "A" });
-    expect(Object.values(codes(out)).filter((c) => c === "B7")).toEqual([]);
+  it("a longer move renumbers everything it passes: B12 up to B7 pushes B7..B11 down one", () => {
+    const s = lane([["p6", "B6"], ["p7", "B7"], ["p8", "B8"], ["p9", "B9"], ["p10", "B10"], ["p11", "B11"], ["p12", "B12"]]);
+    const out = unwrap(move(s, "p12", { to: "B7" }));
+    expect(codes(out)).toEqual({ p6: "B6", p12: "B7", p7: "B8", p8: "B9", p9: "B10", p10: "B11", p11: "B12" });
   });
 
-  it("swaps two items in the same column instead of displacing one", () => {
-    // a3 is a personal item in A3; add another personal item in A4 and swap them.
-    const prev = base();
-    prev.items = [...prev.items, item("a4p", "personal", "A4")];
-    const out = unwrap(move(prev, "a3", { to: "A4" }));
-    expect(codes(out)).toMatchObject({ a3: "A4", a4p: "A3" });
-    expect(out.items.find((i) => i.id === "a3")!.priority).toBe("A");
-    expect(out.items.find((i) => i.id === "a4p")!.priority).toBe("A");
-    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
-      ["a3", "slot_changed", "A3", "A4"],
-      ["a4p", "slot_changed", "A4", "A3"],
-    ]);
+  it("moving down: B8 dropped on B10 lands at B10 and the ones it passed move up", () => {
+    const s = lane([["a", "B6"], ["b", "B7"], ["c", "B8"], ["d", "B9"], ["e", "B10"]]);
+    const out = unwrap(move(s, "c", { to: "B10" }));
+    expect(codes(out)).toEqual({ a: "B6", b: "B7", d: "B8", e: "B9", c: "B10" });
   });
 
-  it("swaps within B between a connection slot and a focus slot", () => {
-    const out = unwrap(move(base(), "k1", { to: "B7" })); // k1 in B5, b7 in B7
-    expect(codes(out)).toMatchObject({ k1: "B7", b7: "B5" });
+  it("the focus grid ranks row-major: positions 1–9 are B6 B7 B8 / B9 B10 B11 / B12 B13 B14", () => {
+    const s = lane([]);
+    let state = { ...s, items: ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9"].map((id) => item(id, "truda", null, { week_id: `wk-${W1}` })) };
+    for (const id of ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9"]) {
+      state = unwrap(move(state, id, { to: "B14" })) as unknown as typeof state; // always append to the lane
+    }
+    expect(Object.values(codes(state))).toEqual(["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"]);
   });
 
-  it("refuses a swap that would break the business/personal rule, changing nothing", () => {
-    // a1 (business, A1) onto A3 (personal, held by a3): a1 would break A3's rule.
-    const r = move(base(), "a1", { to: "A3" });
+  it("a full lane refuses an outside item (nothing is pushed to C) but still reorders its own", () => {
+    const full = lane(["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"].map((s, i) => [`f${i}`, s as Slot]));
+    full.items = [...full.items, item("out", "truda", null, { week_id: `wk-${W1}` })];
+    const r = move(full, "out", { to: "B6" });
+    expect(r).toEqual({ ok: false, error: { code: "lane_full", slot: "B6", lane: "b_focus" } });
+    const reorder = unwrap(move(full, "f8", { to: "B6" }));
+    expect(codes(reorder).f8).toBe("B6");
+    expect(codes(reorder).f0).toBe("B7");
+    expect(Object.values(codes(reorder)).filter((c) => c === null)).toEqual([null]); // only "out" is unslotted
+  });
+
+  it("moves between lanes: the lane it leaves closes up, the lane it joins renumbers", () => {
+    const s = lane([["c1", "B1"], ["c2", "B2"], ["c3", "B3"], ["f1", "B6"], ["f2", "B7"]]);
+    const out = unwrap(move(s, "c2", { to: "B6" })); // connection → top of the focus grid
+    expect(codes(out)).toEqual({ c1: "B1", c3: "B2", c2: "B6", f1: "B7", f2: "B8" });
+  });
+
+  it("closing a lane when an item leaves it renumbers the rest", () => {
+    const s = lane([["a", "A1"], ["b", "A2"]]);
+    const out = unwrap(move(s, "a", { to: "B6" }));
+    expect(codes(out)).toEqual({ a: "B6", b: "A1" });
+  });
+
+  it("keeps the business/personal rule: a personal item cannot enter A1–A2, nor a business one A3–A4", () => {
+    const s = lane([["biz", "A1"], ["me", "A3", "personal"], ["loose", "B1", "personal"]]);
+    const r = move(s, "loose", { to: "A1" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe("wrong_org_kind");
-    // The mirror: a3 (personal) onto A1 would break A1's rule.
-    const r2 = move(base(), "a3", { to: "A1" });
+    const r2 = move(s, "biz", { to: "A3" });
     expect(r2.ok).toBe(false);
-    if (!r2.ok) expect(r2.error.code).toBe("wrong_org_kind");
+    const ok = unwrap(move(s, "loose", { to: "A3" })); // personal into the personal lane, before "me"
+    expect(codes(ok)).toMatchObject({ loose: "A3", me: "A4" });
   });
 
-  it("refuses a drop on a taken slot in another column: nothing is displaced", () => {
-    const r = move(base(), "b1", { to: "A1" }); // b1 is B1, a1 holds A1
-    expect(r).toEqual({ ok: false, error: { code: "slot_taken", slot: "A1", occupant_id: "a1" } });
-    const r2 = move(base(), "c1", { to: "A1" }); // from C onto a held A slot
-    expect(r2.ok).toBe(false);
+  it("A has two lanes of two: a third business item is refused even though A3–A4 are free", () => {
+    const s = lane([["a", "A1"], ["b", "A2"], ["c", "B1"]]);
+    const r = move(s, "c", { to: "A1" });
+    expect(r).toEqual({ ok: false, error: { code: "lane_full", slot: "A1", lane: "a_pro" } });
   });
 
-  it("applies the A rules to a move into an empty A slot", () => {
-    const r = move(base(), "biz", { to: "A4" }); // arena (business) into a personal slot
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.code).toBe("wrong_org_kind");
-  });
-
-  it("moves to C: frees the slot, becomes C, ranked at the requested place", () => {
-    const prev = base();
-    prev.items = [...prev.items, item("c2", "truda", null), item("c3", "truda", null)];
-    // C rows (week 1): none are in week 1 yet except via move; put them in the week.
-    prev.items = prev.items.map((i) => (["c1", "c2", "c3", "biz"].includes(i.id) ? { ...i, week_id: `wk-${W1}` } : i));
-    const out = unwrap(move(prev, "a1", { to: "C", index: 1 }));
+  it("moves to C: frees the position, closes the lane, ranks it among the C rows", () => {
+    const prev = lane([["a", "A1"], ["b", "A2"]]);
+    prev.items = [...prev.items, item("c1", "truda", null, { week_id: `wk-${W1}`, rank: 1 }), item("c2", "truda", null, { week_id: `wk-${W1}`, rank: 2 })];
+    const out = unwrap(move(prev, "a", { to: "C", index: 1 }));
+    expect(codes(out)).toMatchObject({ a: null, b: "A1" });
     const c = out.items.filter((i) => i.week_id === `wk-${W1}` && i.code === null);
-    expect(sortCRows(c).map((i) => [i.id, i.rank])).toEqual([
-      ["c1", 1],
-      ["a1", 2],
-      ["biz", 3],
-      ["c2", 4],
-      ["c3", 5],
-    ]);
-    expect(out.items.find((i) => i.id === "a1")).toMatchObject({ code: null, priority: "C" });
-    expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
-      ["a1", "slot_changed", "A1", null],
-      ["a1", "priority_changed", "A", "C"],
-    ]);
+    expect(sortCRows(c).map((i) => [i.id, i.rank])).toEqual([["c1", 1], ["a", 2], ["c2", 3]]);
+    expect(out.items.find((i) => i.id === "a")).toMatchObject({ code: null, lane: null, priority: "C" });
   });
 
   it("reorders within C and clamps the index", () => {
@@ -543,11 +575,9 @@ describe("moveItem (the board)", () => {
     const bottom = unwrap(move(top, "biz", { to: "C", index: 99 }));
     expect(sortCRows(bottom.items.filter((i) => i.code === null && i.week_id === `wk-${W1}`)).map((i) => i.id)).toEqual(["c1", "biz"]);
     expect(unwrap(move(top, "biz", { to: "C", index: -5 })).items.find((i) => i.id === "biz")!.rank).toBe(1);
-    // Reordering emits no slot events.
-    expect(top.events).toEqual([]);
   });
 
-  it("done keeps the slot and the A count; reopening restores the open state", () => {
+  it("done keeps the position and the A count; reopening restores the open state", () => {
     const done = unwrap(move(base(), "a1", { done: true }));
     expect(done.items.find((i) => i.id === "a1")).toMatchObject({ status: "done", code: "A1", priority: "A", completed_at: NOW });
     expect(done.events.map((e) => [e.kind, e.from, e.to])).toEqual([["status_changed", "open", "done"]]);
@@ -555,20 +585,20 @@ describe("moveItem (the board)", () => {
     expect(reopened.items.find((i) => i.id === "a1")).toMatchObject({ status: "open", completed_at: null });
   });
 
-  it("moves and reopens in one step; a done result cannot take a slot", () => {
-    const prev = base();
-    prev.items = prev.items.map((i) => (i.id === "c1" ? { ...i, status: "done" as const, completed_at: TS, week_id: `wk-${W1}` } : i));
+  it("a done item can be reopened into a position in one move; a done result cannot take one", () => {
+    const prev = lane([]);
+    prev.items = [item("c1", "truda", null, { status: "done", completed_at: TS, week_id: `wk-${W1}` })];
     const out = unwrap(move(prev, "c1", { to: "B9", done: false }));
-    expect(out.items.find((i) => i.id === "c1")).toMatchObject({ status: "open", code: "B9", priority: "B" });
+    expect(out.items[0]).toMatchObject({ status: "open", code: "B6", priority: "B", lane: "b_focus", rank: 1 });
     const refused = move(prev, "c1", { to: "B9" });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.error.code).toBe("item_not_open");
   });
 
-  it("a no-op move changes nothing and emits nothing", () => {
-    const prev = base();
-    const out = unwrap(move(prev, "a1", { to: "A1" }));
-    expect(out.items).toEqual(prev.items);
+  it("a move to where the item already is, in a packed lane, changes nothing and emits nothing", () => {
+    const s = lane([["a", "A1"], ["b", "A2"]]);
+    const out = unwrap(move(s, "a", { to: "A1" }));
+    expect(out.items).toEqual(s.items);
     expect(out.events).toEqual([]);
   });
 
@@ -596,3 +626,14 @@ describe("moveItem (the board)", () => {
     expect(first).toEqual(before);
   });
 });
+
+describe("lane placement (rank is the truth, the label is derived)", () => {
+  it("startWeek carries lane and rank, and the carried rows' labels derive from them", () => {
+    const out = start(base());
+    for (const row of out.carried) expect(row.code).toBe(row.lane ? slotAtFor(row.lane, row.rank!) : null);
+  });
+});
+
+function slotAtFor(lane: NonNullable<Item["lane"]>, rank: number): Slot | null {
+  return slotAt(lane, rank);
+}

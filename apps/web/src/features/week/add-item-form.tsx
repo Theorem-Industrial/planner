@@ -2,16 +2,23 @@
 
 import { useState, type FormEvent } from "react";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
-import { A_SLOTS, B_SLOTS, type Slot } from "@planner/domain/types";
+import { activeCategories, type CategoryDef } from "@planner/domain/categories";
 import { Button } from "@/ui";
+
+/** Where a new item goes: the C list, or the next free position of a lane, in order. */
+export type NewItemLane = "a" | "b_conn" | "b_focus";
 
 export type NewWeekItem = {
   title: string;
   sub: string;
   org: OrgId;
   due_date: string | null;
+  /** Subcategory id, or null. */
+  category: string | null;
   /** null puts the item in the C list. */
-  slot: Slot | null;
+  lane: NewItemLane | null;
+  /** Always null here: a specific position is chosen by dropping or by the empty position's sheet. */
+  slot: null;
 };
 
 const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
@@ -19,8 +26,11 @@ const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
 
 /** Add an item to the open week: title, optional sub line, category, due date, and a slot or C. */
 export function AddItemForm({
+  categories = [],
   onAdd,
 }: {
+  /** The subcategory list; only active ones can be chosen. */
+  categories?: CategoryDef[];
   /** Resolves with an error message, or null when the item was added. */
   onAdd: (item: NewWeekItem) => Promise<string | null>;
 }) {
@@ -28,7 +38,8 @@ export function AddItemForm({
   const [sub, setSub] = useState("");
   const [org, setOrg] = useState<OrgId>("truda");
   const [due, setDue] = useState("");
-  const [slot, setSlot] = useState<Slot | "">("");
+  const [lane, setLane] = useState<NewItemLane | "">("");
+  const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -41,7 +52,7 @@ export function AddItemForm({
     setBusy(true);
     setError(null);
     try {
-      const message = await onAdd({ title, sub, org, due_date: due || null, slot: slot || null });
+      const message = await onAdd({ title, sub, org, due_date: due || null, category: category || null, lane: lane || null, slot: null });
       if (message) {
         setError(message);
         return;
@@ -49,7 +60,8 @@ export function AddItemForm({
       setTitle("");
       setSub("");
       setDue("");
-      setSlot("");
+      setLane("");
+      setCategory("");
     } catch {
       setError("Could not add that item.");
     } finally {
@@ -84,23 +96,23 @@ export function AddItemForm({
           <input type="date" className={FIELD} value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
         <label className={LABEL}>
-          Slot
-          <select className={FIELD} value={slot} onChange={(e) => setSlot(e.target.value as Slot | "")}>
-            <option value="">C: no slot</option>
-            <optgroup label="A: top priorities (A1–A2 business, A3–A4 personal)">
-              {A_SLOTS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="B: connections B1–B5, focus areas B6–B14">
-              {B_SLOTS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </optgroup>
+          Subcategory (optional)
+          <select className={FIELD} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">None</option>
+            {activeCategories(categories).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={LABEL}>
+          Where
+          <select className={FIELD} value={lane} onChange={(e) => setLane(e.target.value as NewItemLane | "")}>
+            <option value="">C: no position</option>
+            <option value="a">A: next free (business A1–A2, personal A3–A4)</option>
+            <option value="b_conn">B: next free connection (B1–B5)</option>
+            <option value="b_focus">B: next free focus grid cell (B6 B7 B8 / B9 …)</option>
           </select>
         </label>
       </div>

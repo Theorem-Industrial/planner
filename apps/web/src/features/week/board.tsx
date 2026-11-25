@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -17,7 +17,8 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { getOrg } from "@planner/domain/orgs";
-import { slotsForFocusArea, BUSINESS_A_SLOTS, PERSONAL_A_SLOTS, CONNECTION_SLOTS } from "@planner/domain/slots";
+import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
+import { slotsForFocusArea, focusGridRows, BUSINESS_A_SLOTS, PERSONAL_A_SLOTS, CONNECTION_SLOTS, FOCUS_SLOTS } from "@planner/domain/slots";
 import type { FocusAreaPosition, Item, Slot, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Checkbox, Chip } from "@/ui";
@@ -53,6 +54,8 @@ export type BoardProps = {
   /** Every row of the open week. */
   rows: Item[];
   week: Week;
+  /** The subcategory list (retired ones included), for chips, the filter and grouping. */
+  categories: CategoryDef[];
   /** Read-only: no dragging, ticking or assigning. */
   locked: boolean;
   /** A drop that the rules allow; the parent saves it. */
@@ -74,22 +77,26 @@ const meta = (item: Item) =>
 const carriedLabel = (item: Item) =>
   item.carried_from !== null ? `Carried · ${item.carried_weeks} ${item.carried_weeks === 1 ? "week" : "weeks"}` : null;
 
-export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onEdit, onAssignEmpty, onRename }: BoardProps) {
+export function Board({ rows, week, categories, locked, onMove, onBlocked, onToggleDone, onEdit, onAssignEmpty, onRename }: BoardProps) {
+  /** "" = every card; "none" = cards without a subcategory; otherwise a subcategory id. Dims the rest, so positions never move. */
+  const [filter, setFilter] = useState("");
+  const [groupBy, setGroupBy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const kbTarget = useRef<string | null>(null);
   const keyboardDrag = useRef(false);
 
   const holder = (slot: Slot) => rows.find((r) => r.code === slot);
-  const cRows = cColumn(rows);
-  const dRows = doneColumn(rows);
+  const cRows = displayOrder(cColumn(rows), categories, groupBy);
+  const dRows = displayOrder(doneColumn(rows), categories, groupBy);
+  const dimmed = (item: Item) => filter !== "" && (filter === "none" ? item.category !== null : item.category !== filter);
+  const usedRetired = categories.filter((c) => c.retired && rows.some((r) => r.category === c.id));
+  const filterChoices = [...categories.filter((c) => !c.retired), ...usedRetired];
   const active = activeId ? rows.find((r) => r.id === activeId) : undefined;
 
   // Keyboard order: A positions, B positions, each C card, then the C and Done columns.
   const dropOrder: string[] = [
-    ...[...BUSINESS_A_SLOTS, ...PERSONAL_A_SLOTS, ...CONNECTION_SLOTS, ...POSITIONS.flatMap((p) => slotsForFocusArea(p))].map(
-      slotDropId,
-    ),
+    ...[...BUSINESS_A_SLOTS, ...PERSONAL_A_SLOTS, ...CONNECTION_SLOTS, ...FOCUS_SLOTS].map(slotDropId),
     ...cRows.map((r) => cardDropId(r.id)),
     columnDropId("C"),
     columnDropId("done"),
@@ -177,60 +184,82 @@ export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onE
     return { done: held.filter((r) => r.status === "done").length, total: held.length };
   };
 
-  function lane(slot: Slot) {
+  function lane(slot: Slot, compact = false) {
     const item = holder(slot);
     return (
       <Lane key={slot} slot={slot} hint={hintFor(slotDropId(slot))}>
         {!item ? (
           locked ? (
-            <span className="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-line px-3 text-sm text-ink-muted">
-              <span className="w-8 shrink-0 text-xs font-semibold">{slot}</span>Empty
+            <span className={`flex items-center gap-2 rounded-lg border border-dashed border-line px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center" : "min-h-11"}`}>
+              <span className="text-xs font-semibold">{slot}</span>Empty
             </span>
           ) : (
             <button
               type="button"
               onClick={() => onAssignEmpty(slot)}
               aria-label={`${slot}: empty. Assign…`}
-              className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-line px-3 text-left text-sm text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+              className={`flex w-full items-center gap-2 rounded-lg border border-dashed border-line px-2 text-left text-sm text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent ${compact ? "min-h-20 flex-col justify-center" : "min-h-11"}`}
             >
-              <span className="w-8 shrink-0 text-xs font-semibold">{slot}</span>Empty
+              <span className="text-xs font-semibold">{slot}</span>Empty
             </button>
           )
         ) : item.status === "done" ? (
           <div
             aria-label={`${slot}: ${item.title} (done)`}
-            className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-ink/5 px-3 text-sm text-ink-muted"
+            className={`flex gap-2 rounded-lg border border-line bg-ink/5 px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center py-1" : "min-h-11 items-center"}`}
           >
-            <span className="w-8 shrink-0 text-xs font-semibold">{slot}</span>
-            <span className="line-through">{item.title}</span>
+            <span className="text-xs font-semibold">{slot}</span>
+            <span className="break-words line-through">{item.title}</span>
             <Chip>done</Chip>
           </div>
         ) : (
-          <Card item={item} badge={slot} locked={locked} onToggleDone={onToggleDone} onEdit={onEdit} />
+          <Card item={item} badge={slot} locked={locked} compact={compact} categories={categories} dim={dimmed(item)} onToggleDone={onToggleDone} onEdit={onEdit} />
         )}
       </Lane>
     );
   }
 
-  const group = (id: string, label: string, title: ReactNode, slots: readonly Slot[]) => {
-    const t = tally(slots);
-    return (
-      <div key={id} className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</div>
-          <span className="shrink-0 text-xs tabular-nums text-ink-muted" aria-label={`${t.done} of ${t.total} done`}>
-            {t.done} / {t.total} done
-          </span>
-        </div>
-        <ul aria-label={label} className="flex flex-col gap-2">
-          {slots.map(lane)}
-        </ul>
+  const tallyHead = (t: { done: number; total: number }) => (
+    <span className="shrink-0 text-xs tabular-nums text-ink-muted" aria-label={`${t.done} of ${t.total} done`}>
+      {t.done} / {t.total} done
+    </span>
+  );
+
+  const group = (id: string, label: string, title: ReactNode, slots: readonly Slot[]) => (
+    <div key={id} className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</div>
+        {tallyHead(tally(slots))}
       </div>
-    );
-  };
+      <ul aria-label={label} className="flex flex-col gap-2">
+        {slots.map((slot) => lane(slot))}
+      </ul>
+    </div>
+  );
+
+  /** A list of cards, with a heading between groups when grouping is on. */
+  const cardList = (list: Item[], render: (item: Item) => ReactNode, label: string) => (
+    <ul aria-label={label} className="flex flex-col gap-2">
+      {list.map((item, i) => {
+        const key = groupKey(item, categories);
+        const heading = groupBy && (i === 0 || groupKey(list[i - 1]!, categories) !== key);
+        return (
+          <Fragment key={item.id}>
+            {heading && (
+              <li role="presentation" className="pt-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                {item.category === null ? "No subcategory" : (categoryLabel(categories, item.category) ?? item.category)}
+              </li>
+            )}
+            {render(item)}
+          </Fragment>
+        );
+      })}
+    </ul>
+  );
 
   const a = columnUsage(rows, "A");
   const b = columnUsage(rows, "B");
+  const gridRows = focusGridRows();
 
   return (
     <DndContext
@@ -241,7 +270,35 @@ export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onE
       onDragEnd={onDragEnd}
       onDragCancel={reset}
     >
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="board">
+      <div role="group" aria-label="Board view" className="mb-3 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-ink-muted">
+          Subcategory
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink"
+          >
+            <option value="">All</option>
+            <option value="none">None</option>
+            {filterChoices.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+                {c.retired ? " (retired)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Checkbox
+          label="Group C and Done by subcategory"
+          checked={groupBy}
+          onChange={(e) => setGroupBy(e.target.checked)}
+        />
+        {filter !== "" && <span className="text-xs text-ink-muted">Cards outside the filter are dimmed; nothing moves.</span>}
+      </div>
+      <div
+        className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
+        data-testid="board"
+      >
         <Column id="A" hint={hintFor(columnDropId("A"))} usage={`${a.used} / ${a.capacity} positions used`}>
           {group("a-business", "Professional A1–A2", "Professional (A1–A2)", BUSINESS_A_SLOTS)}
           {group("a-personal", "Personal A3–A4", "Personal (A3–A4)", PERSONAL_A_SLOTS)}
@@ -249,29 +306,57 @@ export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onE
 
         <Column id="B" hint={hintFor(columnDropId("B"))} usage={`${b.used} / ${b.capacity} positions used`}>
           {group("b-conn", "Connections B1–B5", "Connections (B1–B5)", CONNECTION_SLOTS)}
-          {POSITIONS.map((position) => {
-            const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
-            return group(
-              `b-focus-${position}`,
-              `Focus area ${position} positions`,
-              <FocusAreaName
-                key={`${position}:${name}`}
-                position={position}
-                name={name}
-                readOnly={locked}
-                onRename={(n) => onRename(position, n)}
-              />,
-              slotsForFocusArea(position),
-            );
-          })}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Focus grid (B6–B14, ranked left to right, then top to bottom)
+              </div>
+              {tallyHead(tally(FOCUS_SLOTS))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {POSITIONS.map((position) => {
+                const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
+                return (
+                  <FocusAreaName
+                    key={`${position}:${name}`}
+                    position={position}
+                    name={name}
+                    readOnly={locked}
+                    onRename={(n) => onRename(position, n)}
+                  />
+                );
+              })}
+            </div>
+            <div aria-label="Focus grid" role="list" className="flex flex-col gap-2">
+              {gridRows.map((cells, r) => (
+                <ul key={r} aria-label={`Focus grid row ${r + 1}`} className="grid grid-cols-3 gap-2">
+                  {cells.map((slot) => lane(slot, true))}
+                </ul>
+              ))}
+            </div>
+            <p className="text-xs text-ink-muted">
+              {POSITIONS.map((p) => `Focus area ${p}: ${slotsForFocusArea(p).join(", ")}`).join(" · ")}
+            </p>
+          </div>
         </Column>
 
         <Column id="C" hint={hintFor(columnDropId("C"))} usage={`${cRows.length} ${cRows.length === 1 ? "item" : "items"}`}>
-          <ul aria-label="C items" className="flex flex-col gap-2">
-            {cRows.map((item) => (
-              <CRow key={item.id} item={item} locked={locked} hint={hintFor(cardDropId(item.id))} onToggleDone={onToggleDone} onEdit={onEdit} />
-            ))}
-          </ul>
+          {cardList(
+            cRows,
+            (item) => (
+              <CRow
+                key={item.id}
+                item={item}
+                locked={locked}
+                categories={categories}
+                dim={dimmed(item)}
+                hint={hintFor(cardDropId(item.id))}
+                onToggleDone={onToggleDone}
+                onEdit={onEdit}
+              />
+            ),
+            "C items",
+          )}
           {cRows.length === 0 && (
             <p className="rounded-lg border border-dashed border-line px-3 py-4 text-sm text-ink-muted">
               Nothing here. Items without a position land in this column; drop a card here to unschedule it.
@@ -285,11 +370,13 @@ export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onE
               Finished items collect here. Drop a card here to mark it done; drag one out to reopen it.
             </p>
           ) : (
-            <ul aria-label="Done items" className="flex flex-col gap-2">
-              {dRows.map((item) => (
-                <Card key={item.id} item={item} badge={item.code ?? "C"} locked={locked} onToggleDone={onToggleDone} onEdit={onEdit} />
-              ))}
-            </ul>
+            cardList(
+              dRows,
+              (item) => (
+                <Card key={item.id} item={item} badge={item.code ?? "C"} locked={locked} categories={categories} dim={dimmed(item)} onToggleDone={onToggleDone} onEdit={onEdit} />
+              ),
+              "Done items",
+            )
           )}
         </Column>
       </div>
@@ -305,6 +392,24 @@ export function Board({ rows, week, locked, onMove, onBlocked, onToggleDone, onE
       </DragOverlay>
     </DndContext>
   );
+}
+
+// ---------- grouping ----------
+
+/** Position of a subcategory in the settings list (unknown ids after it); no subcategory sorts last. */
+function groupKey(item: Item, categories: readonly CategoryDef[]): string {
+  if (item.category === null) return "~none";
+  const i = categories.findIndex((c) => c.id === item.category);
+  return i < 0 ? `~~${item.category}` : String(i).padStart(4, "0");
+}
+
+/** With grouping on, cards are ordered by subcategory (stable inside a group, so rank order holds). */
+function displayOrder(list: Item[], categories: readonly CategoryDef[], groupBy: boolean): Item[] {
+  if (!groupBy) return list;
+  return list
+    .map((item, i) => ({ item, i, key: groupKey(item, categories) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i))
+    .map((x) => x.item);
 }
 
 // ---------- pieces ----------
@@ -358,78 +463,93 @@ function Lane({ slot, hint, children }: { slot: Slot; hint?: "ok" | "blocked"; c
   );
 }
 
-/** A positioned or done card: draggable by touch (long-press), mouse, or the handle with the keyboard. */
-function Card({
-  item,
-  badge,
-  locked,
-  onToggleDone,
-  onEdit,
-}: {
+type CardProps = {
   item: Item;
   badge: string;
   locked: boolean;
+  /** A narrow cell of the focus grid: the card stacks its parts. */
+  compact?: boolean;
+  categories: CategoryDef[];
+  /** Outside the current subcategory filter. */
+  dim?: boolean;
   onToggleDone: (item: Item, done: boolean) => void;
   onEdit: (item: Item) => void;
-}) {
-  const drag = useDraggable({ id: item.id, disabled: locked });
-  return (
-    <CardShell item={item} badge={badge} locked={locked} drag={drag} onToggleDone={onToggleDone} onEdit={onEdit} />
-  );
+};
+
+/** A positioned or done card: draggable by touch (long-press), mouse, or the handle with the keyboard. */
+function Card(props: CardProps) {
+  const drag = useDraggable({ id: props.item.id, disabled: props.locked });
+  return <CardShell {...props} drag={drag} />;
 }
 
 /** A C card: draggable, and also a drop target (dropping on it inserts before it). */
-function CRow({
-  item,
-  locked,
-  hint,
-  onToggleDone,
-  onEdit,
-}: {
-  item: Item;
-  locked: boolean;
-  hint?: "ok" | "blocked";
-  onToggleDone: (item: Item, done: boolean) => void;
-  onEdit: (item: Item) => void;
-}) {
-  const drag = useDraggable({ id: item.id, disabled: locked });
-  const { setNodeRef: setDropRef } = useDroppable({ id: cardDropId(item.id) });
-  return (
-    <CardShell
-      item={item}
-      badge="C"
-      locked={locked}
-      drag={drag}
-      dropRef={setDropRef}
-      hint={hint}
-      onToggleDone={onToggleDone}
-      onEdit={onEdit}
-    />
-  );
+function CRow({ hint, ...props }: Omit<CardProps, "badge"> & { hint?: "ok" | "blocked" }) {
+  const drag = useDraggable({ id: props.item.id, disabled: props.locked });
+  const { setNodeRef: setDropRef } = useDroppable({ id: cardDropId(props.item.id) });
+  return <CardShell {...props} badge="C" drag={drag} dropRef={setDropRef} hint={hint} />;
 }
 
 function CardShell({
   item,
   badge,
   locked,
+  compact = false,
+  categories,
+  dim = false,
   drag,
   dropRef,
   hint,
   onToggleDone,
   onEdit,
-}: {
-  item: Item;
-  badge: string;
-  locked: boolean;
+}: CardProps & {
   drag: ReturnType<typeof useDraggable>;
   dropRef?: (el: HTMLElement | null) => void;
   hint?: "ok" | "blocked";
-  onToggleDone: (item: Item, done: boolean) => void;
-  onEdit: (item: Item) => void;
 }) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = drag;
   const done = item.status === "done";
   const carried = carriedLabel(item);
+  const def = item.category === null ? null : categories.find((c) => c.id === item.category);
+  const subcategory =
+    item.category === null ? null : `${def?.label ?? item.category}${def?.retired ? " (retired)" : ""}`;
+  const handle = locked ? null : (
+    <button
+      type="button"
+      ref={setActivatorNodeRef}
+      {...listeners}
+      {...attributes}
+      aria-label={`Pick up ${item.title} from ${badge}`}
+      className="flex min-h-11 min-w-9 shrink-0 cursor-grab items-center justify-center rounded-lg text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      ⠿
+    </button>
+  );
+  const checkbox = (
+    <Checkbox
+      label={<span className="sr-only">Mark done: {item.title}</span>}
+      checked={done}
+      disabled={locked}
+      onChange={(e) => onToggleDone(item, e.target.checked)}
+    />
+  );
+  const body = (
+    <span className={`flex min-w-0 flex-1 flex-col py-1 text-sm ${done ? "line-through opacity-60" : ""}`}>
+      <span className="break-words font-medium">{item.title}</span>
+      {item.sub && <span className="break-words text-xs text-ink-muted">{item.sub}</span>}
+      <span className="text-xs text-ink-muted">{meta(item)}</span>
+    </span>
+  );
+  const chips = (
+    <>
+      {subcategory && <Chip className="shrink-0" data-testid="subcategory-chip">{subcategory}</Chip>}
+      {carried && <Chip className="shrink-0">{carried}</Chip>}
+    </>
+  );
+  const edit = locked ? null : (
+    <Button variant="ghost" onClick={() => onEdit(item)} aria-label={`Edit: ${item.title}`}>
+      Edit
+    </Button>
+  );
   return (
     <li
       ref={(el) => {
@@ -438,41 +558,30 @@ function CardShell({
       }}
       {...listeners}
       aria-label={`${badge}: ${item.title}${done ? " (done)" : ""}`}
-      className={`flex select-none items-center gap-1 rounded-lg border border-line bg-surface py-1 pl-1 pr-2 [-webkit-touch-callout:none] ${
-        isDragging ? "opacity-40" : ""
-      } ${hint ? HINT[hint] : ""}`}
+      className={`select-none rounded-lg border border-line bg-surface [-webkit-touch-callout:none] ${
+        compact ? "flex min-h-20 flex-col gap-1 p-1" : "flex items-center gap-1 py-1 pl-1 pr-2"
+      } ${isDragging ? "opacity-40" : ""} ${dim ? "opacity-40" : ""} ${hint ? HINT[hint] : ""}`}
     >
-      {locked ? (
-        <span className="w-2 shrink-0" />
+      {compact ? (
+        <>
+          <div className="flex items-center justify-between">
+            {handle ?? <span className="w-2" />}
+            <span className="text-xs font-semibold text-ink-muted">{badge}</span>
+            {checkbox}
+          </div>
+          {body}
+          <div className="flex flex-wrap items-center gap-1">{chips}</div>
+          {edit}
+        </>
       ) : (
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          {...listeners}
-          {...attributes}
-          aria-label={`Pick up ${item.title} from ${badge}`}
-          className="flex min-h-11 min-w-9 shrink-0 cursor-grab items-center justify-center rounded-lg text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          ⠿
-        </button>
-      )}
-      <Checkbox
-        label={<span className="sr-only">Mark done: {item.title}</span>}
-        checked={done}
-        disabled={locked}
-        onChange={(e) => onToggleDone(item, e.target.checked)}
-      />
-      <span className="w-7 shrink-0 text-xs font-semibold text-ink-muted">{badge}</span>
-      <span className={`flex min-w-0 flex-1 flex-col py-1 text-sm ${done ? "line-through opacity-60" : ""}`}>
-        <span className="break-words font-medium">{item.title}</span>
-        {item.sub && <span className="text-xs text-ink-muted">{item.sub}</span>}
-        <span className="text-xs text-ink-muted">{meta(item)}</span>
-      </span>
-      {carried && <Chip className="shrink-0">{carried}</Chip>}
-      {!locked && (
-        <Button variant="ghost" onClick={() => onEdit(item)} aria-label={`Edit: ${item.title}`}>
-          Edit
-        </Button>
+        <>
+          {handle ?? <span className="w-2 shrink-0" />}
+          {checkbox}
+          <span className="w-7 shrink-0 text-xs font-semibold text-ink-muted">{badge}</span>
+          {body}
+          {chips}
+          {edit}
+        </>
       )}
     </li>
   );

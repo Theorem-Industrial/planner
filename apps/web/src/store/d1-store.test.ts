@@ -50,7 +50,7 @@ describe("D1 schema (migrations/)", () => {
     const cols = async (t: string) =>
       (await db.prepare(`PRAGMA table_info(${t})`).all<{ name: string }>()).results.map((r) => r.name);
     expect(await cols("items")).toEqual(
-      expect.arrayContaining(["id", "week_id", "code", "title", "sub", "org", "due_date", "status", "key_result_id", "carried_from", "updated_at", "rank"]),
+      expect.arrayContaining(["id", "week_id", "title", "sub", "org", "due_date", "status", "key_result_id", "carried_from", "updated_at", "rank", "lane", "category"]),
     );
     expect(await cols("weeks")).toEqual(
       expect.arrayContaining(["id", "start_date", "end_date", "status", "closed_at"]),
@@ -58,6 +58,46 @@ describe("D1 schema (migrations/)", () => {
     expect(await cols("week_snapshots")).toEqual(
       expect.arrayContaining(["week_id", "signal_pct", "counts", "closed_at", "corrected_at"]),
     );
+  });
+
+  it("derives the slot label from lane and rank: there is no stored code column", async () => {
+    const { db } = await local();
+    const cols = (await db.prepare("PRAGMA table_info(items)").all<{ name: string }>()).results.map((r) => r.name);
+    expect(cols).not.toContain("code");
+    expect(cols).toEqual(expect.arrayContaining(["lane", "rank", "category"]));
+  });
+
+  it("seeds the subcategory list in settings, in order", async () => {
+    // reset() empties settings between contract tests, so apply the seed statement itself to a clean row.
+    const d1 = await local();
+    await d1.reset();
+    const seed = migrationStatements().find((s) => s.includes("INSERT OR IGNORE INTO settings"))!;
+    await d1.db.prepare(seed).all();
+    const row = await d1.db.prepare("SELECT value FROM settings WHERE key = 'categories'").first<{ value: string }>();
+    expect((JSON.parse(row!.value) as Array<{ id: string }>).map((c) => c.id)).toEqual([
+      "fundraising", "executive", "finance", "sales", "product", "family", "self",
+    ]);
+    expect((await createD1Store(d1.db).listCategories()).map((c) => c.label)).toContain("Fundraising");
+    await d1.reset();
+  });
+
+  it("stores lane and rank, and reads the label back from them", async () => {
+    const d1 = await local();
+    await d1.reset();
+    const store = createD1Store(d1.db);
+    await store.startWeek("2026-11-08");
+    const a = await store.createItem({ title: "a", org: "truda", sunday: "2026-11-08" });
+    const b = await store.createItem({ title: "b", org: "truda", sunday: "2026-11-08" });
+    if (!a.ok || !b.ok) throw new Error("setup");
+    await store.moveItem("2026-11-08", a.value.id, { to: "B6" });
+    await store.moveItem("2026-11-08", b.value.id, { to: "B6" }); // b goes above a
+    const rows = await d1.db.prepare("SELECT title, lane, rank FROM items ORDER BY title").all<{ title: string; lane: string; rank: number }>();
+    expect(rows.results).toEqual([
+      { title: "a", lane: "b_focus", rank: 2 },
+      { title: "b", lane: "b_focus", rank: 1 },
+    ]);
+    expect((await store.getItem(a.value.id))!.code).toBe("B7");
+    expect((await store.getItem(b.value.id))!.code).toBe("B6");
   });
 
   it("enforces foreign keys and value checks", async () => {
@@ -78,8 +118,8 @@ describe("D1 schema (migrations/)", () => {
 
   it("splits the migrations into plain statements", () => {
     const stmts = migrationStatements();
-    expect(stmts.length).toBeGreaterThanOrEqual(11); // 0001 plus 0002_item_rank
-    expect(stmts.every((s) => /^(CREATE|ALTER|DROP|INSERT)/i.test(s))).toBe(true);
+    expect(stmts.length).toBeGreaterThanOrEqual(15); // 0001 plus 0002
+    expect(stmts.every((s) => /^(CREATE|ALTER|DROP|INSERT|UPDATE)/i.test(s))).toBe(true);
   });
 });
 
