@@ -129,10 +129,14 @@ export class MemoryStore implements PlannerStore {
     if (input.due_date != null && !isoDateSchema.safeParse(input.due_date).success) {
       return invalid("Due date must be YYYY-MM-DD");
     }
-    const { item, events } = domainCreateItem(
+    const week = input.sunday === undefined ? null : this.weeks.find((w) => w.start_date === input.sunday);
+    if (input.sunday !== undefined && !week) return err({ code: "week_not_found", start_date: input.sunday });
+    const created = domainCreateItem(
       { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date },
       this.ctx(),
     );
+    const { events } = created;
+    const item = week ? { ...created.item, week_id: week.id } : created.item;
     this.items.push(item);
     this.events.push(...events);
     return ok(copy(item));
@@ -200,6 +204,7 @@ export class MemoryStore implements PlannerStore {
       if (filter.org && i.org !== filter.org) return false;
       if (filter.priority && i.priority !== filter.priority) return false;
       if (filter.status && i.status !== filter.status) return false;
+      if (filter.week_id !== undefined && i.week_id !== filter.week_id) return false;
       if (filter.no_due_date && i.due_date !== null) return false;
       if (filter.due_from !== undefined) {
         if (i.due_date === null || compareDates(i.due_date, filter.due_from) < 0) return false;

@@ -195,6 +195,21 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(await ids({ org: "truda", status: "open" })).toEqual([a.id]);
       });
 
+      it("creates an item straight into a started week as a C row, and lists a week's rows", async () => {
+        const week = value(await store.startWeek(W1)).week;
+        const inWeek = value(await store.createItem({ title: "in week", org: "truda", sunday: W1 }));
+        const backlog = await mk("backlog");
+        expect(inWeek).toMatchObject({ week_id: week.id, code: null, priority: "C" });
+        expect(backlog.week_id).toBeNull();
+        expect((await store.listItems({ week_id: week.id })).map((i) => i.id)).toEqual([inWeek.id]);
+        expect((await store.getWeek(W1))!.assignments).toEqual([]);
+        // It can then take a slot in that week.
+        value(await store.assignSlot(W1, "B6", inWeek.id));
+        expect(await store.getItem(inWeek.id)).toMatchObject({ week_id: week.id, code: "B6", priority: "B" });
+        expect(errorOf(await store.createItem({ title: "x", org: "truda", sunday: W2 })).code).toBe("week_not_found");
+        expect(await store.listItems({ week_id: "nope" })).toEqual([]);
+      });
+
       it("lists events for all items oldest first", async () => {
         const a = await mk("a");
         clock.set("2026-11-09T10:00:00.000Z");

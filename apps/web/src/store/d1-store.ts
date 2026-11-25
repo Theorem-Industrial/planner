@@ -195,10 +195,14 @@ export class D1Store implements PlannerStore {
     if (input.due_date != null && !isoDateSchema.safeParse(input.due_date).success) {
       return invalid("Due date must be YYYY-MM-DD");
     }
-    const { item, events } = domainCreateItem(
+    const week = input.sunday === undefined ? null : await this.weekByStart(input.sunday);
+    if (input.sunday !== undefined && !week) return err({ code: "week_not_found", start_date: input.sunday });
+    const created = domainCreateItem(
       { title: input.title, sub: input.sub, org: input.org, notes: input.notes, due_date: input.due_date },
       this.ctx(),
     );
+    const { events } = created;
+    const item = week ? { ...created.item, week_id: week.id } : created.item;
     await this.db.batch([this.upsertItem(item), ...events.map((e) => this.insertEvent(e))]);
     return ok(item);
   }
@@ -269,6 +273,7 @@ export class D1Store implements PlannerStore {
     if (filter.org) add("org = ?", filter.org);
     if (filter.priority) add("priority = ?", filter.priority);
     if (filter.status) add("status = ?", filter.status);
+    if (filter.week_id !== undefined) add("week_id = ?", filter.week_id);
     if (filter.no_due_date) add("due_date IS NULL");
     if (filter.due_from !== undefined) add("due_date IS NOT NULL AND due_date >= ?", filter.due_from);
     if (filter.due_to !== undefined) add("due_date IS NOT NULL AND due_date <= ?", filter.due_to);

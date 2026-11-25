@@ -42,6 +42,8 @@ export type NewItemInput = {
   sub?: string;
   notes?: string;
   due_date?: string | null;
+  /** Start date (Sunday) of an existing week to put the new item in as a C row; omit for a backlog item with no week. */
+  sunday?: string;
 };
 
 /**
@@ -61,6 +63,8 @@ export type ItemFilter = {
   org?: OrgId;
   priority?: Priority;
   status?: ItemStatus;
+  /** Only rows of this week (by week id). */
+  week_id?: string;
   /** Inclusive bounds on `due_date`. Items without a date never match a bound. */
   due_from?: string;
   due_to?: string;

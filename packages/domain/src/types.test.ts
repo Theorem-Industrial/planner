@@ -4,7 +4,6 @@ import {
   objectiveSchema,
   weekSnapshotSchema,
   SLOTS,
-  dayPlanSchema,
   itemEventSchema,
   itemSchema,
   slotAssignmentSchema,
@@ -119,30 +118,6 @@ describe("objectiveSchema, keyResultSchema, weekSnapshotSchema", () => {
     expect(weekSnapshotSchema.safeParse({ ...w, signal_pct: null }).success).toBe(true);
     expect(weekSnapshotSchema.safeParse({ ...w, signal_pct: 101 }).success).toBe(false);
     expect(weekSnapshotSchema.safeParse({ ...w, counts: { ...counts, A: { done: -1, total: 2 } } }).success).toBe(false);
-  });
-});
-
-describe("dayPlanSchema", () => {
-  const plan = {
-    date: "2026-11-12",
-    status: "draft",
-    entries: [
-      { position: 1, item_id: "i1", text: null, done: false },
-      { position: 2, item_id: null, text: "Call bank", done: true },
-    ],
-  };
-  it("accepts item and free-text entries", () => {
-    expect(dayPlanSchema.safeParse(plan).success).toBe(true);
-  });
-  it("rejects an entry with both or neither of item and text", () => {
-    const both = { position: 3, item_id: "i2", text: "x", done: false };
-    const neither = { position: 3, item_id: null, text: null, done: false };
-    expect(dayPlanSchema.safeParse({ ...plan, entries: [both] }).success).toBe(false);
-    expect(dayPlanSchema.safeParse({ ...plan, entries: [neither] }).success).toBe(false);
-  });
-  it("rejects duplicate positions and a bad status", () => {
-    expect(dayPlanSchema.safeParse({ ...plan, entries: [plan.entries[0], plan.entries[0]] }).success).toBe(false);
-    expect(dayPlanSchema.safeParse({ ...plan, status: "done" }).success).toBe(false);
   });
 });
 

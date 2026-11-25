@@ -48,9 +48,6 @@ export const FOCUS_AREA_POSITIONS = [1, 2, 3] as const;
 export const focusAreaPositionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 export type FocusAreaPosition = z.infer<typeof focusAreaPositionSchema>;
 
-export const topPositionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-export type TopPosition = z.infer<typeof topPositionSchema>;
-
 // ---------- Item ----------
 
 export const itemSchema = z.object({
@@ -172,31 +169,6 @@ export const weekSnapshotSchema = z.object({
   corrected_at: timestampSchema.nullable(),
 });
 export type WeekSnapshot = z.infer<typeof weekSnapshotSchema>;
-
-// ---------- DayPlan ----------
-
-export const DAY_PLAN_STATUSES = ["draft", "confirmed"] as const;
-export const dayPlanStatusSchema = z.enum(DAY_PLAN_STATUSES);
-export type DayPlanStatus = z.infer<typeof dayPlanStatusSchema>;
-
-/** A top-3 entry points at an item, or is free text. Exactly one of the two. */
-export const dayPlanEntrySchema = z.union([
-  z.object({ position: topPositionSchema, item_id: idSchema, text: z.null(), done: z.boolean() }),
-  z.object({ position: topPositionSchema, item_id: z.null(), text: z.string().trim().min(1), done: z.boolean() }),
-]);
-export type DayPlanEntry = z.infer<typeof dayPlanEntrySchema>;
-
-export const dayPlanSchema = z.object({
-  date: isoDateSchema,
-  status: dayPlanStatusSchema,
-  entries: z
-    .array(dayPlanEntrySchema)
-    .max(3)
-    .refine((es) => new Set(es.map((e) => e.position)).size === es.length, {
-      message: "Top-3 positions must be unique",
-    }),
-});
-export type DayPlan = z.infer<typeof dayPlanSchema>;
 
 // ---------- ItemEvent ----------
 

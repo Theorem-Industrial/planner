@@ -129,3 +129,14 @@ export function applyPriorityChanges(
   });
   return { items: next, events };
 }
+
+/**
+ * The rows that stand for work still to do across all weeks: every row except
+ * the old rows that a newer carried row has replaced. Carry-over leaves the old
+ * row open in its closed week (history), so a cross-week list must hide it or
+ * the same task would show once per week it was carried.
+ */
+export function currentRows(items: readonly Item[]): Item[] {
+  const replaced = new Set(items.map((i) => i.carried_from).filter((id): id is string => id !== null));
+  return items.filter((i) => !replaced.has(i.id));
+}

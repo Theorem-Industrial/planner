@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DomainContext } from "./events";
-import { applyPriorityChanges, createItem, editItem, setStatus, setDueDate } from "./items";
+import { applyPriorityChanges, createItem, currentRows, editItem, setStatus, setDueDate } from "./items";
 import { itemEventSchema, itemSchema, type Item } from "./types";
 
 const T0 = "2026-11-09T09:00:00.000Z";
@@ -171,5 +171,19 @@ describe("applyPriorityChanges", () => {
     expect(events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
       ["a", "priority_changed", "A", "C"],
     ]);
+  });
+});
+
+describe("currentRows", () => {
+  const row = (id: string, carried_from: string | null = null): Item => item({ id, carried_from });
+  it("hides an old row once a carried row replaces it, whatever week it is in", () => {
+    const rows = [row("a"), row("b", "a"), row("c", "b"), row("solo")];
+    expect(currentRows(rows).map((i) => i.id)).toEqual(["c", "solo"]);
+  });
+  it("keeps everything when nothing was carried, and does not mutate", () => {
+    const rows = [row("a"), row("b")];
+    const copy = structuredClone(rows);
+    expect(currentRows(rows)).toEqual(rows);
+    expect(rows).toEqual(copy);
   });
 });
