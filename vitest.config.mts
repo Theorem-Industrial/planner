@@ -6,14 +6,19 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      // `@/…` is the web app's src folder.
+      "@": fileURLToPath(new URL("./apps/web/src", import.meta.url)),
     },
   },
   test: {
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}", "app/**/*.test.{ts,tsx}"],
-    exclude: ["node_modules", "attic", ".next"],
+    include: [
+      "packages/*/src/**/*.test.{ts,tsx}",
+      "apps/*/src/**/*.test.{ts,tsx}",
+      "apps/*/app/**/*.test.{ts,tsx}",
+    ],
+    exclude: ["**/node_modules/**", "attic", "**/.next/**", "**/.open-next/**"],
   },
 });

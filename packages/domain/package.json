@@ -1,0 +1,17 @@
+{
+  "name": "@planner/domain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure TypeScript: types, dates, slot rules, carry-over, signal, quick-add, the PlannerStore interface, the memory store and the contract suite. No I/O.",
+  "exports": {
+    "./store/*": "./src/store/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "chrono-node": "^2.10.3",
+    "zod": "^4.6.7"
+  }
+}

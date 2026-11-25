@@ -19,3 +19,9 @@ Newest last. `docs/DIRECTIVES.md` is the source of truth; this file records deci
 - **Decision rule (DIRECTIVES §1):** if it passes, keep Next. If not, static SPA plus a thin API Worker (Hono or similar). If still blocked, Workers Paid ($5/month) is acceptable.
 - **Decision:** keep Next.js, provisionally.
 - **Revisit:** re-measure CPU per request against D1 at the end of P2g. If it exceeds the 10 ms Free limit, revisit this decision using the rule above.
+
+## 2026-11-25 — Repo layout: one Worker, pnpm workspace (P2f)
+
+- **Layout:** `packages/domain` (pure TypeScript, no I/O: types, dates, slot rules, carry-over, signal, quick-add, the `PlannerStore` interface, the memory store and the contract suite), `apps/web` (the Next.js app plus the file store and `getStore`, which need Node), `apps/api` (API handler code, placeholder until P6), `migrations/` (D1, from P2g).
+- **Why one Worker:** Next.js stays (P1 provisional decision) and OpenNext already produces one Worker that serves pages, static assets and route handlers, so the JSON API is mounted from a Next route handler in `apps/web` and `apps/api` is a code folder, not a second deployable. A separate API Worker would add a second deploy, a second Access policy and a service binding for no gain on the Free plan, and it can still be split out later because the API code is already isolated. The domain package ships TypeScript source (`exports` point at `src/*.ts`) and Next compiles it through `transpilePackages`, so there is no build step to keep in sync. The memory store and contract suite live in the domain package so the future `d1-store.ts` is tested against the same suite; the file store stays in the web app because it uses Node `fs`.
+- **Check:** the OpenNext dry run after the move is 6522 KiB uncompressed / 1341.83 KiB gzip, unchanged from the P1 measurement (Workers Free limit: 64 MiB uncompressed).

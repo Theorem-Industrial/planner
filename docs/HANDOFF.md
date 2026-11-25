@@ -85,3 +85,13 @@
 - Nav is Summary | Calendar | Weekly Focus | All Tasks. DIRECTIVES §3 rewritten (3a Summary, 3b Calendar, 3c Weekly Focus, 3d All Tasks, 3e design rules); `board_check` removed from the §5 weeks model; P4/P5 rewritten, P9 (Calendar views) added after P8, `board_check` removal added to P2g and a note to P7. No code changed.
 - **Open, needs your call before P2g:** the §5 D1 schema has no day-plan table, but the store interface and contract suite still have day plans (`getDayPlan` and friends). The D1 store can't pass the contract suite with them. Proposal: remove the day-plan methods, types and contract cases in P2g together with `board_check`, and let P4 delete the Day/Review UI and `dayTop3Share`. Not changed.
 - **Open:** DIRECTIVES no longer says which tab opens first; I left Summary as the first tab and Weekly Focus opening on the current week. Say if the app should open on Weekly Focus instead.
+
+## P2f done: repo restructure (2026-11-25)
+- `packages/domain` (`@planner/domain`): all of the old `src/domain` plus the store interface, memory store and contract suite (`src/store/`). `apps/web` (`@planner/web`): Next app, `src/features`, `src/ui`, file store and `getStore()`. `apps/api` and `migrations/` hold a README each (placeholders for P6 and P2g). Files were moved with `git mv`, so history follows them; no behaviour changed.
+- **One Worker:** the API will be a Next route handler in `apps/web` calling code in `apps/api`. Reasoning in `docs/DECISIONS.md`.
+- **Commands (from the repo root):** `pnpm lint`, `pnpm typecheck` (runs in every package), `pnpm test` (447 tests, one Vitest config for the whole repo), `pnpm build` (Next), `pnpm cf:build`. All pass.
+- **OpenNext dry run** via `scripts/deploy-next-test.sh` (answered `n`, nothing deployed): 6522 KiB / 1341.83 KiB gzip, same as P1. The script now runs from `apps/web`; `wrangler.jsonc`, `open-next.config.ts` and `.open-next/` live there.
+- Imports: `@planner/domain/...` for the domain package, `@/...` for `apps/web/src`. Root `pnpm-workspace.yaml` lists `apps/*` and `packages/*` (and keeps the esbuild/workerd build approval). Root `eslint.config.mjs` sets `settings.next.rootDir` to `apps/web/`.
+- `docs/ARCHITECTURE.md` rewritten to match DIRECTIVES and this layout.
+- **Proposed edits to files I can't touch:** `CLAUDE.md` still names `src/domain/` and `src/store/` and the old env section; update to `packages/domain/` and `apps/web/src/store/`. `scripts/run-tasks.sh` needs no change (it runs root `pnpm lint/typecheck/test`).
+- Not started: P2g.
