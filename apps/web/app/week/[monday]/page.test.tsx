@@ -60,7 +60,7 @@ describe("Weekly Focus page", () => {
     await store.updateItem(done.value.id, { status: "done" });
 
     render(await page(THIS));
-    expect(screen.getByRole("button", { name: /^A1: Unfinished A/ })).toHaveTextContent("Carried · 1 week");
+    expect(screen.getByRole("listitem", { name: /^A1: Unfinished A/ })).toHaveTextContent("Carried · 1 week");
     expect(screen.getByRole("button", { name: /^A2: empty/ })).toBeInTheDocument();
     // The old row stays in its own week, still open.
     expect((await store.getItem(made.value.id))!.week_id).not.toBe((await store.getWeek(THIS))!.week.id);

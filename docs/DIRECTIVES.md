@@ -59,6 +59,8 @@ A view switcher, quick to toggle: **month, week, day**. Shows items that have a 
 
 ### 3c. Weekly Focus
 
+> **Amended 2026-11-25 (P4b):** the tables below are shown as a kanban board with four columns, A, B, C and Done; see `docs/DECISIONS.md`. The data, rules, header cards, week picker and read-only behaviour are unchanged.
+
 The old Week page minus the calendar. The page always opens on the CURRENT week (today's date, America/Chicago). Weeks start Sunday.
 
 **Header, two cards:**

@@ -139,3 +139,23 @@ Local only; not deployed. Tests 483, lint, typecheck, `pnpm build` and the OpenN
 - Gaps listed in DECISIONS (snapshots/`corrected_at` need P6; early next-week carry-over wrinkle; OKR card and Summary/Calendar are placeholders).
 - Removed Day and Review screens and the top-3 code are in `attic/removed-v1/`.
 - Not started: P5.
+
+## P4b done: Weekly Focus kanban board (2026-11-25)
+Local only; not deployed. 555 tests, lint, typecheck, `pnpm build` and the OpenNext dry run pass (6400 KiB / 1311 KiB gzip). Decisions are in DECISIONS ("Weekly Focus is a kanban board"). **Apply the new migration (`scripts/apply-migrations.sh`) before deploying**: it adds `items.rank`.
+
+**What to click** (`pnpm dev`, http://localhost:3000/week):
+1. **Columns:** A (A1–A4), B (Connections B1–B5, then three focus areas), C, Done. On a phone they stack. Each group shows done / total; A and B show "n / 4" and "n / 14 positions used".
+2. **Add** a few items (A1–A2 business, A3–A4 personal, some B, some C). Empty positions are dashed buttons: click one to pick an item for it.
+3. **Reorder:** drag a card (mouse: grab anywhere on the card or the ⠿ handle, move a few pixels) onto another position in the same column: the two cards swap. Dragging a personal card into A1 is refused with a message; a taken position in another column is refused ("A1 is taken by …"). Drop on the column background to use the first free suitable position; a full column says so.
+4. **Between columns:** drag a card from C into A or B, from A to B, back to C (it becomes C and lands where you drop it: on a C card = before it, on the column = last), and onto Done (marks it done; a done A item still counts toward the signal and its position stays taken, shown greyed in the lane). Drag a card out of Done to reopen it.
+5. **C order:** drag C cards up and down; reload: the order stays.
+6. **Keyboard:** Tab to a card's ⠿ handle, Space to pick up, arrow keys to choose a position (A positions, B positions, C cards, the C column, Done), Space to drop, Escape cancels.
+7. **Touch (iPhone):** press and hold a card for about a quarter second until it lifts, then drag; swiping normally scrolls the page. Near the screen edge the page auto-scrolls. I could not test this on a real iPhone: please try it and tell me if the delay feels wrong (it is `BOARD_SENSOR_OPTIONS` in `board.tsx`).
+8. **Past weeks:** read only (no handles, no drops) until "Edit this week".
+
+**Notes**
+- The old "click an occupied row to open Move to…" is gone; empty positions still open the assign sheet. Use drag or the keyboard to move cards.
+- Done cards are ordered newest first and cannot be hand-ordered.
+- Not changed: carry-over timing, the OKR card placeholder, snapshots (P6).
+- Found while working: local `.wrangler/` state had been committed in earlier commits; now untracked and ignored (history unchanged, nothing was pushed).
+- Not started: P5.

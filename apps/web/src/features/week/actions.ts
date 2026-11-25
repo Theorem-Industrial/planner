@@ -143,3 +143,30 @@ export async function setDoneAction(input: unknown): Promise<WeekActionOutcome> 
   if (!r.ok) return fail(describeError(r.error));
   return outcomeFor(store, p.data.sunday, null);
 }
+
+const moveInput = z.object({
+  ...base,
+  id: idSchema,
+  /** A slot, or "C" for no slot; omit to keep the slot. */
+  to: z.union([slotSchema, z.literal("C")]).optional(),
+  /** Position among the C rows when `to` is "C". */
+  index: z.number().int().min(0).optional(),
+  done: z.boolean().optional(),
+});
+
+/**
+ * Server action: one drag on the Weekly Focus board. Moves the row to a position
+ * (swapping with the occupant in the same column), to C at an index, and/or
+ * marks it done or open. Refuses a drop on a taken position in another column.
+ */
+export async function moveItemAction(input: unknown): Promise<WeekActionOutcome> {
+  const p = moveInput.safeParse(input);
+  if (!p.success) return fail(z.prettifyError(p.error));
+  const store = getStore();
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
+  const { sunday, id, to, index, done } = p.data;
+  const r = await store.moveItem(sunday, id, { to, index, done });
+  if (!r.ok) return fail(describeError(r.error));
+  return outcomeFor(store, sunday, null);
+}

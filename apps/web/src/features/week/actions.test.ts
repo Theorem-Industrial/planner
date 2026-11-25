@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getStore } from "@/store";
-import { addItemAction, assignSlotAction, clearSlotAction, renameFocusAreaAction, setDoneAction } from "./actions";
+import {
+  addItemAction,
+  assignSlotAction,
+  clearSlotAction,
+  moveItemAction,
+  renameFocusAreaAction,
+  setDoneAction,
+} from "./actions";
 import { dueLabel, rangeLabel, shortDay } from "./format";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -87,6 +94,51 @@ describe("week server actions", () => {
     expect(cleared.items!.every((i) => i.code === null)).toBe(true);
   });
 
+  it("moves a card: to a position, swapping in the same column, to C at an index, and to done", async () => {
+    const a = await addItemAction({ sunday: THIS, title: "first", org: "truda", slot: "A1" });
+    const b = await addItemAction({ sunday: THIS, title: "second", org: "theorem", slot: "A2" });
+    if (!a.ok || !b.ok) throw new Error("setup");
+    const first = a.items![0]!;
+    const swapped = await moveItemAction({ sunday: THIS, id: first.id, to: "A2" });
+    if (!swapped.ok) throw new Error(swapped.message);
+    expect(swapped.items!.map((i) => [i.title, i.code])).toEqual([["first", "A2"], ["second", "A1"]]);
+    expect(swapped.displacedId).toBeNull();
+
+    const toC = await moveItemAction({ sunday: THIS, id: first.id, to: "C", index: 0 });
+    if (!toC.ok) throw new Error(toC.message);
+    expect(toC.items!.find((i) => i.id === first.id)).toMatchObject({ code: null, priority: "C", rank: 1 });
+
+    const done = await moveItemAction({ sunday: THIS, id: first.id, done: true });
+    if (!done.ok) throw new Error(done.message);
+    expect(done.items!.find((i) => i.id === first.id)).toMatchObject({ status: "done" });
+  });
+
+  it("refuses a drop on a taken position in another column, and a rule break, with a message", async () => {
+    const a = await addItemAction({ sunday: THIS, title: "held", org: "truda", slot: "A1" });
+    const c = await addItemAction({ sunday: THIS, title: "loose", org: "truda" });
+    const p = await addItemAction({ sunday: THIS, title: "personal loose", org: "personal" });
+    if (!a.ok || !c.ok || !p.ok) throw new Error("setup");
+    const loose = p.items!.find((i) => i.title === "loose")!;
+    const personal = p.items!.find((i) => i.title === "personal loose")!;
+    expect(await moveItemAction({ sunday: THIS, id: loose.id, to: "A1" })).toEqual({
+      ok: false,
+      message: "A1 is already taken. Drop on the column to use a free position, or move that item first.",
+    });
+    expect(await moveItemAction({ sunday: THIS, id: personal.id, to: "A2" })).toEqual({
+      ok: false,
+      message: "A2 only takes business items, and this one is personal.",
+    });
+    expect((await getStore().getItem(loose.id))!.code).toBeNull();
+    expect((await getStore().getItem(personal.id))!.code).toBeNull();
+  });
+
+  it("validates the move input", async () => {
+    expect((await moveItemAction({ sunday: THIS, id: "x", to: "Z9" })).ok).toBe(false);
+    expect((await moveItemAction({ sunday: THIS, id: "x", to: "C", index: -1 })).ok).toBe(false);
+    expect((await moveItemAction({ sunday: THIS, id: "x", to: "C", index: 1.5 })).ok).toBe(false);
+    expect((await moveItemAction({ sunday: "2026-11-23", id: "x", done: true })).ok).toBe(false);
+  });
+
   it("renames a focus area", async () => {
     const out = await renameFocusAreaAction({ sunday: THIS, position: 2, name: "Hiring" });
     if (!out.ok) throw new Error(out.message);
@@ -106,6 +158,8 @@ describe("week server actions", () => {
       const id = await seedPast();
       const guard = "This week has ended. Choose “Edit this week” before changing it.";
       expect(await setDoneAction({ sunday: PAST, id, done: true })).toEqual({ ok: false, message: guard });
+      expect(await moveItemAction({ sunday: PAST, id, to: "A2" })).toEqual({ ok: false, message: guard });
+      expect(await moveItemAction({ sunday: PAST, id, done: true })).toEqual({ ok: false, message: guard });
       expect(await addItemAction({ sunday: PAST, title: "late", org: "truda" })).toEqual({ ok: false, message: guard });
       expect(await clearSlotAction({ sunday: PAST, slot: "A1" })).toEqual({ ok: false, message: guard });
       expect(await assignSlotAction({ sunday: PAST, slot: "A2", id })).toEqual({ ok: false, message: guard });
@@ -117,6 +171,8 @@ describe("week server actions", () => {
 
     it("allows changes with unlocked: true", async () => {
       const id = await seedPast();
+      const moved = await moveItemAction({ sunday: PAST, id, to: "A2", unlocked: true });
+      expect(moved.ok && moved.items![0]!.code).toBe("A2");
       const out = await setDoneAction({ sunday: PAST, id, done: true, unlocked: true });
       if (!out.ok) throw new Error(out.message);
       expect(out.items![0]).toMatchObject({ status: "done" });
