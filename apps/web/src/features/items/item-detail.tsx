@@ -25,6 +25,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
   const [saved, setSaved] = useState(item);
   const [history, setHistory] = useState(events);
   const [title, setTitle] = useState(item.title);
+  const [sub, setSub] = useState(item.sub);
   const [notes, setNotes] = useState(item.notes);
   const [org, setOrg] = useState<OrgId>(item.org);
   const [target, setTarget] = useState(item.due_date ?? "");
@@ -37,6 +38,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
     e.preventDefault();
     const patch: Record<string, unknown> = {};
     if (title !== saved.title) patch.title = title;
+    if (sub !== saved.sub) patch.sub = sub;
     if (notes !== saved.notes) patch.notes = notes;
     if (org !== saved.org) patch.org = org;
     if ((target || null) !== saved.due_date) patch.due_date = target || null;
@@ -70,12 +72,16 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
           <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className={LABEL}>
+          Sub line
+          <input className={FIELD} value={sub} onChange={(e) => setSub(e.target.value)} />
+        </label>
+        <label className={LABEL}>
           Notes
           <textarea className={`${FIELD} min-h-24 py-2`} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className={LABEL}>
-            Org
+            Category
             <select className={FIELD} value={org} onChange={(e) => setOrg(e.target.value as OrgId)}>
               {ORGS.map((o) => (
                 <option key={o.id} value={o.id}>

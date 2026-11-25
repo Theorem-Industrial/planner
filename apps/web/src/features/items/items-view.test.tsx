@@ -97,7 +97,7 @@ describe("ItemsView", () => {
     expect(screen.getByText("Hire designer")).toBeInTheDocument();
     expect(screen.queryByText("Board deck")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /^A/ })).not.toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Org filter" });
+    const nav = screen.getByRole("navigation", { name: "Category filter" });
     expect(within(nav).getByRole("link", { name: "Truda" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Theorem" })).toHaveAttribute("href", "/items/theorem");
     expect(within(nav).getByRole("link", { name: "All" })).toHaveAttribute("href", "/items");

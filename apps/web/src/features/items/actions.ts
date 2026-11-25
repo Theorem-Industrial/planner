@@ -31,6 +31,7 @@ export async function dropItemAction(id: unknown): Promise<ItemActionOutcome> {
 
 const patchSchema = z.object({
   title: z.string().trim().min(1, "Title can't be empty").optional(),
+  sub: z.string().max(500).optional(),
   notes: z.string().optional(),
   org: orgIdSchema.optional(),
   due_date: isoDateSchema.nullable().optional(),
@@ -54,5 +55,6 @@ export async function updateItemAction(id: unknown, patch: unknown): Promise<Ite
     return { ok: false, message: "message" in e ? e.message : "Could not update the item" };
   }
   revalidatePath("/items", "layout");
+  revalidatePath("/week", "layout");
   return { ok: true, item: result.value, events: await store.listItemEvents(parsedId.data) };
 }

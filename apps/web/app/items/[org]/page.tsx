@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { isoDate } from "@planner/domain/dates";
+import { currentRows } from "@planner/domain/items";
 import { getOrg, isOrgId } from "@planner/domain/orgs";
 import { eventsByItem } from "@/features/items/history";
 import { ItemsView } from "@/features/items/items-view";
@@ -12,10 +13,11 @@ export default async function OrgItemsPage({ params }: { params: Promise<{ org: 
   const { org } = await params;
   if (!isOrgId(org)) notFound();
   const store = getStore();
-  const [items, events] = await Promise.all([store.listItems({ status: "open", org }), store.listItemEvents()]);
+  const [all, events] = await Promise.all([store.listItems({ org }), store.listItemEvents()]);
+  const items = currentRows(all).filter((i) => i.status === "open");
   return (
     <AppShell active="items">
-      <h2 className="mb-4 text-xl font-semibold tracking-tight">{getOrg(org).label} items</h2>
+      <h2 className="mb-4 text-xl font-semibold tracking-tight">{getOrg(org).label} · All Tasks</h2>
       <ItemsView items={items} org={org} today={isoDate()} events={eventsByItem(events)} />
     </AppShell>
   );

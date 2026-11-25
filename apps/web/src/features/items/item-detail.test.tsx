@@ -46,9 +46,9 @@ describe("ItemDetail", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { notes: "v1 more" }));
   });
 
-  it("edits the org", async () => {
+  it("edits the category", async () => {
     const { user, onSave, id } = await setup();
-    await user.selectOptions(screen.getByLabelText("Org"), "arena");
+    await user.selectOptions(screen.getByLabelText("Category"), "arena");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { org: "arena" }));
   });

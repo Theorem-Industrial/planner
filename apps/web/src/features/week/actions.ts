@@ -2,85 +2,144 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { isoDate } from "@planner/domain/dates";
+import type { PlannerStore } from "@planner/domain/store/planner-store";
 import {
   focusAreaPositionSchema,
   idSchema,
-  sundaySchema,
+  isoDateSchema,
   orgIdSchema,
   slotSchema,
+  sundaySchema,
+  type Item,
   type SlotAssignment,
   type Week,
 } from "@planner/domain/types";
 import { getStore } from "@/store";
 import { describeError } from "./messages";
 
+/** What every week action returns: the week as it is now, including all of its rows (slotted and C). */
 export type WeekActionOutcome =
-  | { ok: true; week: Week; assignments: SlotAssignment[]; displacedId: string | null }
+  | { ok: true; week: Week; assignments: SlotAssignment[]; items?: Item[]; displacedId: string | null }
   | { ok: false; message: string };
 
 const fail = (message: string): WeekActionOutcome => ({ ok: false, message });
 
-const assignInput = z.object({ sunday: sundaySchema, slot: slotSchema, id: idSchema });
+/** `unlocked` is the "Edit this week" choice on a week that has ended; without it a closed week refuses changes. */
+const base = { sunday: sundaySchema, unlocked: z.boolean().optional() };
+
+async function closedGuard(store: PlannerStore, sunday: string, unlocked: boolean | undefined): Promise<string | null> {
+  const view = await store.getWeek(sunday);
+  if (!view) return "That week does not exist.";
+  if (view.week.end_date < isoDate() && !unlocked) {
+    return "This week has ended. Choose “Edit this week” before changing it.";
+  }
+  return null;
+}
+
+async function outcomeFor(store: PlannerStore, sunday: string, displacedId: string | null): Promise<WeekActionOutcome> {
+  const view = await store.getWeek(sunday);
+  if (!view) return fail("That week does not exist.");
+  const items = await store.listItems({ week_id: view.week.id });
+  revalidatePath("/week", "layout");
+  revalidatePath("/items", "layout");
+  return { ok: true, week: view.week, assignments: view.assignments, items, displacedId };
+}
+
+const assignInput = z.object({ ...base, slot: slotSchema, id: idSchema });
 
 /** Server action: move an item into a slot; reports who was displaced. */
 export async function assignSlotAction(input: unknown): Promise<WeekActionOutcome> {
   const p = assignInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
   const store = getStore();
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
   const before = await store.getWeek(p.data.sunday);
   const occupant = before?.assignments.find((a) => a.slot === p.data.slot)?.item_id ?? null;
   const r = await store.assignSlot(p.data.sunday, p.data.slot, p.data.id);
   if (!r.ok) return fail(describeError(r.error));
-  revalidatePath("/week", "layout");
-  return { ok: true, ...r.value, displacedId: occupant && occupant !== p.data.id ? occupant : null };
+  return outcomeFor(store, p.data.sunday, occupant && occupant !== p.data.id ? occupant : null);
 }
 
-const clearInput = z.object({ sunday: sundaySchema, slot: slotSchema });
+const clearInput = z.object({ ...base, slot: slotSchema });
 
 export async function clearSlotAction(input: unknown): Promise<WeekActionOutcome> {
   const p = clearInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().clearSlot(p.data.sunday, p.data.slot);
+  const store = getStore();
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
+  const r = await store.clearSlot(p.data.sunday, p.data.slot);
   if (!r.ok) return fail(describeError(r.error));
-  revalidatePath("/week", "layout");
-  return { ok: true, ...r.value, displacedId: null };
+  return outcomeFor(store, p.data.sunday, null);
 }
 
-const nameInput = z.object({
-  sunday: sundaySchema,
-  position: focusAreaPositionSchema,
-  name: z.string().trim().max(80),
-});
+const nameInput = z.object({ ...base, position: focusAreaPositionSchema, name: z.string().trim().max(80) });
 
 /** Server action: rename a focus area (empty removes it). */
 export async function renameFocusAreaAction(input: unknown): Promise<WeekActionOutcome> {
   const p = nameInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().setFocusAreaName(p.data.sunday, p.data.position, p.data.name || null);
+  const store = getStore();
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
+  const r = await store.setFocusAreaName(p.data.sunday, p.data.position, p.data.name || null);
   if (!r.ok) return fail(describeError(r.error));
-  revalidatePath("/week", "layout");
-  return { ok: true, ...r.value, displacedId: null };
+  return outcomeFor(store, p.data.sunday, null);
 }
 
 const newItemInput = z.object({
-  sunday: sundaySchema,
-  slot: slotSchema,
+  ...base,
   title: z.string().trim().min(1, "Title is required").max(120),
   org: orgIdSchema,
   sub: z.string().trim().max(500).default(""),
+  due_date: isoDateSchema.nullable().default(null),
+  /** null or absent: the item goes in the C list. */
+  slot: slotSchema.nullable().default(null),
 });
 
-/** Server action: create an item (for B1–B5, the person plus the ask) and put it straight into a slot. */
-export async function addItemToSlotAction(input: unknown): Promise<WeekActionOutcome> {
+/**
+ * Server action: add an item to a week, optionally straight into a slot. If the
+ * slot refuses it (for example a personal item in A1) nothing is created.
+ */
+export async function addItemAction(input: unknown): Promise<WeekActionOutcome> {
   const p = newItemInput.safeParse(input);
   if (!p.success) return fail(z.prettifyError(p.error));
   const store = getStore();
-  const created = await store.createItem({ title: p.data.title, org: p.data.org, sub: p.data.sub });
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
+  const created = await store.createItem({
+    title: p.data.title,
+    org: p.data.org,
+    sub: p.data.sub,
+    due_date: p.data.due_date,
+    sunday: p.data.sunday,
+  });
   if (!created.ok) return fail(describeError(created.error));
-  const out = await assignSlotAction({ sunday: p.data.sunday, slot: p.data.slot, id: created.value.id });
-  if (!out.ok) {
-    await store.deleteItem(created.value.id);
-    return out;
+  let displaced: string | null = null;
+  if (p.data.slot) {
+    const before = await store.getWeek(p.data.sunday);
+    displaced = before?.assignments.find((a) => a.slot === p.data.slot)?.item_id ?? null;
+    const placed = await store.assignSlot(p.data.sunday, p.data.slot, created.value.id);
+    if (!placed.ok) {
+      await store.deleteItem(created.value.id);
+      return fail(describeError(placed.error));
+    }
   }
-  return out;
+  return outcomeFor(store, p.data.sunday, displaced);
+}
+
+const doneInput = z.object({ ...base, id: idSchema, done: z.boolean() });
+
+/** Server action: tick or untick an item in the open week. */
+export async function setDoneAction(input: unknown): Promise<WeekActionOutcome> {
+  const p = doneInput.safeParse(input);
+  if (!p.success) return fail(z.prettifyError(p.error));
+  const store = getStore();
+  const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
+  if (blocked) return fail(blocked);
+  const r = await store.updateItem(p.data.id, { status: p.data.done ? "done" : "open" });
+  if (!r.ok) return fail(describeError(r.error));
+  return outcomeFor(store, p.data.sunday, null);
 }

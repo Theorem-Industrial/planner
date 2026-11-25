@@ -118,3 +118,25 @@
 - **Local dev with the Worker:** put `ACCESS_DEV_BYPASS=1` in `apps/web/.dev.vars` (git-ignored; I did not create it).
 - **Open:** service-token handling for `/api/v1` and the nightly backup (see DECISIONS).
 - Not started: P4.
+
+## P4 done: navigation and Weekly Focus (2026-11-25)
+Local only; not deployed. Tests 483, lint, typecheck, `pnpm build` and the OpenNext dry run pass. I also started the production build locally and checked that `/week` redirects to this week and that `/summary`, `/calendar`, `/items` and the manifest return 200 with the expected content.
+
+**What to click** (run `pnpm dev`, open http://localhost:3000; local dev uses the file store at `.data/planner.json`; if you have an old file from before P2 it will be refused, so move it aside first):
+1. **Tabs:** Summary, Calendar, Weekly Focus, All Tasks. `/` lands on Weekly Focus. Summary and Calendar say "coming".
+2. **Add:** in "Add an item", type a title, pick a category, an optional due date, and a slot (or "C: no slot"), then Add item. It appears in its table (or the C list) with category and due day as text. Try a personal item into A1: you get an error and nothing is created.
+3. **Complete:** tick a checkbox. The title is struck through, the table's "n / m done" and the signal card update; untick undoes it. With fewer than half the A items done the card says "Off focus" in text.
+4. **Edit:** press Edit on a row (title, sub line, category, due date, status, notes; history below).
+5. **Move:** click a row's title to open "Move to…", pick an item, or add a connection (B1–B5 take a person and an ask). On a desktop, drag the ⠿ handle; keyboard: Space, arrows, Space.
+6. **Carry over:** add an A item, then in a terminal-free way: open the week arrows → next week (→). The unfinished item shows up there as a new row with "Carried · 1 week". The original stays in this week.
+7. **Week picker:** ← / → move between weeks, "All weeks" lists each with its date range and signal %, "Back to this week" appears on any other week. You can't go past next week.
+8. **Past weeks:** go back (you need an earlier week to exist: change the date in the URL won't create one). A past week says "This week has ended, so it is read only" with everything disabled; "Edit this week" unlocks it, "Lock this week" locks again.
+9. **Board check:** the line under A1–A2 is only a reminder: no buttons or fields.
+10. **All Tasks:** every open item across weeks, backlog included, one row per task; filter chips by category; Mark done, Drop, Details.
+
+**Needs your attention**
+- The deployed site's data lives in D1; migrate the first time (`scripts/apply-migrations.sh`) before deploying this build.
+- Gaps listed in DECISIONS (snapshots/`corrected_at` need P6; early next-week carry-over wrinkle; OKR card and Summary/Calendar are placeholders).
+- To see a past week locally you need one that was started earlier (for example start last week by opening it before the date rolls, or add data via the file store). Fresh installs only have this week and next week.
+- Removed Day and Review screens and the top-3 code are in `attic/removed-v1/`.
+- Not started: P5.

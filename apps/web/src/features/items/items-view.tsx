@@ -54,7 +54,7 @@ export function ItemsView({
 
   return (
     <div className="flex flex-col gap-6">
-      <nav aria-label="Org filter" className="-mx-4 flex gap-2 overflow-x-auto px-4">
+      <nav aria-label="Category filter" className="-mx-4 flex gap-2 overflow-x-auto px-4">
         {[{ id: undefined, label: "All" }, ...ORGS].map((o) => {
           const active = o.id === org;
           return (

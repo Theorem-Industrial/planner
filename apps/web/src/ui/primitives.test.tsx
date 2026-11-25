@@ -102,18 +102,18 @@ describe("TabBar", () => {
         <TabBar active="items" orientation="bottom" />
       </>,
     );
-    expect(TABS.map((t) => t.label)).toEqual(["Week", "Items"]);
+    expect(TABS.map((t) => t.label)).toEqual(["Summary", "Calendar", "Weekly Focus", "All Tasks"]);
     for (const name of ["Primary", "Tabs"]) {
       const nav = screen.getByRole("navigation", { name });
-      expect(within(nav).getAllByRole("link")).toHaveLength(2);
-      expect(within(nav).getByRole("link", { name: "Items" })).toHaveAttribute("aria-current", "page");
-      expect(within(nav).getByRole("link", { name: "Items" })).toHaveClass("min-h-11");
+      expect(within(nav).getAllByRole("link")).toHaveLength(4);
+      expect(within(nav).getByRole("link", { name: "All Tasks" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("link", { name: "All Tasks" })).toHaveClass("min-h-11");
     }
   });
 
   it("switches tabs", async () => {
     function Harness() {
-      const [active, setActive] = useState<TabId>("week");
+      const [active, setActive] = useState<TabId>("summary");
       return (
         <>
           <TabBar active={active} orientation="bottom" onSelect={setActive} />

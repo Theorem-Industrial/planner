@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { addDays } from "@planner/domain/dates";
-import { ORGS, type OrgId } from "@planner/domain/orgs";
+import { getOrg, ORGS, type OrgId } from "@planner/domain/orgs";
+import { weeklySignal } from "@planner/domain/signal";
 import {
   isConnectionSlot,
   slotsForFocusArea,
@@ -15,6 +14,7 @@ import {
 import type {
   FocusAreaPosition,
   Item,
+  ItemEvent,
   Slot,
   SlotAssignment,
   Week,
@@ -31,13 +31,19 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Button, Chip, Sheet } from "@/ui";
+import { Button, Checkbox, Chip, Sheet } from "@/ui";
+import { ItemDetail } from "@/features/items/item-detail";
+import { AddItemForm, type NewWeekItem } from "./add-item-form";
 import { CLEAR_ZONE, dropToCommand, nextDropId, slotDropId } from "./drop";
+import { dueLabel } from "./format";
+import { OkrCard, SignalCard, type OkrBar } from "./week-header";
+import { WeekPicker, type WeekPickerProps } from "./week-picker";
 import {
-  addItemToSlotAction,
+  addItemAction,
   assignSlotAction,
   clearSlotAction,
   renameFocusAreaAction,
+  setDoneAction,
   type WeekActionOutcome,
 } from "./actions";
 
@@ -45,18 +51,37 @@ export type WeekViewProps = {
   sunday: string;
   week: Week;
   assignments: SlotAssignment[];
+  /** Open items that can take a slot: no week yet, or already in this week. */
   items: Item[];
-  onAssign?: (input: { sunday: string; slot: Slot; id: string }) => Promise<WeekActionOutcome>;
-  onClear?: (input: { sunday: string; slot: Slot }) => Promise<WeekActionOutcome>;
-  onRename?: (input: { sunday: string; position: FocusAreaPosition; name: string }) => Promise<WeekActionOutcome>;
-  /** Create an item (for B1–B5: person as title, the ask as sub) and put it in a slot. */
+  /** Every row of this week: slotted and C. */
+  weekItems?: Item[];
+  /** The week has ended: read only until "Edit this week". */
+  readOnly?: boolean;
+  /** Week picker data; omitted in tests that only exercise the tables. */
+  picker?: WeekPickerProps;
+  /** Quarterly objectives with progress; empty until the Summary page can add them. */
+  okr?: OkrBar[];
+  /** Item events by item id, for the edit panel's history. */
+  events?: Record<string, ItemEvent[]>;
+  onAssign?: (input: { sunday: string; slot: Slot; id: string; unlocked?: boolean }) => Promise<WeekActionOutcome>;
+  onClear?: (input: { sunday: string; slot: Slot; unlocked?: boolean }) => Promise<WeekActionOutcome>;
+  onRename?: (input: {
+    sunday: string;
+    position: FocusAreaPosition;
+    name: string;
+    unlocked?: boolean;
+  }) => Promise<WeekActionOutcome>;
+  /** Create an item (for B1–B5: person as title, the ask as sub), in a slot or in C. */
   onAddItem?: (input: {
     sunday: string;
-    slot: Slot;
+    slot: Slot | null;
     title: string;
     org: OrgId;
     sub: string;
+    due_date: string | null;
+    unlocked?: boolean;
   }) => Promise<WeekActionOutcome>;
+  onToggleDone?: (input: { sunday: string; id: string; done: boolean; unlocked?: boolean }) => Promise<WeekActionOutcome>;
 };
 
 const ALL_SLOTS: Slot[] = [...BUSINESS_A_SLOTS, ...PERSONAL_A_SLOTS, ...FOCUS_SLOTS, ...CONNECTION_SLOTS];
@@ -69,14 +94,24 @@ export function WeekView({
   week: initialWeek,
   assignments: initialAssignments,
   items,
+  weekItems = [],
+  readOnly = false,
+  picker,
+  okr = [],
+  events = {},
   onAssign = assignSlotAction,
   onClear = clearSlotAction,
   onRename = renameFocusAreaAction,
-  onAddItem = addItemToSlotAction,
+  onAddItem = addItemAction,
+  onToggleDone = setDoneAction,
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
-  const [createdItems, setCreatedItems] = useState<Item[]>([]);
+  const [rows, setRows] = useState(weekItems);
+  const [unlocked, setUnlocked] = useState(false);
+  const [editing, setEditing] = useState<Item | null>(null);
+  const locked = readOnly && !unlocked;
+  const guard = readOnly ? { unlocked } : {};
   const [target, setTarget] = useState<Slot | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -89,7 +124,7 @@ export function WeekView({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const itemById = new Map([...items, ...createdItems].map((i) => [i.id, i]));
+  const itemById = new Map([...items, ...rows].map((i) => [i.id, i]));
   const occupant = (slot: Slot) => assignments.find((a) => a.slot === slot)?.item_id ?? null;
   const slotOfId = (id: string) => assignments.find((a) => a.item_id === id)?.slot ?? null;
   const nameOf = (id: string) => itemById.get(id)?.title ?? "item";
@@ -97,6 +132,7 @@ export function WeekView({
   function apply(outcome: WeekActionOutcome & { ok: true }) {
     setWeek(outcome.week);
     setAssignments(outcome.assignments);
+    if (outcome.items) setRows(outcome.items);
   }
 
   function run(
@@ -119,7 +155,7 @@ export function WeekView({
   function assign(slot: Slot, id: string, onError: (m: string) => void = setSheetError) {
     setSheetError(null);
     run(
-      () => onAssign({ sunday, slot, id }),
+      () => onAssign({ sunday, slot, id, ...guard }),
       onError,
       (outcome) => {
         setTarget(null);
@@ -134,7 +170,7 @@ export function WeekView({
     setSheetError(null);
     const id = occupant(slot);
     run(
-      () => onClear({ sunday, slot }),
+      () => onClear({ sunday, slot, ...guard }),
       onError,
       () => {
         setTarget(null);
@@ -146,25 +182,50 @@ export function WeekView({
   function addItem(slot: Slot, form: { title: string; org: OrgId; sub: string }) {
     setSheetError(null);
     run(
-      () => onAddItem({ sunday, slot, ...form }),
+      () => onAddItem({ sunday, slot, due_date: null, ...form, ...guard }),
       setSheetError,
-      (outcome) => {
-        // The new item isn't in the page's item list yet: find it as the slot's occupant.
-        const id = outcome.assignments.find((a) => a.slot === slot)?.item_id;
-        if (id) {
-          setCreatedItems((xs) => [
-            ...xs,
-            { id, title: form.title.trim(), sub: form.sub.trim(), org: form.org } as Item,
-          ]);
-        }
-        setTarget(null);
-      },
+      () => setTarget(null),
     );
+  }
+
+  /** The add-item form: resolves with an error message, or null when the item was added. */
+  function addFromForm(item: NewWeekItem): Promise<string | null> {
+    return new Promise((resolve) => {
+      run(
+        () => onAddItem({ sunday, ...item, ...guard }),
+        (message) => resolve(message),
+        (outcome) => {
+          if (outcome.displacedId) {
+            setToast(`${nameOf(outcome.displacedId)} was displaced from ${item.slot} and is now C.`);
+          }
+          resolve(null);
+        },
+      );
+    });
+  }
+
+  function toggleDone(item: Item, done: boolean) {
+    setPageError(null);
+    const before = rows;
+    setRows((rs) => rs.map((r) => (r.id === item.id ? { ...r, status: done ? "done" : "open" } : r)));
+    startTransition(async () => {
+      try {
+        const outcome = await onToggleDone({ sunday, id: item.id, done, ...guard });
+        if (!outcome.ok) {
+          setRows(before);
+          return setPageError(outcome.message);
+        }
+        apply(outcome);
+      } catch {
+        setRows(before);
+        setPageError(FAILED);
+      }
+    });
   }
 
   function rename(position: FocusAreaPosition, name: string) {
     setPageError(null);
-    run(() => onRename({ sunday, position, name }), setPageError);
+    run(() => onRename({ sunday, position, name, ...guard }), setPageError);
   }
 
   // Drag and drop: pointer on desktop; keyboard (space, arrows, space) everywhere.
@@ -224,37 +285,72 @@ export function WeekView({
     else if (cmd?.type === "clear") clear(cmd.slot, setPageError);
   }
 
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const statusOf = (id: string | null) => (id ? (rowById.get(id) ?? itemById.get(id))?.status : undefined);
+  const meta = (item: Item) =>
+    [getOrg(item.org).label, item.due_date ? `due ${dueLabel(item.due_date)}` : null, item.key_result_id ? "KR" : null]
+      .filter(Boolean)
+      .join(" · ");
+  const carriedLabel = (item: Item) =>
+    item.carried_from !== null ? `Carried · ${item.carried_weeks} ${item.carried_weeks === 1 ? "week" : "weeks"}` : null;
+
+  /** done / total for a table: the filled slots, or the C rows. */
+  function tally(ids: Array<string | null>) {
+    const filled = ids.filter((id): id is string => id !== null);
+    return { done: filled.filter((id) => statusOf(id) === "done").length, total: filled.length };
+  }
+
   function slotButton(slot: Slot) {
     const id = occupant(slot);
     const item = id ? itemById.get(id) : undefined;
-    const carried = id ? assignments.find((a) => a.slot === slot)?.carried : false;
     const title = item?.title;
+    const done = item?.status === "done";
+    const carried = item ? carriedLabel(item) : null;
     return (
-      <SlotRow key={slot} slot={slot} dragId={id ? slot + "|" + id : null} title={title}>
+      <SlotRow key={slot} slot={slot} dragId={id && !locked ? slot + "|" + id : null} title={title}>
+        {item && (
+          <Checkbox
+            label={<span className="sr-only">Mark done: {item.title}</span>}
+            checked={done}
+            disabled={locked}
+            onChange={(e) => toggleDone(item, e.target.checked)}
+          />
+        )}
         <button
           type="button"
+          disabled={locked}
           onClick={() => {
             setSheetError(null);
             setTarget(slot);
           }}
           aria-label={title ? `${slot}: ${title}. Move to…` : `${slot}: empty. Assign…`}
-          className="flex min-h-11 flex-1 items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+          className="flex min-h-11 flex-1 items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:hover:bg-surface"
         >
           <span className="w-8 shrink-0 text-xs font-semibold text-ink-muted">{slot}</span>
-          {title ? (
-            <span className="flex flex-1 flex-col">
-              <span className="font-medium">{title}</span>
-              {item?.sub && <span className="text-xs text-ink-muted">{item.sub}</span>}
+          {item ? (
+            <span className={`flex flex-1 flex-col ${done ? "line-through opacity-60" : ""}`}>
+              <span className="font-medium">{item.title}</span>
+              {item.sub && <span className="text-xs text-ink-muted">{item.sub}</span>}
+              <span className="text-xs text-ink-muted">{meta(item)}</span>
             </span>
           ) : (
             <span className="flex-1 text-ink-muted">Empty</span>
           )}
-          {item && <Chip org={item.org} />}
-          {carried && <Chip>carried</Chip>}
+          {carried && <Chip>{carried}</Chip>}
         </button>
+        {item && !locked && (
+          <Button variant="ghost" onClick={() => setEditing(item)} aria-label={`Edit: ${item.title}`}>
+            Edit
+          </Button>
+        )}
       </SlotRow>
     );
   }
+
+  const cRows = rows.filter((r) => r.code === null && r.status !== "dropped");
+
+  const aIds = (slots: readonly Slot[]) => slots.map(occupant);
+  const signal = weeklySignal(rows, week.id);
 
   return (
     <DndContext
@@ -264,101 +360,174 @@ export function WeekView({
       onDragEnd={onDragEnd}
       onDragCancel={endDrag}
     >
-    <div className="flex flex-col gap-8">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">Week of {sunday}</h2>
-        <nav aria-label="Week navigation" className="flex gap-1">
-          <Link href={`/week/${addDays(sunday, -7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
-            ← Prev
-          </Link>
-          <Link href={`/week/${addDays(sunday, 7)}`} className="inline-flex min-h-11 items-center px-3 text-sm">
-            Next →
-          </Link>
-        </nav>
-      </header>
-
-      {pageError && (
-        <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
-          {pageError}
-        </p>
-      )}
-
-      <section aria-labelledby="a-grid" className="flex flex-col gap-3">
-        <h3 id="a-grid" className="text-sm font-semibold text-ink-muted">
-          A · Top priorities
-        </h3>
+      <div className="flex flex-col gap-8">
         <div className="grid gap-4 md:grid-cols-2">
+          <SignalCard signal={signal} start={week.start_date} end={week.end_date} />
+          <OkrCard objectives={okr} />
+        </div>
+
+        {picker ? (
+          <WeekPicker {...picker} />
+        ) : (
+          <h2 className="text-xl font-semibold tracking-tight">Week of {sunday}</h2>
+        )}
+
+        {readOnly && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm"
+          >
+            <span>
+              {unlocked
+                ? "Editing a week that has ended. Changes here also change its signal."
+                : "This week has ended, so it is read only."}
+            </span>
+            <Button variant={unlocked ? "ghost" : "primary"} onClick={() => setUnlocked((u) => !u)}>
+              {unlocked ? "Lock this week" : "Edit this week"}
+            </Button>
+          </div>
+        )}
+
+        {pageError && (
+          <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+            {pageError}
+          </p>
+        )}
+
+        {!locked && <AddItemForm onAdd={addFromForm} />}
+
+        <section aria-label="A · Top priorities" className="grid gap-4 md:grid-cols-2">
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Business</p>
-            <ul className="flex flex-col gap-2">{BUSINESS_A_SLOTS.map(slotButton)}</ul>
-            <div className="mt-3">
-              <p className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink-muted">
-                Would I be embarrassed to share the top 2 business A&apos;s with my board?
-              </p>
-            </div>
+            <TableHead id="a-business" title="A · Professional (A1–A2)" {...tally(aIds(BUSINESS_A_SLOTS))} />
+            <ul aria-labelledby="a-business" className="flex flex-col gap-2">
+              {BUSINESS_A_SLOTS.map(slotButton)}
+            </ul>
+            <p className="mt-3 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink-muted">
+              Would I be embarrassed to share the top 2 business A&apos;s with my board?
+            </p>
           </div>
           <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Personal</p>
-            <ul className="flex flex-col gap-2">{PERSONAL_A_SLOTS.map(slotButton)}</ul>
+            <TableHead id="a-personal" title="A · Personal (A3–A4)" {...tally(aIds(PERSONAL_A_SLOTS))} />
+            <ul aria-labelledby="a-personal" className="flex flex-col gap-2">
+              {PERSONAL_A_SLOTS.map(slotButton)}
+            </ul>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section aria-labelledby="b-conn" className="flex flex-col gap-3">
-        <h3 id="b-conn" className="text-sm font-semibold text-ink-muted">
-          B · Connections
-        </h3>
-        <ul className="flex flex-col gap-2">{CONNECTION_SLOTS.map(slotButton)}</ul>
-      </section>
+        <section aria-labelledby="b-conn">
+          <TableHead id="b-conn" title="B · Connections" {...tally(aIds(CONNECTION_SLOTS))} />
+          <ul className="flex flex-col gap-2">{CONNECTION_SLOTS.map(slotButton)}</ul>
+        </section>
 
-      <section aria-labelledby="b-focus" className="flex flex-col gap-3">
-        <h3 id="b-focus" className="text-sm font-semibold text-ink-muted">
-          B · Focus areas
-        </h3>
-        <div className="grid gap-4 md:grid-cols-3">
-          {POSITIONS.map((position) => (
-            <FocusArea
-              key={`${position}:${week.focus_areas.find((f) => f.position === position)?.name ?? ""}`}
-              position={position}
-              name={week.focus_areas.find((f) => f.position === position)?.name ?? ""}
-              onRename={(name) => rename(position, name)}
-            >
-              {slotsForFocusArea(position).map(slotButton)}
-            </FocusArea>
-          ))}
-        </div>
-      </section>
+        <section aria-labelledby="b-focus" className="flex flex-col gap-3">
+          <h3 id="b-focus" className="text-sm font-semibold text-ink-muted">
+            B · Focus areas
+          </h3>
+          <div className="grid gap-4 md:grid-cols-3">
+            {POSITIONS.map((position) => (
+              <FocusArea
+                key={`${position}:${week.focus_areas.find((f) => f.position === position)?.name ?? ""}`}
+                position={position}
+                name={week.focus_areas.find((f) => f.position === position)?.name ?? ""}
+                readOnly={locked}
+                tally={tally(aIds(slotsForFocusArea(position)))}
+                onRename={(name) => rename(position, name)}
+              >
+                {slotsForFocusArea(position).map(slotButton)}
+              </FocusArea>
+            ))}
+          </div>
+        </section>
 
-      <ClearZone />
+        <section aria-labelledby="c-list">
+          <TableHead id="c-list" title="C · Everything else" {...tally(cRows.map((r) => r.id))} />
+          {cRows.length === 0 ? (
+            <p className="text-sm text-ink-muted">Nothing here. Items without a slot land in this list.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {cRows.map((item) => {
+                const done = item.status === "done";
+                const carried = carriedLabel(item);
+                return (
+                  <li key={item.id} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1">
+                    <Checkbox
+                      label={<span className="sr-only">Mark done: {item.title}</span>}
+                      checked={done}
+                      disabled={locked}
+                      onChange={(e) => toggleDone(item, e.target.checked)}
+                    />
+                    <span className="w-8 shrink-0 text-xs font-semibold text-ink-muted">C</span>
+                    <span className={`flex flex-1 flex-col py-1 text-sm ${done ? "line-through opacity-60" : ""}`}>
+                      <span className="font-medium">{item.title}</span>
+                      {item.sub && <span className="text-xs text-ink-muted">{item.sub}</span>}
+                      <span className="text-xs text-ink-muted">{meta(item)}</span>
+                    </span>
+                    {carried && <Chip>{carried}</Chip>}
+                    {!locked && (
+                      <Button variant="ghost" onClick={() => setEditing(item)} aria-label={`Edit: ${item.title}`}>
+                        Edit
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-      {toast && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-canvas shadow-sheet"
-        >
-          <span>{toast}</span>
-          <button type="button" onClick={() => setToast(null)} className="min-h-11 min-w-11 font-medium" aria-label="Dismiss">
-            ✕
-          </button>
-        </div>
-      )}
+        <ClearZone />
 
-      <Sheet open={target !== null} onClose={() => setTarget(null)} title={target ? `Move to ${target}` : "Move to…"}>
-        {target && (
-          <AssignPanel
-            slot={target}
-            items={items}
-            current={occupant(target)}
-            slotOfId={slotOfId}
-            error={sheetError}
-            onPick={(id) => assign(target, id)}
-            onClear={() => clear(target)}
-            onAddItem={(form) => addItem(target, form)}
+        {toast && (
+          <div
+            role="status"
+            className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-canvas shadow-sheet"
+          >
+            <span>{toast}</span>
+            <button type="button" onClick={() => setToast(null)} className="min-h-11 min-w-11 font-medium" aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        )}
+
+        <Sheet open={target !== null} onClose={() => setTarget(null)} title={target ? `Move to ${target}` : "Move to…"}>
+          {target && (
+            <AssignPanel
+              slot={target}
+              items={items}
+              current={occupant(target)}
+              slotOfId={slotOfId}
+              error={sheetError}
+              onPick={(id) => assign(target, id)}
+              onClear={() => clear(target)}
+              onAddItem={(form) => addItem(target, form)}
+            />
+          )}
+        </Sheet>
+
+        {editing && (
+          <ItemDetail
+            key={editing.id}
+            item={editing}
+            events={events[editing.id] ?? []}
+            onClose={() => setEditing(null)}
+            onSaved={(saved) => setRows((rs) => rs.map((r) => (r.id === saved.id ? saved : r)))}
           />
         )}
-      </Sheet>
-    </div>
+      </div>
     </DndContext>
+  );
+}
+
+function TableHead({ id, title, done, total }: { id: string; title: string; done: number; total: number }) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-2">
+      <h3 id={id} className="text-sm font-semibold text-ink-muted">
+        {title}
+      </h3>
+      <span className="text-xs tabular-nums text-ink-muted" aria-label={`${done} of ${total} done`}>
+        {done} / {total} done
+      </span>
+    </div>
   );
 }
 
@@ -416,11 +585,15 @@ function ClearZone() {
 function FocusArea({
   position,
   name,
+  readOnly,
+  tally,
   onRename,
   children,
 }: {
   position: FocusAreaPosition;
   name: string;
+  readOnly: boolean;
+  tally: { done: number; total: number };
   onRename: (name: string) => void;
   children: React.ReactNode;
 }) {
@@ -435,16 +608,21 @@ function FocusArea({
           e.preventDefault();
           commit();
         }}
+        className="flex items-center gap-2"
       >
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onBlur={commit}
+          readOnly={readOnly}
           placeholder={`Focus area ${position}`}
           aria-label={`Focus area ${position} name`}
           maxLength={80}
-          className="min-h-11 w-full rounded-lg border border-transparent bg-transparent px-2 text-base font-semibold hover:border-line focus:border-accent focus:outline-none"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-base font-semibold hover:border-line focus:border-accent focus:outline-none"
         />
+        <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+          {tally.done} / {tally.total} done
+        </span>
       </form>
       <ul className="flex flex-col gap-2">{children}</ul>
     </div>
