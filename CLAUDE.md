@@ -20,12 +20,12 @@ Command Center is Nick's personal planner and Notion replacement, built on his w
 
 ## Domain rules (short version; details in ARCHITECTURE.md §1)
 - **Orgs:** `truda`, `theorem`, `arena` are business; `personal` is personal.
-- **Week slots:** A1–A2 must be business and A3–A4 personal. B1–B9 are 3 focus areas × 3 items. B10–B14 are 5 connections. Every other open item is C.
+- **Week slots:** weeks start Sunday (America/Chicago). A1–A2 must be business and A3–A4 personal. B1–B5 are connections (the person is the title, the ask is the sub line). B6–B14 are 3 focus areas × 3 items. Every other open item is C.
 - **Priority follows the slot.** An item that loses its slot (displaced or cleared) becomes C. A and B are unrelated; C is the catch-all.
-- **Carry-over:** a new week starts with every uncompleted slotted item in the same slot, marked carried. Nick can then reassign, clear or edit them freely.
-- **Moves:** pushing a target date later increments `move_count`.
-- **Day:** the top 3 is auto-suggested, then confirmed. Signal:noise is the share of the confirmed top 3 that's done; under 50% is flagged.
-- **Weekly board check:** pass or fail, plus notes, on the week.
+- **Carry-over:** when a week ends, each unfinished slotted item is carried into the new week as a NEW row (carried_from = the old item id, carried_weeks + 1) in the same slot. The old row stays in its week, untouched. Closed weeks change only via the explicit `Edit this week` unlock. Nick can then reassign, clear or edit carried items freely.
+- **Moves:** pushing a due date later increments `move_count`.
+- **Signal:** weekly signal = done A items / total A items in the week; under 50% is flagged off focus. Quarter and annual signal average the weekly signals. The old top-3 day plan is out of v1 (`dayTop3Share` is legacy until P4).
+- **Weekly board check:** a static reminder only (would I be embarrassed to share the top 2 business A's with my board?). Nothing is stored.
 
 ## Code
 - TypeScript strict. Validate external input (forms, server actions, quick-add) with zod at the boundary.
