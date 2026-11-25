@@ -36,32 +36,44 @@ A personal weekly planner and OKR tracker, replacing Notion. One user. Web app o
 
 ## 3. Screens
 
-Navigation: Week | Goals.
+Navigation, in order: **Summary | Calendar | Weekly Focus | All Tasks**. (This replaces the earlier Week | Goals and the Day / Week / Items / Review tabs.)
 
-### 3a. Week page (default)
+**Removed from v1:** the Day tab and the top-3 day plan (`dayTop3Share` stays as legacy code until P4 deletes it), and the Review screen, including its board-check history.
 
-The page always opens on the CURRENT week (today's date, America/Chicago). Weeks start Sunday.
+### 3a. Summary (first tab)
+
+The Goals page, unchanged. Two sections, each with its own signal card and a bar chart of signal by sub-period:
+- Annual: year-to-date signal, bars by quarter.
+- Current quarter: quarter-to-date signal, bars by week.
+
+Objectives are shown as cards with key results (id, label, "current of target", progress bar). Quarterly objectives show which annual objective they support. Key results are updated by hand (editable current value). Items may optionally link to a key result, which shows a KR tag on the item. Bars under 50% signal use a warning color, and a text label too.
+
+### 3b. Calendar
+
+A view switcher, quick to toggle: **month, week, day**. Shows items that have a `due_date`.
+- Chip = category color square + priority code + truncated title. Done items are dimmed and struck through. Category must also appear as TEXT somewhere in the view (legend or item detail). Never rely on color alone.
+- Tapping a chip opens the item detail. Rescheduling is by editing the due date there (no drag and drop required).
+- Week view: Sunday to Saturday, today highlighted; within each day sort by priority A1..A4, then B1..B14, then C. Day view: that day's items sorted A, B, C. Month view: a month grid of chips.
+- On a phone the views fit the screen or scroll horizontally in a box.
+- The real views are built after the first deployed version (task P9). P4 ships only a placeholder Calendar tab.
+
+### 3c. Weekly Focus
+
+The old Week page minus the calendar. The page always opens on the CURRENT week (today's date, America/Chicago). Weeks start Sunday.
 
 **Header, two cards:**
 - This week's signal %, with a bar and a note. Under 50% means "off focus". When another week is open, this card shows that week's signal, labeled with its dates.
 - Current-quarter OKR progress: one bar per quarterly objective (average of its key results' progress). It always shows current OKR state, whichever week is open.
 
-**Week calendar:** Sunday to Saturday, today highlighted.
-- Shows ALL items (A, B and C) that have a date.
-- Within each day, sort by priority: A1..A4, then B1..B14, then C.
-- Chip = category color square + priority code + truncated title. Done items are dimmed and struck through.
-- A legend sits below the calendar. Category must also appear as TEXT in the tables below. Never rely on color alone.
-- On a phone the calendar scrolls horizontally in a box.
-
-**Tables below the calendar, in this order.** Each row = checkbox, priority badge, title (with optional sub line), then "category, due day, KR tag":
+**Week picker and history** (see below), then **tables, in this order.** Each row = checkbox, priority badge, title (with optional sub line), then "category, due day, KR tag":
 1. Two side by side: Professional (A1-A2) on the left, Personal (A3-A4) on the right.
 2. Top 5 connections to make: B1-B5. The person is the title and the ask is the sub line.
 3. Three side by side: Focus area 1, 2, 3, each with three items: B6-B8, B9-B11, B12-B14. Focus-area names are editable settings.
 4. Everything else: C, a running list.
 
-Each table header shows done / total. Checking an item toggles done everywhere (calendar and tables) and updates the signal.
+Each table header shows done / total. Checking an item toggles done and updates the signal. An **add-item control** creates an item in the open week.
 
-**Weekly board check:** a small prompt on the week page, "Would you be embarrassed to share the top 2 business A's (A1-A2) with your board?", with a yes/no stored per week. It is also a weekly review item.
+**Weekly board check:** a static reminder line only, "Would I be embarrassed to share the top 2 business A's (A1-A2) with my board?". There is NO stored answer and NO notes, and no history anywhere.
 
 **Week history navigation:**
 - A week picker in the header: previous and next arrows, plus a list of past weeks, each showing its date range and signal %. A visible "Back to this week" control whenever another week is open.
@@ -69,18 +81,14 @@ Each table header shows done / total. Checking an item toggles done everywhere (
 - Past weeks are READ-ONLY by default (checkboxes disabled) with an explicit "Edit this week" unlock for fixing mistakes. Editing a closed week recalculates its snapshot and records `corrected_at`.
 - The NEXT week (one ahead) is viewable and editable for pre-planning. Do not allow navigating further ahead.
 
-### 3b. Goals page
+### 3d. All Tasks
 
-Two sections, each with its own signal card and a bar chart of signal by sub-period:
-- Annual: year-to-date signal, bars by quarter.
-- Current quarter: quarter-to-date signal, bars by week.
+The cross-week items list (today's Items view): every item across all weeks, including backlog items with no week, filterable by category, with mark done and edit (title, sub line, category, due date, status, key-result link).
 
-Objectives are shown as cards with key results (id, label, "current of target", progress bar). Quarterly objectives show which annual objective they support. Key results are updated by hand (editable current value). Items may optionally link to a key result, which shows a KR tag on the item. Bars under 50% signal use a warning color, and a text label too.
-
-### 3c. Design rules
+### 3e. Design rules
 - Real `<button>`, `<input>` and `<label>` elements. Touch targets at least 44 px. Text contrast at least 4.5:1.
 - Never convey meaning by color alone.
-- Works at phone width: the tables stack, the calendar scrolls horizontally.
+- Works at phone width: the tables stack, and the Calendar views fit the screen or scroll horizontally.
 
 ## 4. Definitions (use these exactly)
 
@@ -109,7 +117,7 @@ Every item has: code or tier, title, optional sub line, category, optional due d
 
 Tables: `weeks`, `items`, `objectives`, `key_results`, `week_snapshots`, `settings`.
 
-- `weeks`: id, start_date, end_date, status (open or closed), closed_at, board_check (nullable).
+- `weeks`: id, start_date, end_date, status (open or closed), closed_at. (No `board_check`: the board check is a static reminder, nothing is stored.)
 - `items`: id, week_id, code or tier, title, sub, category, due_date, done, key_result_id, carried_from, updated_at.
 - `objectives`: id, level (annual or quarterly), parent_id, period, title, updated_at.
 - `key_results`: id, objective_id, label, current, target, updated_at.
@@ -142,13 +150,14 @@ This app is a standalone source of truth. It is NOT the central rollup. A future
 ## 9. Tasks (one per session; update docs/TASKS.md and stop)
 
 - **P1.** Hello-world deploy. Measure CPU and bundle size. Record the hosting decision in `docs/DECISIONS.md`.
-- **P2.** D1 schema (migrations) and `d1-store.ts`. The existing store contract suite must pass. Add domain tests for: signal, quarter and year rollups, objective progress, week-scoped items, carry-over, and "a closed week's contents and signal never change after carry-over".
+- **P2.** D1 schema (migrations) and `d1-store.ts`. The existing store contract suite must pass. The D1 schema has no `board_check`; remove it from the domain types, the store interface and the contract suite. Add domain tests for: signal, quarter and year rollups, objective progress, week-scoped items, carry-over, and "a closed week's contents and signal never change after carry-over".
 - **P3.** Cloudflare Access in front of the app and API, plus the service token for `/api/v1`. Verify from a phone browser.
-- **P4.** Week page per section 3a, including the week picker, read-only and unlock behavior, and the board check.
-- **P5.** Goals page per section 3b, including objective and key-result editing and the item-to-KR link.
+- **P4.** The new navigation (Summary | Calendar | Weekly Focus | All Tasks) and the Weekly Focus page per section 3c, including the week picker, read-only and unlock behavior, the add-item control and the static board-check line. Calendar is a placeholder tab. All Tasks per section 3d. Remove the Day and Review screens and `dayTop3Share`.
+- **P5.** Summary page per section 3a, including objective and key-result editing and the item-to-KR link.
 - **P6.** Snapshot-on-end logic (idempotent) and the read API endpoints in section 6.
 - **P7.** One-off import from the existing JSON store, plus the nightly GitHub Action backup.
 - **P8.** PWA manifest and real icons. Verify install on iPhone (Add to Home Screen), including the Access login.
+- **P9.** Calendar month, week and day views per section 3b (after the first deployed version, i.e. after P8).
 
 **Definition of done for v1:** I use it daily on laptop and phone, data lives in D1, login is through Access, and the nightly backup runs.
 

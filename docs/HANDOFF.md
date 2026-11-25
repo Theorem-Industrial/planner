@@ -80,3 +80,8 @@
 - **Not wired yet:** nothing stores snapshots or runs them on app load. That is P6 (store methods plus app-load hook) and P2g (D1 tables). The week "status/closed_at" of DIRECTIVES §5 is derived: a week is closed when it has a snapshot.
 - **Legacy rename:** `signalNoise` is now `dayTop3Share` (kept, marked legacy for DIRECTIVES §11 daily tracking). The Review screen still shows it under its old "signal:noise" wording.
 - Tests: 447 passed. lint and typecheck clean. P2f not started.
+
+## Navigation change recorded (2026-11-25, docs only)
+- Nav is Summary | Calendar | Weekly Focus | All Tasks. DIRECTIVES §3 rewritten (3a Summary, 3b Calendar, 3c Weekly Focus, 3d All Tasks, 3e design rules); `board_check` removed from the §5 weeks model; P4/P5 rewritten, P9 (Calendar views) added after P8, `board_check` removal added to P2g and a note to P7. No code changed.
+- **Open, needs your call before P2g:** the §5 D1 schema has no day-plan table, but the store interface and contract suite still have day plans (`getDayPlan` and friends). The D1 store can't pass the contract suite with them. Proposal: remove the day-plan methods, types and contract cases in P2g together with `board_check`, and let P4 delete the Day/Review UI and `dayTop3Share`. Not changed.
+- **Open:** DIRECTIVES no longer says which tab opens first; I left Summary as the first tab and Weekly Focus opening on the current week. Say if the app should open on Weekly Focus instead.
