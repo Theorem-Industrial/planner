@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cf:build": "pnpm --filter @planner/web cf:build"
+    "cf:build": "pnpm --filter @planner/web cf:build",
+    "import:legacy": "tsx scripts/import-legacy.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -29,6 +30,7 @@
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.2",
     "vitest": "^5.1.0"
