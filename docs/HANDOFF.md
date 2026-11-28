@@ -1,37 +1,30 @@
-# Handoff — P7 import script built (not run), queue reordered, P4c queued
+# Handoff — P4c, P5, P6, P8, P9 built (branch feat/finish-planner, not deployed)
 
-## Done
-- **docs/TASKS.md** (Nick approved the edit, 2026-11-27): open order is P7, P4c, P8, P5, P6, P9, P10. P4c (status-column kanban, migration 0003) added after P7. P10 is the nightly export Action, split out of P7 because it needs P6's `/export`.
-- **P7 import** built, tested on local D1, **not run against remote**. Nothing deployed.
-  - `packages/domain/src/import/`: `legacy.ts` (old file → plan), `notion.ts` (CSV → plan), `sql.ts` (plan → INSERT OR IGNORE), `ids.ts`, `run.ts`. Tests beside them, plus `apps/web/src/store/import-d1.test.ts` on a local D1.
-  - `scripts/import-legacy.ts`, run as `pnpm import:legacy …`.
+Built from Claude chat on 2026-11-28. Everything is on branch `feat/finish-planner` with a PR into `dev`. Nothing deployed, no remote migration run. `pnpm lint && pnpm typecheck && pnpm test` pass (all suites, including the D1 contract suite on local Miniflare); OpenNext dry run is 1428 KiB gzip.
 
-## Run it (Nick)
-1. Apply migration 0002 to remote first: `scripts/apply-migrations.sh` (the script refuses otherwise).
-2. Dry run, nothing contacted or written:
-   `pnpm import:legacy --legacy .data/planner.json --notion ~/Downloads/todo.csv`
-3. Optional rehearsal on local D1: `cd apps/web && pnpm exec wrangler d1 migrations apply planner --local`, then add `--apply --local`.
-4. The real one: same command with `--apply --remote`. It prints the summary, checks the columns, asks y/N, then reports rows inserted per table. Run it again: every line must say 0 inserted.
-- Either source can be left out. Notion rows are idempotent by their ID/URL column if present, else by title + org + due date.
+## What's new
+- **Weekly Focus:** a status board (To do | Scheduled | Delegated | In Progress | Done) is the default view; the A/B/C board is still there as "Priority plan". Scheduled asks for a date, Delegated asks for a name. A/B/C filter chips. Drag within a column to reprioritize.
+- **Summary:** year and quarter signal with bars, objectives and key results you can add, edit and update by hand. Link an item to a key result from its detail panel (KR tag).
+- **Calendar:** Month / Week / Day. Tap a chip to edit or reschedule. Drag within a day (week/day view) to reorder.
+- **API:** `/api/v1/signal`, `/okrs`, `/weeks`, `/weeks/:id`, `/export`.
+- **Icons:** new app icon. Delete and re-add the home screen icon on the iPhone to see it.
 
-## Mapping decisions
-- Monday week → the Sunday-start week containing that Monday (Sunday = Monday − 1).
-- One old item in several weeks → one row per week. Chained with `carried_from`/`carried_weeks` only where the old assignment was `carried` and last week's row exists. Earlier rows stay open; the last row takes status, `completed_at` and `move_count`.
-- Old B1–B9 → B6–B14; old B10–B14 (connections) → B1–B5 as items (name = title, note = `sub`, done → done). A1–A4 unchanged. Rank comes from the lane position.
-- Never-slotted items and connections → backlog C rows (no week). An item displaced to C and still open also gets a backlog row, so its C state survives.
-- Events move to the item's current row; `target_moved/changed` become `due_moved/changed`; slot values in `slot_changed` are renumbered.
-- Weeks stay `open`: P6 will snapshot them. Day plans and board checks are not imported (reported as warnings).
-- Only schema **version 1** files are accepted (the Monday-week format). Version 3/4 files are refused with a message. I couldn't see your real file (`.data/` isn't in this checkout), so check its `version` field.
+## Run it (Nick, on the Mini)
+1. `cd ~/Projects/command-center && git fetch origin && git checkout dev && git pull` (after merging the PR), then `pnpm install`.
+2. **Check the remote schema first.** `cd apps/web && pnpm exec wrangler d1 execute planner --remote --command "SELECT name FROM pragma_table_info('items')"`. You should see `lane`, `rank`, `category` (0002). If they're missing, 0002 never reached the remote and the live board is broken until it does.
+3. `scripts/apply-migrations.sh` → should list `0003_status_columns.sql` (and 0002 if step 2 showed it missing). Answer y.
+4. `scripts/deploy.sh`.
+5. Phone: open the site, check the Status board, Summary and Calendar. Re-add to Home Screen for the new icon (P8 sign-off is yours: record it here).
 
-## Assumptions to confirm
-- **Notion export is the CSV export.** Column names are matched loosely (Name/Title/Task, Status, Due date, Category/Org/Project, Notes, ID/URL, Created). No real export seen. Dates like "November 12, 2026" are read; unknown orgs become `personal` and are counted in the warnings.
-- Orgs not in truda/theorem/arena/personal (and `ti`, `me`) are not guessed beyond that.
+## Decisions (details in DECISIONS.md, 2026-11-28)
+- P4c uses a separate `stage` field instead of new status values, so signal, carry-over and the P7 importer are untouched.
+- Service token for `/api/v1` is accepted only when `ACCESS_SERVICE_CLIENT_ID` is set (P10 needs it). Not set today.
 
-## Added
-- Dev dependency `tsx` (runs the script; no network calls). `import:legacy` script in package.json.
+## Still open
+- P10 nightly backup Action (needs your private repo, service token and secret).
+- P7 Notion import: waiting on the CSV export.
+- Not verified on a real iPhone from here: long-press drag on the status board and calendar.
 
 ## Found while working
-- `pnpm typecheck` doesn't cover `scripts/`. I checked `import-legacy.ts` once by hand with tsc (clean). Consider a scripts tsconfig.
-- P4c changes the status values (migration 0003). P7 writes `open/done/dropped`, which P4c must keep valid or map; P7 runs first so this is safe now.
-- P4c replaces the A/B/C lane columns; I haven't re-read DIRECTIVES §3c against it. Check for a conflict before starting P4c.
-- Remote `wrangler d1 execute --file` with a `;` inside a note string should be fine (the SQL is parsed, not split), but only a real remote run proves it; the dry run lets you eyeball the rows first.
+- 0002's remote state is unclear: the Nov 25 remote check said "No migrations to apply" before 0002 was finalized. Step 2 above settles it.
+- `main` is still the old Supabase-era snapshot (stale CLAUDE.md). Merge dev → main once you're happy with this build.
