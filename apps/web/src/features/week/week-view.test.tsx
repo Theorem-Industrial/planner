@@ -141,6 +141,8 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
       onToggleDone,
       onMove,
       categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+      // These tests cover the priority plan (A/B/C positions); the status board has its own tests.
+      initialView: "plan",
       ...extra,
     };
   }
