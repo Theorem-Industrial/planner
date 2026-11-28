@@ -8,7 +8,7 @@ import { isConnectionSlot } from "@planner/domain/slots";
 import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Chip, Sheet } from "@/ui";
-import { ItemDetail } from "@/features/items/item-detail";
+import { ItemDetail, type KeyResultOption } from "@/features/items/item-detail";
 import { AddItemForm, type NewWeekItem } from "./add-item-form";
 import { Board } from "./board";
 import { StatusBoard } from "./status-board";
@@ -42,6 +42,8 @@ export type WeekViewProps = {
   events?: Record<string, ItemEvent[]>;
   /** The subcategory list from settings (retired ones included). */
   categories?: CategoryDef[];
+  /** Key results an item can link to. */
+  keyResults?: KeyResultOption[];
   onAssign?: (input: { sunday: string; slot: Slot; id: string; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onClear?: (input: { sunday: string; slot: Slot; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onRename?: (input: {
@@ -82,6 +84,7 @@ export function WeekView({
   okr = [],
   events = {},
   categories = [],
+  keyResults = [],
   onAssign = assignSlotAction,
   onClear = clearSlotAction,
   onRename = renameFocusAreaAction,
@@ -352,6 +355,7 @@ export function WeekView({
           item={editing}
           events={events[editing.id] ?? []}
           categories={categories}
+          keyResults={keyResults}
           onClose={() => setEditing(null)}
           onSaved={(saved) => setRows((rs) => rs.map((r) => (r.id === saved.id ? saved : r)))}
         />

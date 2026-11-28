@@ -3,6 +3,7 @@ import { addDays, compareDates, isoDate, sundayOf } from "@planner/domain/dates"
 import { objectiveProgress, quarterOf, weeklySignal } from "@planner/domain/signal";
 import { sundaySchema } from "@planner/domain/types";
 import { eventsByItem } from "@/features/items/history";
+import { keyResultOptions } from "@/features/items/kr-options";
 import type { WeekHistoryEntry } from "@/features/week/week-picker";
 import { WeekView } from "@/features/week/week-view";
 import { openStore } from "@/store";
@@ -74,6 +75,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
         events={weekEvents}
         categories={categories}
         okr={okr}
+        keyResults={keyResultOptions(objectives, keyResults)}
         picker={{ current: view.week, prev, next, thisWeek, history }}
       />
     </AppShell>

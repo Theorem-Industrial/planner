@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { idSchema, isoDateSchema, itemStatusSchema, orgIdSchema, type Item, type ItemEvent } from "@planner/domain/types";
+import { idSchema, isoDateSchema, itemStageSchema, itemStatusSchema, orgIdSchema, type Item, type ItemEvent } from "@planner/domain/types";
 import { getStore } from "@/store";
+import { describeError } from "@/features/week/messages";
 
 export type ItemActionOutcome = { ok: true } | { ok: false; message: string };
 
@@ -37,6 +38,9 @@ const patchSchema = z.object({
   org: orgIdSchema.optional(),
   due_date: isoDateSchema.nullable().optional(),
   status: itemStatusSchema.optional(),
+  stage: itemStageSchema.optional(),
+  delegated_to: z.string().trim().max(80).nullable().optional(),
+  key_result_id: idSchema.nullable().optional(),
 });
 
 export type ItemUpdateOutcome =
@@ -51,11 +55,10 @@ export async function updateItemAction(id: unknown, patch: unknown): Promise<Ite
   if (!parsedPatch.success) return { ok: false, message: z.prettifyError(parsedPatch.error) };
   const store = getStore();
   const result = await store.updateItem(parsedId.data, parsedPatch.data);
-  if (!result.ok) {
-    const e = result.error;
-    return { ok: false, message: "message" in e ? e.message : "Could not update the item" };
-  }
+  if (!result.ok) return { ok: false, message: describeError(result.error) };
   revalidatePath("/items", "layout");
   revalidatePath("/week", "layout");
+  revalidatePath("/summary");
+  revalidatePath("/calendar");
   return { ok: true, item: result.value, events: await store.listItemEvents(parsedId.data) };
 }

@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import type { CategoryDef } from "@planner/domain/categories";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
-import { ITEM_STATUSES, type Item, type ItemEvent, type ItemStatus } from "@planner/domain/types";
+import { STAGE_LABEL } from "@planner/domain/stages";
+import { ITEM_STAGES, ITEM_STATUSES, type Item, type ItemEvent, type ItemStage, type ItemStatus } from "@planner/domain/types";
 import { Button, Chip, Sheet } from "@/ui";
 import { updateItemAction, type ItemUpdateOutcome } from "./actions";
 import { describeEvent, shortDate } from "./history";
@@ -18,13 +19,17 @@ export type ItemDetailProps = {
   onSaved?: (item: Item) => void;
   /** The subcategory list; the select offers the active ones (and the item's own, even if retired). */
   categories?: CategoryDef[];
+  /** Key results the item can support, labelled with their objective. */
+  keyResults?: KeyResultOption[];
 };
+
+export type KeyResultOption = { id: string; label: string };
 
 const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
 
 /** Bottom sheet on iPhone, right-hand side panel on desktop. */
-export function ItemDetail({ item, events, onClose, onSave = updateItemAction, onSaved, categories = [] }: ItemDetailProps) {
+export function ItemDetail({ item, events, onClose, onSave = updateItemAction, onSaved, categories = [], keyResults = [] }: ItemDetailProps) {
   const [saved, setSaved] = useState(item);
   const [history, setHistory] = useState(events);
   const [title, setTitle] = useState(item.title);
@@ -34,6 +39,9 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
   const [org, setOrg] = useState<OrgId>(item.org);
   const [target, setTarget] = useState(item.due_date ?? "");
   const [status, setStatus] = useState<ItemStatus>(item.status);
+  const [stage, setStage] = useState<ItemStage>(item.stage);
+  const [delegate, setDelegate] = useState(item.delegated_to ?? "");
+  const [kr, setKr] = useState(item.key_result_id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -48,6 +56,9 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
     if (org !== saved.org) patch.org = org;
     if ((target || null) !== saved.due_date) patch.due_date = target || null;
     if (status !== saved.status) patch.status = status;
+    if (stage !== saved.stage) patch.stage = stage;
+    if ((delegate.trim() || null) !== saved.delegated_to) patch.delegated_to = delegate.trim() || null;
+    if ((kr || null) !== saved.key_result_id) patch.key_result_id = kr || null;
     setError(null);
     setJustSaved(false);
     if (Object.keys(patch).length === 0) return;
@@ -127,8 +138,41 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
           Due date
           <input type="date" className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)} />
         </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={LABEL}>
+            Board status
+            <select className={FIELD} value={stage} onChange={(e) => setStage(e.target.value as ItemStage)}>
+              {ITEM_STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={LABEL}>
+            Delegated to
+            <input className={FIELD} value={delegate} onChange={(e) => setDelegate(e.target.value)} maxLength={80} placeholder="Name" />
+          </label>
+        </div>
+        <label className={LABEL}>
+          Key result
+          <select className={FIELD} value={kr} onChange={(e) => setKr(e.target.value)}>
+            <option value="">None</option>
+            {keyResults.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+            {saved.key_result_id !== null && !keyResults.some((k) => k.id === saved.key_result_id) && (
+              <option value={saved.key_result_id}>Linked key result</option>
+            )}
+          </select>
+        </label>
         <div className="flex items-center gap-2 text-xs text-ink-muted">
-          <Chip>Priority {saved.priority}</Chip>
+          <Chip>Priority {saved.code ?? saved.priority}</Chip>
+          {saved.key_result_id && (
+            <Chip data-testid="kr-tag">KR · {keyResults.find((k) => k.id === saved.key_result_id)?.label ?? "linked"}</Chip>
+          )}
           {saved.move_count > 0 && <Chip>↻{saved.move_count}</Chip>}
         </div>
 
