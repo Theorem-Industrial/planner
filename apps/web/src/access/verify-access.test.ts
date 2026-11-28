@@ -257,3 +257,30 @@ describe("createWorker (every request is checked first)", () => {
     expect(o.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("service token (nightly backup, /api/v1 only)", () => {
+  const CLIENT = "abc123.access";
+  const SERVICE_ENV: AccessEnv = { ...ENV, ACCESS_SERVICE_CLIENT_ID: CLIENT };
+  async function serviceToken(commonName = CLIENT): Promise<string> {
+    return new SignJWT({ common_name: commonName, type: "app" })
+      .setProtectedHeader({ alg: "RS256", kid: "key-1" })
+      .setIssuer(issuerOf(TEAM))
+      .setAudience([AUD])
+      .setIssuedAt(nowSec - 10)
+      .setExpirationTime(nowSec + 3600)
+      .sign(privateKey);
+  }
+  const API = "https://planner.theoremindustrial.com/api/v1/export";
+
+  it("is allowed to GET /api/v1/... when its Client ID matches", async () => {
+    expect(await checkAccess(req(await serviceToken(), API), SERVICE_ENV, deps)).toEqual({ ok: true, service: CLIENT });
+  });
+
+  it("is refused everywhere else, for writes, for another Client ID, or when none is configured", async () => {
+    const t = await serviceToken();
+    expect(await status(verifyAccess(req(t, URL_), SERVICE_ENV, deps))).toBe(403);
+    expect(await status(verifyAccess(new Request(API, { method: "POST", headers: { [ACCESS_JWT_HEADER]: t } }), SERVICE_ENV, deps))).toBe(403);
+    expect(await status(verifyAccess(req(await serviceToken("other"), API), SERVICE_ENV, deps))).toBe(403);
+    expect(await status(verifyAccess(req(t, API), ENV, deps))).toBe(403);
+  });
+});

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { DEFAULT_CATEGORIES } from "@planner/domain/categories";
@@ -79,9 +79,9 @@ describe("StatusBoard", () => {
     await user.keyboard(" {ArrowDown} ");
     expect(onMove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog", { name: /pick a due date/ });
-    await user.type(within(dialog).getByLabelText("Due date"), "2026-11-20");
-    await user.click(within(dialog).getByRole("button", { name: "Schedule" }));
-    expect(onMove).toHaveBeenCalledWith("x", { stage: "scheduled", due_date: "2026-11-20" });
+    fireEvent.change(within(dialog).getByLabelText("Due date"), { target: { value: "2026-11-20" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Schedule" }));
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "scheduled", due_date: "2026-11-20" }));
   });
 
   it("dropping into Delegated asks who has it", async () => {
@@ -90,9 +90,9 @@ describe("StatusBoard", () => {
     screen.getByRole("button", { name: "Pick up x" }).focus();
     await user.keyboard(" {ArrowDown}{ArrowDown} ");
     const dialog = await screen.findByRole("dialog", { name: /who has it/ });
-    await user.type(within(dialog).getByLabelText("Delegated to"), "Pat");
-    await user.click(within(dialog).getByRole("button", { name: "Delegate" }));
-    expect(onMove).toHaveBeenCalledWith("x", { stage: "delegated", delegated_to: "Pat" });
+    fireEvent.change(within(dialog).getByLabelText("Delegated to"), { target: { value: "Pat" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "delegated", delegated_to: "Pat" }));
   });
 
   it("dragging B9 onto B8 in the same column reprioritizes it to B8", async () => {

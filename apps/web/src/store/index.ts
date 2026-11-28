@@ -1,4 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { isoDate } from "@planner/domain/dates";
 import { createMemoryStore } from "@planner/domain/store/memory-store";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 import { createD1Store, type D1Like } from "./d1-store";
@@ -36,5 +37,16 @@ export function getStore(): PlannerStore {
   else if (kind === "file") store = createFileStore();
   else throw new Error(`Unknown PLANNER_STORE "${kind}"; expected "memory", "file" or "d1"`);
   cached = { kind, file, store };
+  return store;
+}
+
+/**
+ * The store for a page load: first writes any snapshots that are due (weeks that
+ * ended by the calendar and have none yet). Idempotent, and on most loads a single
+ * cheap query that finds nothing (DIRECTIVES §4: "on any app load").
+ */
+export async function openStore(): Promise<PlannerStore> {
+  const store = getStore();
+  await store.snapshotEndedWeeks(isoDate());
   return store;
 }

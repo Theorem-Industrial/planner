@@ -4,7 +4,7 @@ import { currentRows } from "@planner/domain/items";
 import { getOrg, isOrgId } from "@planner/domain/orgs";
 import { eventsByItem } from "@/features/items/history";
 import { ItemsView } from "@/features/items/items-view";
-import { getStore } from "@/store";
+import { openStore } from "@/store";
 import { AppShell } from "@/ui/app-shell";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function OrgItemsPage({
   const { org } = await params;
   const { cat, group } = (await searchParams) ?? {};
   if (!isOrgId(org)) notFound();
-  const store = getStore();
+  const store = await openStore();
   const [all, events, categories] = await Promise.all([store.listItems({ org }), store.listItemEvents(), store.listCategories()]);
   const items = currentRows(all).filter((i) => i.status === "open");
   return (
