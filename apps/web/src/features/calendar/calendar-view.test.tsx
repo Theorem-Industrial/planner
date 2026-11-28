@@ -1,0 +1,143 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import { createMemoryStore } from "@planner/domain/store/memory-store";
+import type { PlannerStore } from "@planner/domain/store/planner-store";
+import type { Item } from "@planner/domain/types";
+import type { ItemMove } from "@planner/domain/week";
+import { describeError } from "@/features/week/messages";
+import { CalendarView } from "./calendar-view";
+
+vi.mock("@/features/week/actions", () => ({ moveItemAction: vi.fn() }));
+const shared = vi.hoisted(() => ({ store: null as PlannerStore | null }));
+vi.mock("@/features/items/actions", () => ({
+  updateItemAction: async (id: string, patch: Record<string, unknown>) => {
+    const r = await shared.store!.updateItem(id, patch);
+    if (!r.ok) return { ok: false, message: "failed" };
+    return { ok: true, item: r.value, events: await shared.store!.listItemEvents(id) };
+  },
+  markDoneAction: vi.fn(),
+  dropItemAction: vi.fn(),
+}));
+
+const SUNDAY = "2026-11-08";
+const TODAY = "2026-11-11"; // Wednesday
+let store: PlannerStore;
+
+async function add(title: string, due: string, extra: { slot?: "A1" | "A2" | "A3" | "B8" | "B9"; org?: "truda" | "personal"; done?: boolean } = {}) {
+  const r = await store.createItem({ title, org: extra.org ?? "truda", sunday: SUNDAY, due_date: due });
+  if (!r.ok) throw new Error("seed");
+  if (extra.slot) await store.moveItem(SUNDAY, r.value.id, { to: extra.slot });
+  if (extra.done) await store.updateItem(r.value.id, { status: "done" });
+  return r.value;
+}
+
+async function view(mode: "month" | "week" | "day" = "week") {
+  const onMove = vi.fn(async (input: { sunday: string; id: string } & ItemMove) => {
+    const { sunday, id, ...move } = input;
+    const r = await store.moveItem(sunday, id, move);
+    if (!r.ok) return { ok: false as const, message: describeError(r.error) };
+    const week = (await store.getWeek(sunday))!;
+    return { ok: true as const, week: week.week, assignments: week.assignments, items: await store.listItems({ week_id: week.week.id }), displacedId: null };
+  });
+  render(<CalendarView items={await store.listItems()} weeks={await store.listWeeks()} today={TODAY} initialMode={mode} onMove={onMove} />);
+  return { onMove };
+}
+
+beforeEach(async () => {
+  store = createMemoryStore();
+  shared.store = store;
+  await store.startWeek(SUNDAY);
+});
+
+const day = (name: string) => screen.getByRole("listitem", { name });
+
+describe("CalendarView", () => {
+  it("week view: Sunday to Saturday, today highlighted, each day sorted A, B, C", async () => {
+    await add("Loose", "2026-11-11");
+    await add("Focus", "2026-11-11", { slot: "B8" });
+    await add("Deck", "2026-11-11", { slot: "A1" });
+    await add("Friday thing", "2026-11-13");
+    await view();
+    expect(screen.getByTestId("calendar-title")).toHaveTextContent("Nov 8–14");
+    const days = within(screen.getByRole("list", { name: "Week" })).getAllByRole("listitem", { name: /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) / });
+    expect(days.map((d) => d.getAttribute("aria-label"))).toEqual(["Sun Nov 8", "Mon Nov 9", "Tue Nov 10", "Wed Nov 11", "Thu Nov 12", "Fri Nov 13", "Sat Nov 14"]);
+    expect(day("Wed Nov 11")).toHaveAttribute("aria-current", "date");
+    const chips = within(day("Wed Nov 11")).getAllByRole("button", { name: /, Truda/ }).map((b) => b.getAttribute("aria-label"));
+    expect(chips).toEqual(["A1 Deck, Truda", "B6 Focus, Truda", "C Loose, Truda"]);
+  });
+
+  it("done items are marked done in text and struck through; categories are listed as text", async () => {
+    await add("Shipped", "2026-11-11", { done: true });
+    await view();
+    const chip = screen.getByRole("button", { name: "C Shipped, Truda, done" });
+    expect(chip.querySelector(".line-through")).not.toBeNull();
+    expect(within(screen.getByRole("list", { name: "Categories" })).getByText("Truda")).toBeInTheDocument();
+  });
+
+  it("switches quickly between month, week and day, and moves through time", async () => {
+    const user = userEvent.setup();
+    await add("Deck", "2026-11-11", { slot: "A1" });
+    await view("month");
+    expect(screen.getByTestId("calendar-title")).toHaveTextContent("November 2026");
+    expect(within(day("Nov 11")).getByRole("button", { name: "A1 Deck, Truda" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next month" }));
+    expect(screen.getByTestId("calendar-title")).toHaveTextContent("December 2026");
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    await user.click(screen.getByRole("button", { name: "Day" }));
+    expect(screen.getByRole("button", { name: "Day" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Items due Nov 11" })).toHaveTextContent("Deck");
+    await user.click(screen.getByRole("button", { name: "Week" }));
+    expect(screen.getByTestId("calendar-title")).toHaveTextContent("Nov 8–14");
+  });
+
+  it("tapping a chip opens the item; editing the due date moves the chip", async () => {
+    await add("Deck", "2026-11-11", { slot: "A1" });
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: "A1 Deck, Truda" }));
+    const dialog = screen.getByRole("dialog", { name: "Item details" });
+    fireEvent.change(within(dialog).getByLabelText("Due date"), { target: { value: "2026-11-13" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(day("Fri Nov 13")).getByRole("button", { name: "A1 Deck, Truda" })).toBeInTheDocument());
+    expect(within(day("Wed Nov 11")).queryByRole("button", { name: "A1 Deck, Truda" })).not.toBeInTheDocument();
+  });
+
+  it("reordering in the calendar changes the board order and labels (B9 above B8 becomes B8)", async () => {
+    const user = userEvent.setup();
+    for (const t of ["b6", "b7"]) await add(t, "2026-11-20"); // other days fill B6, B7
+    const all = await store.listItems();
+    await store.moveItem(SUNDAY, all[0]!.id, { to: "B6" });
+    await store.moveItem(SUNDAY, all[1]!.id, { to: "B7" });
+    await add("Eight", "2026-11-11", { slot: "B8" });
+    await add("Nine", "2026-11-11", { slot: "B9" });
+    const { onMove } = await view();
+    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B8 Eight, Truda" })).toBeInTheDocument();
+    screen.getByRole("button", { name: "Reorder Nine" }).focus();
+    await user.keyboard(" {ArrowUp} ");
+    await waitFor(() => expect(onMove).toHaveBeenCalled());
+    await waitFor(() => expect(within(day("Wed Nov 11")).getByRole("button", { name: "B8 Nine, Truda" })).toBeInTheDocument());
+    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B9 Eight, Truda" })).toBeInTheDocument();
+    const labels = Object.fromEntries((await store.listItems()).map((i: Item) => [i.title, i.code]));
+    expect(labels).toMatchObject({ Nine: "B8", Eight: "B9" });
+  });
+
+  it("a board reorder shows up in the calendar order", async () => {
+    await add("First", "2026-11-11", { slot: "A1" });
+    const second = await add("Second", "2026-11-11", { slot: "A2" });
+    await store.moveItem(SUNDAY, second.id, { to: "A1" });
+    await view();
+    const chips = within(day("Wed Nov 11")).getAllByRole("button", { name: /, Truda$/ }).map((b) => b.getAttribute("aria-label"));
+    expect(chips).toEqual(["A1 Second, Truda", "A2 First, Truda"]);
+  });
+
+  it("refuses reordering across tiers and says why", async () => {
+    const user = userEvent.setup();
+    await add("Deck", "2026-11-11", { slot: "A1" });
+    await add("Loose", "2026-11-11");
+    const { onMove } = await view();
+    screen.getByRole("button", { name: "Reorder Loose" }).focus();
+    await user.keyboard(" {ArrowUp} ");
+    expect(await screen.findByRole("alert")).toHaveTextContent("A stays before B and B before C");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+});
