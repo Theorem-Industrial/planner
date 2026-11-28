@@ -37,6 +37,8 @@ function row(title: string, code: Slot | null, extra: Partial<Item> = {}, org: O
     carried_weeks: 0,
     key_result_id: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     ...extra,
   };
 }

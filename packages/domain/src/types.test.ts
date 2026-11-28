@@ -25,6 +25,8 @@ const item: Item = {
   rank: null,
   lane: null,
   category: null,
+  stage: "todo",
+  delegated_to: null,
   notes: "",
   org: "truda",
   priority: "A",

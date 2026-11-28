@@ -110,6 +110,8 @@ describe("ItemsView details", () => {
       rank: null,
       lane: null,
       category: null,
+      stage: "todo",
+      delegated_to: null,
       notes: "",
       org: "theorem",
       priority: "C",

@@ -24,8 +24,21 @@ import {
   createItem as domainCreateItem,
   editItem,
   setDueDate,
+  setStage,
   setStatus,
 } from "@planner/domain/items";
+import {
+  editKeyResult,
+  editObjective,
+  newKeyResult,
+  newObjective,
+  objectiveCascade,
+  type KeyResultPatch,
+  type NewKeyResult,
+  type NewObjective,
+  type ObjectivePatch,
+} from "@planner/domain/okrs";
+import { recalculateSnapshot, snapshotsDue } from "@planner/domain/signal";
 import { orgKind } from "@planner/domain/orgs";
 import { err, ok, type Result } from "@planner/domain/result";
 import { isASlot, requiredOrgKind } from "@planner/domain/slots";
@@ -41,6 +54,7 @@ import type {
 import {
   focusAreaPositionSchema,
   isoDateSchema,
+  itemStageSchema,
   itemStatusSchema,
   orgIdSchema,
   slotSchema,
@@ -48,8 +62,11 @@ import {
   type FocusAreaPosition,
   type Item,
   type ItemEvent,
+  type KeyResult,
+  type Objective,
   type Slot,
   type Week,
+  type WeekSnapshot,
 } from "@planner/domain/types";
 import {
   assignToSlot,
@@ -97,21 +114,23 @@ type WeekRow = {
 type EventRow = { id: string; item_id: string; kind: string; from_value: string | null; to_value: string | null; at: string };
 
 const ITEM_COLUMNS =
-  "id, week_id, lane, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id, rank, category";
+  "id, week_id, lane, title, sub, notes, org, priority, due_date, status, move_count, created_at, updated_at, completed_at, carried_from, carried_weeks, key_result_id, rank, category, stage, delegated_to";
 
-const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const UPSERT_ITEM = `INSERT INTO items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET week_id = excluded.week_id, lane = excluded.lane, title = excluded.title,
   sub = excluded.sub, notes = excluded.notes, org = excluded.org, priority = excluded.priority,
   due_date = excluded.due_date, status = excluded.status, move_count = excluded.move_count,
   updated_at = excluded.updated_at, completed_at = excluded.completed_at,
   carried_from = excluded.carried_from, carried_weeks = excluded.carried_weeks,
-  key_result_id = excluded.key_result_id, rank = excluded.rank, category = excluded.category`;
+  key_result_id = excluded.key_result_id, rank = excluded.rank, category = excluded.category,
+  stage = excluded.stage, delegated_to = excluded.delegated_to`;
 
 const itemFromRow = (r: ItemRow): Item => ({ ...r, code: deriveCode(r) });
 
 const itemParams = (i: Item): unknown[] => [
   i.id, i.week_id, i.lane, i.title, i.sub, i.notes, i.org, i.priority, i.due_date, i.status,
   i.move_count, i.created_at, i.updated_at, i.completed_at, i.carried_from, i.carried_weeks, i.key_result_id, i.rank, i.category,
+  i.stage, i.delegated_to,
 ];
 
 function weekFromRow(r: WeekRow): Week {
@@ -131,6 +150,19 @@ const eventFromRow = (r: EventRow): ItemEvent => ({
   to: r.to_value,
   at: r.at,
 });
+
+type SnapshotRow = { week_id: string; signal_pct: number | null; counts: string; closed_at: string; corrected_at: string | null };
+
+const snapshotFromRow = (r: SnapshotRow): WeekSnapshot => ({
+  week_id: r.week_id,
+  signal_pct: r.signal_pct,
+  counts: JSON.parse(r.counts) as WeekSnapshot["counts"],
+  closed_at: r.closed_at,
+  corrected_at: r.corrected_at,
+});
+
+const OBJECTIVE_COLUMNS = "id, level, parent_id, period, title, updated_at";
+const KEY_RESULT_COLUMNS = "id, objective_id, label, current, target, updated_at";
 
 const invalid = (message: string) => err({ code: "invalid" as const, message });
 
@@ -243,9 +275,14 @@ export class D1Store implements PlannerStore {
     if (patch.status !== undefined && !itemStatusSchema.safeParse(patch.status).success) {
       return invalid("Unknown status");
     }
+    if (patch.stage !== undefined && !itemStageSchema.safeParse(patch.stage).success) return invalid("Unknown stage");
     if (patch.category !== undefined) {
       const badCategory = checkItemCategory(await this.categoryList(), current.category, patch.category);
       if (badCategory) return err(badCategory);
+    }
+    if (patch.key_result_id != null) {
+      const kr = await this.db.prepare("SELECT id FROM key_results WHERE id = ?").bind(patch.key_result_id).first();
+      if (!kr) return err({ code: "not_found" as const, id: patch.key_result_id });
     }
 
     // An org change must still fit the A slot the item holds in its week.
@@ -272,7 +309,15 @@ export class D1Store implements PlannerStore {
     };
     step(editItem(item, { title: patch.title, sub: patch.sub, notes: patch.notes, org: patch.org, category: patch.category }, ctx));
     if (patch.due_date !== undefined) step(setDueDate(item, patch.due_date, ctx));
+    if (patch.stage !== undefined || patch.delegated_to !== undefined) {
+      const staged = setStage(item, { stage: patch.stage ?? item.stage, delegated_to: patch.delegated_to }, ctx);
+      if (!staged.ok) return staged;
+      step(staged.value);
+    }
     if (patch.status !== undefined) step(setStatus(item, patch.status, ctx));
+    if (patch.key_result_id !== undefined && patch.key_result_id !== item.key_result_id) {
+      item = { ...item, key_result_id: patch.key_result_id, updated_at: ctx.now };
+    }
 
     await this.db.batch([this.upsertItem(item), ...events.map((e) => this.insertEvent(e))]);
     return ok(item);
@@ -435,6 +480,8 @@ export class D1Store implements PlannerStore {
 
   async moveItem(sunday: string, id: string, move: ItemMove): Promise<StoreResult<WeekView>> {
     if (move.to !== undefined && move.to !== "C" && !slotSchema.safeParse(move.to).success) return invalid("Unknown slot");
+    if (move.stage !== undefined && !itemStageSchema.safeParse(move.stage).success) return invalid("Unknown stage");
+    if (move.due_date != null && !isoDateSchema.safeParse(move.due_date).success) return invalid("Due date must be YYYY-MM-DD");
     if (move.index !== undefined && !Number.isInteger(move.index)) return invalid("Index must be a whole number");
     return this.writeSlot(sunday, (state, ctx) => domainMoveItem(state, sunday, id, move, ctx), id);
   }
@@ -454,6 +501,157 @@ export class D1Store implements PlannerStore {
         .bind(JSON.stringify(next.focus_areas), this.clock(), week.id),
     ]);
     return ok(await this.view(next));
+  }
+
+  // ---------- objectives and key results ----------
+
+  async listObjectives(): Promise<Objective[]> {
+    const { results } = await this.db.prepare(`SELECT ${OBJECTIVE_COLUMNS} FROM objectives ORDER BY rowid`).all<Objective>();
+    return results;
+  }
+
+  private upsertObjective(o: Objective) {
+    return this.db
+      .prepare(
+        `INSERT INTO objectives (${OBJECTIVE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET parent_id = excluded.parent_id, title = excluded.title, updated_at = excluded.updated_at`,
+      )
+      .bind(o.id, o.level, o.parent_id, o.period, o.title, o.updated_at);
+  }
+
+  private upsertKeyResult(k: KeyResult) {
+    return this.db
+      .prepare(
+        `INSERT INTO key_results (${KEY_RESULT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, current = excluded.current, target = excluded.target, updated_at = excluded.updated_at`,
+      )
+      .bind(k.id, k.objective_id, k.label, k.current, k.target, k.updated_at);
+  }
+
+  async createObjective(input: NewObjective): Promise<StoreResult<Objective>> {
+    const r = newObjective(input, await this.listObjectives(), this.ctx());
+    if (!r.ok) return r;
+    await this.db.batch([this.upsertObjective(r.value)]);
+    return ok(r.value);
+  }
+
+  async updateObjective(id: string, patch: ObjectivePatch): Promise<StoreResult<Objective>> {
+    const all = await this.listObjectives();
+    const current = all.find((o) => o.id === id);
+    if (!current) return err({ code: "not_found" as const, id });
+    const r = editObjective(current, patch, all, this.ctx());
+    if (!r.ok) return r;
+    if (r.value !== current) await this.db.batch([this.upsertObjective(r.value)]);
+    return ok(r.value);
+  }
+
+  async deleteObjective(id: string): Promise<StoreResult<void>> {
+    const all = await this.listObjectives();
+    if (!all.some((o) => o.id === id)) return err({ code: "not_found" as const, id });
+    const { keyResultIds, orphanIds } = objectiveCascade(id, all, await this.listKeyResults());
+    const now = this.clock();
+    await this.db.batch([
+      ...keyResultIds.map((k) =>
+        this.db.prepare("UPDATE items SET key_result_id = NULL, updated_at = ? WHERE key_result_id = ?").bind(now, k),
+      ),
+      ...keyResultIds.map((k) => this.db.prepare("DELETE FROM key_results WHERE id = ?").bind(k)),
+      ...orphanIds.map((o) => this.db.prepare("UPDATE objectives SET parent_id = NULL, updated_at = ? WHERE id = ?").bind(now, o)),
+      this.db.prepare("DELETE FROM objectives WHERE id = ?").bind(id),
+    ]);
+    return ok(undefined);
+  }
+
+  async listKeyResults(): Promise<KeyResult[]> {
+    const { results } = await this.db.prepare(`SELECT ${KEY_RESULT_COLUMNS} FROM key_results ORDER BY rowid`).all<KeyResult>();
+    return results;
+  }
+
+  async createKeyResult(input: NewKeyResult): Promise<StoreResult<KeyResult>> {
+    const r = newKeyResult(input, await this.listObjectives(), this.ctx());
+    if (!r.ok) return r;
+    await this.db.batch([this.upsertKeyResult(r.value)]);
+    return ok(r.value);
+  }
+
+  async updateKeyResult(id: string, patch: KeyResultPatch): Promise<StoreResult<KeyResult>> {
+    const current = (await this.listKeyResults()).find((k) => k.id === id);
+    if (!current) return err({ code: "not_found" as const, id });
+    const r = editKeyResult(current, patch, this.ctx());
+    if (!r.ok) return r;
+    if (r.value !== current) await this.db.batch([this.upsertKeyResult(r.value)]);
+    return ok(r.value);
+  }
+
+  async deleteKeyResult(id: string): Promise<StoreResult<void>> {
+    const found = await this.db.prepare("SELECT id FROM key_results WHERE id = ?").bind(id).first();
+    if (!found) return err({ code: "not_found" as const, id });
+    await this.db.batch([
+      this.db.prepare("UPDATE items SET key_result_id = NULL, updated_at = ? WHERE key_result_id = ?").bind(this.clock(), id),
+      this.db.prepare("DELETE FROM key_results WHERE id = ?").bind(id),
+    ]);
+    return ok(undefined);
+  }
+
+  // ---------- snapshots ----------
+
+  async listSnapshots(): Promise<WeekSnapshot[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT s.week_id, s.signal_pct, s.counts, s.closed_at, s.corrected_at FROM week_snapshots s JOIN weeks w ON w.id = s.week_id ORDER BY w.start_date",
+      )
+      .all<SnapshotRow>();
+    return results.map(snapshotFromRow);
+  }
+
+  private upsertSnapshot(s: WeekSnapshot, now: string) {
+    return this.db
+      .prepare(
+        "INSERT INTO week_snapshots (week_id, signal_pct, counts, closed_at, corrected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(week_id) DO UPDATE SET signal_pct = excluded.signal_pct, counts = excluded.counts, corrected_at = excluded.corrected_at, updated_at = excluded.updated_at",
+      )
+      .bind(s.week_id, s.signal_pct, JSON.stringify(s.counts), s.closed_at, s.corrected_at, now);
+  }
+
+  async snapshotEndedWeeks(today: string): Promise<WeekSnapshot[]> {
+    if (!isoDateSchema.safeParse(today).success) return [];
+    // Only ended weeks with no snapshot need their items loaded; on most loads that is none.
+    const { results } = await this.db
+      .prepare(
+        "SELECT id, start_date, end_date, focus_areas FROM weeks WHERE end_date < ? AND id NOT IN (SELECT week_id FROM week_snapshots) ORDER BY start_date",
+      )
+      .bind(today)
+      .all<WeekRow>();
+    if (results.length === 0) return [];
+    const weeks = results.map(weekFromRow);
+    const items = (await Promise.all(weeks.map((w) => this.itemsOfWeek(w.id)))).flat();
+    const now = this.clock();
+    const due = snapshotsDue(weeks, [], items, today, now);
+    if (due.length === 0) return [];
+    await this.db.batch([
+      // INSERT OR IGNORE keeps two loads at once from writing a week twice.
+      ...due.map((s) =>
+        this.db
+          .prepare(
+            "INSERT OR IGNORE INTO week_snapshots (week_id, signal_pct, counts, closed_at, corrected_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
+          )
+          .bind(s.week_id, s.signal_pct, JSON.stringify(s.counts), s.closed_at, now),
+      ),
+      ...due.map((s) =>
+        this.db.prepare("UPDATE weeks SET status = 'closed', closed_at = ?, updated_at = ? WHERE id = ?").bind(now, now, s.week_id),
+      ),
+    ]);
+    return due;
+  }
+
+  async correctSnapshot(sunday: string): Promise<StoreResult<WeekSnapshot | null>> {
+    const week = await this.weekByStart(sunday);
+    if (!week) return err({ code: "week_not_found" as const, start_date: sunday });
+    const row = await this.db
+      .prepare("SELECT week_id, signal_pct, counts, closed_at, corrected_at FROM week_snapshots WHERE week_id = ?")
+      .bind(week.id)
+      .first<SnapshotRow>();
+    if (!row) return ok(null);
+    const now = this.clock();
+    const next = recalculateSnapshot(snapshotFromRow(row), await this.itemsOfWeek(week.id), now);
+    await this.db.batch([this.upsertSnapshot(next, now)]);
+    return ok(next);
   }
 }
 

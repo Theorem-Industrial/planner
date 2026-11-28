@@ -55,6 +55,8 @@ function row(sunday: string, code: Slot | null, done = false, extra: Partial<Ite
     rank: null,
     lane: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     ...extra,
   };
 }

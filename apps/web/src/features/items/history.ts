@@ -1,4 +1,10 @@
-import type { ItemEvent } from "@planner/domain/types";
+import { STAGE_LABEL } from "@planner/domain/stages";
+import { itemStageSchema, type ItemEvent } from "@planner/domain/types";
+
+const stageName = (v: string | null) => {
+  const s = itemStageSchema.safeParse(v);
+  return s.success ? STAGE_LABEL[s.data] : (v ?? "none");
+};
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -33,5 +39,7 @@ export function describeEvent(e: ItemEvent): string {
       return `Status ${e.from ?? "none"} → ${e.to ?? "none"}`;
     case "slot_changed":
       return `Slot ${e.from ?? "none"} → ${e.to ?? "none"}`;
+    case "stage_changed":
+      return `Moved ${stageName(e.from)} → ${stageName(e.to)}`;
   }
 }

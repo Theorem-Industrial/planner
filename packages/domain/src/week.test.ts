@@ -51,6 +51,8 @@ function item(id: string, org: OrgId, code: Slot | null, extra: Partial<Item> = 
     carried_weeks: 0,
     key_result_id: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     notes: "",
     org,
     priority,

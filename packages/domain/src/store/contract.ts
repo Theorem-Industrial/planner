@@ -747,5 +747,214 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect((await store.getItem(third.id))!.priority).toBe("C");
       });
     });
+
+    // ---------- status board (P4c) ----------
+
+    describe("status board stages (P4c)", () => {
+      const inWeek = async (title: string, org: OrgId = "truda", slot?: Slot) => {
+        value(await store.startWeek(W1));
+        const created = value(await store.createItem({ title, org, sunday: W1 }));
+        if (slot) value(await store.assignSlot(W1, slot, created.id));
+        return (await store.getItem(created.id))!;
+      };
+
+      it("new items start in To do with no delegate", async () => {
+        const item = await mk("fresh");
+        expect(item.stage).toBe("todo");
+        expect(item.delegated_to).toBeNull();
+      });
+
+      it("moves between stages and keeps the slot label and signal", async () => {
+        const a = await inWeek("deck", "truda", "A1");
+        value(await store.moveItem(W1, a.id, { stage: "in_progress" }));
+        const moved = (await store.getItem(a.id))!;
+        expect(moved.stage).toBe("in_progress");
+        expect(moved.code).toBe("A1");
+        expect(moved.status).toBe("open");
+        const events = await store.listItemEvents(a.id);
+        expect(events.at(-1)).toMatchObject({ kind: "stage_changed", from: "todo", to: "in_progress" });
+      });
+
+      it("Scheduled needs a due date: refused without one, accepted with one in the same move", async () => {
+        const a = await inWeek("call bank");
+        expect(errorOf(await store.moveItem(W1, a.id, { stage: "scheduled" })).code).toBe("needs_due_date");
+        expect((await store.getItem(a.id))!.stage).toBe("todo");
+        value(await store.moveItem(W1, a.id, { stage: "scheduled", due_date: "2026-11-12" }));
+        expect(await store.getItem(a.id)).toMatchObject({ stage: "scheduled", due_date: "2026-11-12" });
+      });
+
+      it("Scheduled is fine when the item already has a due date", async () => {
+        const a = await inWeek("dated");
+        value(await store.updateItem(a.id, { due_date: "2026-11-13" }));
+        value(await store.moveItem(W1, a.id, { stage: "scheduled" }));
+        expect((await store.getItem(a.id))!.stage).toBe("scheduled");
+      });
+
+      it("Delegated needs a name: refused without one, stored with one", async () => {
+        const a = await inWeek("books");
+        expect(errorOf(await store.moveItem(W1, a.id, { stage: "delegated" })).code).toBe("needs_delegate");
+        expect(errorOf(await store.moveItem(W1, a.id, { stage: "delegated", delegated_to: "   " })).code).toBe("needs_delegate");
+        value(await store.moveItem(W1, a.id, { stage: "delegated", delegated_to: " Sam " }));
+        expect(await store.getItem(a.id)).toMatchObject({ stage: "delegated", delegated_to: "Sam" });
+      });
+
+      it("Done sets completed_at and counts for the signal; dragging back out reopens it", async () => {
+        const a = await inWeek("deck", "truda", "A1");
+        value(await store.moveItem(W1, a.id, { done: true }));
+        const done = (await store.getItem(a.id))!;
+        expect(done.status).toBe("done");
+        expect(done.completed_at).toBe(T0);
+        expect(done.code).toBe("A1");
+        value(await store.moveItem(W1, a.id, { stage: "in_progress" }));
+        expect(await store.getItem(a.id)).toMatchObject({ status: "open", completed_at: null, stage: "in_progress" });
+      });
+
+      it("a priority change from the status board still enforces the A cap", async () => {
+        await inWeek("a1", "truda", "A1");
+        await inWeek("a2", "theorem", "A2");
+        const c = await inWeek("third business");
+        expect(errorOf(await store.moveItem(W1, c.id, { to: "A2" })).code).toBe("lane_full");
+        expect((await store.getItem(c.id))!.code).toBeNull();
+      });
+
+      it("updateItem changes stage and delegate with the same rules", async () => {
+        const a = await mk("loose");
+        expect(errorOf(await store.updateItem(a.id, { stage: "delegated" })).code).toBe("needs_delegate");
+        value(await store.updateItem(a.id, { stage: "delegated", delegated_to: "Pat" }));
+        expect(await store.getItem(a.id)).toMatchObject({ stage: "delegated", delegated_to: "Pat" });
+        expect(errorOf(await store.updateItem(a.id, { stage: "nope" as never })).code).toBe("invalid");
+      });
+
+      it("carry-over keeps the stage and delegate on the new row", async () => {
+        const a = await inWeek("waiting on Sam", "truda", "A1");
+        value(await store.moveItem(W1, a.id, { stage: "delegated", delegated_to: "Sam" }));
+        value(await store.startWeek(W2));
+        const carried = (await store.listItems()).find((i) => i.carried_from === a.id)!;
+        expect(carried).toMatchObject({ stage: "delegated", delegated_to: "Sam", code: "A1" });
+      });
+    });
+
+    // ---------- objectives and key results (P5) ----------
+
+    describe("objectives and key results (P5)", () => {
+      const annual = async (title = "Raise seed") =>
+        value(await store.createObjective({ level: "annual", period: "2026", title }));
+
+      it("creates annual and quarterly objectives with a parent link", async () => {
+        const y = await annual();
+        const q = value(await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "Close lead", parent_id: y.id }));
+        expect(q).toMatchObject({ level: "quarterly", period: "2026-Q4", parent_id: y.id, title: "Close lead", updated_at: T0 });
+        expect((await store.listObjectives()).map((o) => o.title)).toEqual(["Raise seed", "Close lead"]);
+      });
+
+      it("rejects a bad period, a missing title and a parent that is not an annual objective of that year", async () => {
+        expect(errorOf(await store.createObjective({ level: "annual", period: "2026-Q1", title: "x" })).code).toBe("invalid");
+        expect(errorOf(await store.createObjective({ level: "quarterly", period: "2026", title: "x" })).code).toBe("invalid");
+        expect(errorOf(await store.createObjective({ level: "annual", period: "2026", title: " " })).code).toBe("invalid");
+        const y = await annual();
+        const q = value(await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "q" }));
+        expect(errorOf(await store.createObjective({ level: "quarterly", period: "2026-Q1", title: "q2", parent_id: q.id })).code).toBe("invalid");
+        expect(errorOf(await store.createObjective({ level: "quarterly", period: "2027-Q1", title: "q3", parent_id: y.id })).code).toBe("invalid");
+        expect(errorOf(await store.createObjective({ level: "quarterly", period: "2026-Q1", title: "q4", parent_id: "missing" })).code).toBe("not_found");
+        expect(errorOf(await store.createObjective({ level: "annual", period: "2026", title: "a", parent_id: y.id })).code).toBe("invalid");
+      });
+
+      it("edits an objective's title and parent", async () => {
+        const y = await annual();
+        const q = value(await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "q" }));
+        clock.set("2026-11-10T10:00:00.000Z");
+        const edited = value(await store.updateObjective(q.id, { title: "Ship pilot", parent_id: y.id }));
+        expect(edited).toMatchObject({ title: "Ship pilot", parent_id: y.id, updated_at: "2026-11-10T10:00:00.000Z" });
+        expect((await store.listObjectives()).find((o) => o.id === q.id)).toEqual(edited);
+        expect(errorOf(await store.updateObjective("missing", { title: "x" })).code).toBe("not_found");
+      });
+
+      it("key results: hand-edited current value, positive target, progress follows", async () => {
+        const y = await annual();
+        const kr = value(await store.createKeyResult({ objective_id: y.id, label: "Committed $", target: 2000000 }));
+        expect(kr).toMatchObject({ objective_id: y.id, label: "Committed $", current: 0, target: 2000000 });
+        const edited = value(await store.updateKeyResult(kr.id, { current: 500000 }));
+        expect(edited.current).toBe(500000);
+        expect((await store.listKeyResults()).map((k) => k.current)).toEqual([500000]);
+        expect(errorOf(await store.updateKeyResult(kr.id, { target: 0 })).code).toBe("invalid");
+        expect(errorOf(await store.createKeyResult({ objective_id: "missing", label: "x", target: 1 })).code).toBe("not_found");
+      });
+
+      it("links an item to a key result and unlinks it when the key result is deleted", async () => {
+        const y = await annual();
+        const kr = value(await store.createKeyResult({ objective_id: y.id, label: "Pilots", target: 3 }));
+        const item = await mk("Pitch EPE");
+        expect(value(await store.updateItem(item.id, { key_result_id: kr.id })).key_result_id).toBe(kr.id);
+        expect(errorOf(await store.updateItem(item.id, { key_result_id: "missing" })).code).toBe("not_found");
+        value(await store.deleteKeyResult(kr.id));
+        expect((await store.getItem(item.id))!.key_result_id).toBeNull();
+        expect(await store.listKeyResults()).toEqual([]);
+      });
+
+      it("deleting an objective removes its key results, unlinks items and orphans its quarterly children", async () => {
+        const y = await annual();
+        const q = value(await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "q", parent_id: y.id }));
+        const kr = value(await store.createKeyResult({ objective_id: y.id, label: "kr", target: 1 }));
+        const item = await mk("linked");
+        value(await store.updateItem(item.id, { key_result_id: kr.id }));
+        value(await store.deleteObjective(y.id));
+        expect((await store.listObjectives()).map((o) => [o.id, o.parent_id])).toEqual([[q.id, null]]);
+        expect(await store.listKeyResults()).toEqual([]);
+        expect((await store.getItem(item.id))!.key_result_id).toBeNull();
+        expect(errorOf(await store.deleteObjective(y.id)).code).toBe("not_found");
+      });
+    });
+
+    // ---------- snapshots (P6) ----------
+
+    describe("snapshots (P6)", () => {
+      const setup = async () => {
+        value(await store.startWeek(W1));
+        const a1 = value(await store.createItem({ title: "a1", org: "truda", sunday: W1 }));
+        const a3 = value(await store.createItem({ title: "a3", org: "personal", sunday: W1 }));
+        value(await store.assignSlot(W1, "A1", a1.id));
+        value(await store.assignSlot(W1, "A3", a3.id));
+        value(await store.updateItem(a1.id, { status: "done" }));
+        return { a1, a3 };
+      };
+
+      it("snapshots only weeks that have ended, once", async () => {
+        await setup();
+        value(await store.startWeek(W2)); // pre-planning the next week never closes W1
+        expect(await store.snapshotEndedWeeks("2026-11-14")).toEqual([]); // W1's Saturday: not over yet
+        const written = await store.snapshotEndedWeeks("2026-11-15");
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({ signal_pct: 50, closed_at: T0, corrected_at: null });
+        expect(written[0]!.counts.A).toEqual({ done: 1, total: 2 });
+        expect(await store.snapshotEndedWeeks("2026-11-16")).toEqual([]);
+        expect(await store.listSnapshots()).toEqual(written);
+      });
+
+      it("the stored snapshot equals the signal recomputed from items, even after carry-over", async () => {
+        await setup();
+        value(await store.startWeek(W2)); // carries a3 into W2 as a new row
+        const [snap] = await store.snapshotEndedWeeks("2026-11-20");
+        const w1 = (await store.getWeek(W1))!.week;
+        const rows = await store.listItems({ week_id: w1.id });
+        const aRows = rows.filter((r) => r.code?.startsWith("A"));
+        expect(snap!.signal_pct).toBe((aRows.filter((r) => r.status === "done").length / aRows.length) * 100);
+      });
+
+      it("correcting a closed week recalculates it and records corrected_at", async () => {
+        const { a3 } = await setup();
+        await store.snapshotEndedWeeks("2026-11-15");
+        value(await store.updateItem(a3.id, { status: "done" }));
+        clock.set("2026-11-16T12:00:00.000Z");
+        const fixed = value(await store.correctSnapshot(W1))!;
+        expect(fixed).toMatchObject({ signal_pct: 100, closed_at: T0, corrected_at: "2026-11-16T12:00:00.000Z" });
+        expect(await store.listSnapshots()).toEqual([fixed]);
+      });
+
+      it("correcting a week without a snapshot returns null; an unknown week is an error", async () => {
+        await setup();
+        expect(value(await store.correctSnapshot(W1))).toBeNull();
+        expect(errorOf(await store.correctSnapshot(W3)).code).toBe("week_not_found");
+      });
+    });
   });
 }
