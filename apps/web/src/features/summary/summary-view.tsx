@@ -306,7 +306,7 @@ function ObjectiveCard({
               </Button>
             </>
           ) : (
-            <Button variant="ghost" onClick={() => setConfirmDelete(true)} aria-label={`Delete objective: ${objective.title}`}>
+            <Button variant="destructive" onClick={() => setConfirmDelete(true)} aria-label={`Delete objective: ${objective.title}`}>
               Delete
             </Button>
           )}
@@ -386,7 +386,7 @@ function KeyResultRow({ kr, index, run, act }: { kr: KeyResult; index: number; r
           <Button variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit KR${index}`}>
             Edit
           </Button>
-          <Button variant="ghost" onClick={() => run(() => act.deleteKeyResult(kr.id))} aria-label={`Delete KR${index}`}>
+          <Button variant="destructive" onClick={() => run(() => act.deleteKeyResult(kr.id))} aria-label={`Delete KR${index}`}>
             Delete
           </Button>
         </form>

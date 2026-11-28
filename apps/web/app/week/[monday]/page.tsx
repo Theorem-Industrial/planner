@@ -63,7 +63,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const weekEvents = Object.fromEntries(Object.entries(eventsByItem(events)).filter(([id]) => itemIds.has(id)));
 
   return (
-    <AppShell active="week">
+    <AppShell active="week" wide>
       <WeekView
         key={sunday}
         sunday={sunday}

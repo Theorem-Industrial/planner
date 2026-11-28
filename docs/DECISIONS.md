@@ -115,3 +115,15 @@ Built in one pass from Claude chat on branch `feat/finish-planner` (Nick asked f
 - **Calendar (P9):** month, week and day views of dated items (current rows only, no dropped). Reordering within a day in week/day view goes through `moveItem`, so labels renumber exactly as on the board; tiers cannot cross, both items must be in the same week, and an ended week is read only from the calendar (unlock it on Weekly Focus). No drag-to-reschedule: change the due date in the item panel.
 - **Icons (P8):** new mark (three fading priority bars and a done check, indigo), separate padded maskable icon, 64 px favicon.
 - **Bundle:** OpenNext dry run 6893 KiB uncompressed, 1428 KiB gzip.
+
+## 2026-11-28 — Apple HIG pass (iPhone first)
+
+Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (iPhone) and 1440 px.
+- **No sideways-scrolling page on iPhone.** The status board shows one column at a time behind a segmented picker with counts; its segments are also drop targets, and every card has a Status menu (HIG: give drag a non-drag alternative). Calendar week becomes a vertical day list and month a dot grid on iPhone (as in Apple's Calendar); desktop keeps columns. Done with responsive classes only, so the DOM and tests are the same at every size.
+- **Content first:** adding an item is one line; the other fields sit under "More options".
+- **Controls:** iOS-style segmented controls (gray track, raised thumb); A/B/C filters are toggle pills with ✓ and strike-through when off; the tab bar has icons and one-word labels (Focus, Tasks) with the full names as accessible names.
+- **Rows and cards:** the card or row itself opens the item (no "Edit"/"Details" buttons); one secondary line with readable dates ("Tue Nov 24"); "Overdue" said in text, not just red.
+- **Sheets:** grabber, sticky header with Cancel (left) and Save (right); new Button variants `link` (tint) and `destructive` (red text) for those and for Drop/Delete.
+- **System font** (-apple-system / SF Pro first) and `prefers-reduced-motion` respected. Wide pages (Weekly Focus, Calendar) use the full desktop width.
+- **Bugs fixed:** nested `<li>` on the Priority plan (hydration error); dnd-kit accessibility id mismatch (stable `DndContext` ids); plan columns overflowing on iPhone.
+- Not changed: the floating + button (quick add) stays; it is not an iOS idiom, but it is the fastest capture path and is already keyboard-shortcut backed.

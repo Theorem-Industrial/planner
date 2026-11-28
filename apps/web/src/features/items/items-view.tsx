@@ -4,12 +4,15 @@ import Link from "next/link";
 import { startTransition, useOptimistic, useState } from "react";
 import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
 import { isOverdue } from "@planner/domain/dates";
-import { ORGS, type OrgId } from "@planner/domain/orgs";
+import { getOrg, ORGS, type OrgId } from "@planner/domain/orgs";
 import type { Item, ItemEvent } from "@planner/domain/types";
-import { Button, Checkbox, Chip, useListKeys } from "@/ui";
+import { Button, Checkbox, useListKeys } from "@/ui";
 import { markDoneAction, dropItemAction, type ItemActionOutcome } from "./actions";
 import { GROUPS, groupByCategory, groupItems } from "./group";
 import { STAGE_LABEL } from "@planner/domain/stages";
+import { dueLabel } from "@/features/week/format";
+import { ChevronRight } from "@/ui/icons";
+import { ORG_STYLE } from "@/ui/org-style";
 import { ItemDetail, type KeyResultOption } from "./item-detail";
 
 export type ItemsViewProps = {
@@ -76,41 +79,64 @@ export function ItemsView({
     });
   }
 
-  const row = (item: Item) => (
-    <li key={item.id} data-nav-row tabIndex={-1} className="flex items-center gap-2 px-3 py-1">
-      <Checkbox
-        label={<span className="font-medium">{item.title}</span>}
-        checked={false}
-        onChange={() => run(item.id, onDone)}
-        className="flex-1"
-        aria-label={`Mark done: ${item.title}`}
-      />
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <Chip org={item.org} />
-        {item.category !== null && (
-          <Chip data-testid="subcategory-chip">{categoryLabel(categories, item.category)}</Chip>
-        )}
-        {item.due_date && (
-          <Chip tone={isOverdue(item.due_date, today) ? "danger" : "neutral"} data-testid="target-chip">
-            {item.due_date}
-          </Chip>
-        )}
-        {item.move_count > 0 && <Chip aria-label={`Moved ${item.move_count} times`}>↻{item.move_count}</Chip>}
-        {item.key_result_id !== null && (
-          <Chip data-testid="kr-tag" title={keyResults.find((k) => k.id === item.key_result_id)?.label}>
-            KR
-          </Chip>
-        )}
-        {item.stage !== "todo" && item.status === "open" && <Chip>{STAGE_LABEL[item.stage]}</Chip>}
-      </div>
-      <Button variant="ghost" onClick={() => setSelected(item)} aria-label={`Details: ${item.title}`}>
-        Details
-      </Button>
-      <Button variant="ghost" onClick={() => run(item.id, onDrop)} aria-label={`Drop: ${item.title}`}>
-        Drop
-      </Button>
-    </li>
-  );
+  /**
+   * HIG list row: the title is primary, details sit on one secondary line, and the row
+   * itself opens the item. Drop is destructive, so it is red and kept apart from the row.
+   */
+  const row = (item: Item) => {
+    const overdue = item.due_date !== null && isOverdue(item.due_date, today);
+    return (
+      <li key={item.id} data-nav-row tabIndex={-1} className="flex items-center gap-1 py-1 pl-3 pr-1">
+        <Checkbox
+          label={null}
+          checked={false}
+          onChange={() => run(item.id, onDone)}
+          aria-label={`Mark done: ${item.title}`}
+        />
+        <button
+          type="button"
+          onClick={() => setSelected(item)}
+          aria-label={`Details: ${item.title}`}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="break-words text-[15px] font-medium leading-snug">{item.title}</span>
+            <span className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink-muted">
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true" className={`size-2 rounded-full ${ORG_STYLE[item.org].dot}`} />
+                {getOrg(item.org).label}
+              </span>
+              {item.category !== null && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span data-testid="subcategory-chip">{categoryLabel(categories, item.category)}</span>
+                </>
+              )}
+              {item.due_date && (
+                <span data-testid="target-chip" className={overdue ? "font-medium text-danger" : ""}>
+                  · {overdue ? "Overdue · " : ""}
+                  {dueLabel(item.due_date)}
+                </span>
+              )}
+              {item.move_count > 0 && <span aria-label={`Moved ${item.move_count} times`}>· ↻{item.move_count}</span>}
+              {item.key_result_id !== null && (
+                <span data-testid="kr-tag" title={keyResults.find((k) => k.id === item.key_result_id)?.label}>
+                  · KR
+                </span>
+              )}
+              {item.stage !== "todo" && item.status === "open" && <span>· {STAGE_LABEL[item.stage]}</span>}
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-ink-muted/60">
+            <ChevronRight />
+          </span>
+        </button>
+        <Button variant="destructive" onClick={() => run(item.id, onDrop)} aria-label={`Drop: ${item.title}`} className="px-2">
+          Drop
+        </Button>
+      </li>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-6">

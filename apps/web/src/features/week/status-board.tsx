@@ -32,6 +32,7 @@ import {
   planStatusDrop,
   statusCardId,
   statusColumnId,
+  statusPickerId,
   statusDropOrder,
   tierOf,
   type Prompt,
@@ -69,6 +70,8 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
   const [overId, setOverId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [prioritizing, setPrioritizing] = useState<Item | null>(null);
+  /** iPhone: one column at a time (HIG: no sideways-scrolling page). Desktop shows all five. */
+  const [phoneColumn, setPhoneColumn] = useState<BoardColumn>("todo");
   const kbTarget = useRef<string | null>(null);
   const keyboardDrag = useRef(false);
 
@@ -163,6 +166,7 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
 
   return (
     <DndContext
+      id="status-board"
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={onDragStart}
@@ -178,10 +182,13 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
             type="button"
             aria-pressed={tiers.has(t)}
             onClick={() => toggleTier(t)}
-            className={`min-h-11 min-w-11 rounded-full border px-4 text-sm font-semibold ${
-              tiers.has(t) ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface text-ink-muted"
+            className={`flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border px-3 text-sm font-semibold ${
+              tiers.has(t) ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-surface text-ink-muted line-through decoration-1"
             }`}
           >
+            <span aria-hidden="true" className="text-xs">
+              {tiers.has(t) ? "✓" : ""}
+            </span>
             {t}
           </button>
         ))}
@@ -204,13 +211,32 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
         </label>
       </div>
 
-      <div className="-mx-4 overflow-x-auto px-4 pb-2" data-testid="status-board">
-        <div className="grid min-w-[56rem] grid-cols-5 gap-3">
+      <div role="group" aria-label="Show column" className="mb-3 flex w-full rounded-[0.6rem] bg-ink/[0.07] p-0.5 md:hidden">
+        {BOARD_COLUMNS.map((column) => (
+          <PickerSegment
+            key={column}
+            column={column}
+            count={columnCards(rows, column).length}
+            selected={phoneColumn === column}
+            hint={hintFor(statusPickerId(column))}
+            onSelect={() => setPhoneColumn(column)}
+          />
+        ))}
+      </div>
+
+      <div className="pb-2 md:overflow-x-auto" data-testid="status-board">
+        <div className="grid grid-cols-1 gap-3 md:min-w-[56rem] md:grid-cols-5">
           {BOARD_COLUMNS.map((column) => {
             const cards = columnCards(rows, column);
             const visible = cards.filter(shown);
             return (
-              <Column key={column} column={column} count={cards.length} hint={hintFor(statusColumnId(column))}>
+              <Column
+                key={column}
+                column={column}
+                count={cards.length}
+                hint={hintFor(statusColumnId(column))}
+                className={phoneColumn === column ? "" : "hidden md:flex"}
+              >
                 <ul aria-label={`${STAGE_LABEL[column]} items`} className="flex flex-col gap-2">
                   {visible.map((item) => (
                     <StatusCard
@@ -222,6 +248,7 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
                       onToggleDone={onToggleDone}
                       onEdit={onEdit}
                       onPriority={() => setPrioritizing(item)}
+                      onStatus={(c) => applyPlan(item.id, planStatusDrop(rows, item.id, { kind: "column", column: c }))}
                     />
                   ))}
                 </ul>
@@ -298,14 +325,26 @@ function EmptyHint({ column }: { column: BoardColumn }) {
   return <p className="rounded-lg border border-dashed border-line px-3 py-4 text-sm text-ink-muted">{text[column]}</p>;
 }
 
-function Column({ column, count, hint, children }: { column: BoardColumn; count: number; hint?: "ok" | "blocked"; children: ReactNode }) {
+function Column({
+  column,
+  count,
+  hint,
+  className = "",
+  children,
+}: {
+  column: BoardColumn;
+  count: number;
+  hint?: "ok" | "blocked";
+  className?: string;
+  children: ReactNode;
+}) {
   const { setNodeRef } = useDroppable({ id: statusColumnId(column) });
   const labelId = `scol-${column}`;
   return (
     <section
       ref={setNodeRef}
       aria-labelledby={labelId}
-      className={`flex min-h-48 flex-col gap-2 rounded-xl border border-line bg-surface/60 p-2 ${hint ? HINT[hint] : ""}`}
+      className={`flex min-h-48 flex-col gap-2 rounded-xl bg-ink/[0.035] p-2 ${hint ? HINT[hint] : ""} ${className}`}
     >
       <div className="flex items-baseline justify-between gap-2 px-1">
         <h3 id={labelId} className="text-sm font-semibold">
@@ -323,6 +362,38 @@ function Column({ column, count, hint, children }: { column: BoardColumn; count:
   );
 }
 
+/** iPhone column picker segment: tap to show the column, or drop a card on it to move the card there. */
+function PickerSegment({
+  column,
+  count,
+  selected,
+  hint,
+  onSelect,
+}: {
+  column: BoardColumn;
+  count: number;
+  selected: boolean;
+  hint?: "ok" | "blocked";
+  onSelect: () => void;
+}) {
+  const { setNodeRef } = useDroppable({ id: statusPickerId(column) });
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      aria-pressed={selected}
+      aria-label={`Show ${STAGE_LABEL[column]} (${count})`}
+      onClick={onSelect}
+      className={`flex min-h-11 flex-1 flex-col items-center justify-center rounded-lg px-0.5 leading-tight ${
+        selected ? "bg-surface-raised text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12)]" : "text-ink-muted"
+      } ${hint ? HINT[hint] : ""}`}
+    >
+      <span className="text-[11px] font-semibold">{STAGE_LABEL[column]}</span>
+      <span className="text-[11px] tabular-nums">{count}</span>
+    </button>
+  );
+}
+
 function StatusCard({
   item,
   categories,
@@ -331,6 +402,7 @@ function StatusCard({
   onToggleDone,
   onEdit,
   onPriority,
+  onStatus,
 }: {
   item: Item;
   categories: CategoryDef[];
@@ -339,21 +411,29 @@ function StatusCard({
   onToggleDone: (item: Item, done: boolean) => void;
   onEdit: (item: Item) => void;
   onPriority: () => void;
+  onStatus: (column: BoardColumn) => void;
 }) {
   const drag = useDraggable({ id: item.id, disabled: locked });
   const { setNodeRef: setDropRef } = useDroppable({ id: statusCardId(item.id) });
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = drag;
   const done = item.status === "done";
   const badge = item.code ?? "C";
+  const column: BoardColumn = done ? "done" : item.stage;
   const sub = item.category === null ? null : categoryLabel(categories, item.category) ?? item.category;
   const meta = [
     getOrg(item.org).label,
-    item.due_date ? `due ${dueLabel(item.due_date)}` : null,
+    item.due_date ? dueLabel(item.due_date) : null,
     item.delegated_to ? `with ${item.delegated_to}` : null,
-    item.key_result_id ? "KR" : null,
   ]
     .filter(Boolean)
     .join(" · ");
+  const body = (
+    <>
+      <span className="break-words text-[15px] font-medium leading-snug">{item.title}</span>
+      {item.sub && <span className="break-words text-[13px] text-ink-muted">{item.sub}</span>}
+      <span className="text-[13px] text-ink-muted">{meta}</span>
+    </>
+  );
   return (
     <li
       ref={(el) => {
@@ -362,23 +442,11 @@ function StatusCard({
       }}
       {...listeners}
       aria-label={`${badge}: ${item.title}${done ? " (done)" : ""}`}
-      className={`flex select-none flex-col gap-1 rounded-lg border border-line bg-surface p-1 [-webkit-touch-callout:none] ${
+      className={`flex select-none flex-col gap-1.5 rounded-xl bg-surface-raised p-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] ring-1 ring-line [-webkit-touch-callout:none] ${
         isDragging ? "opacity-40" : ""
       } ${hint ? HINT[hint] : ""}`}
     >
-      <div className="flex items-center gap-1">
-        {!locked && (
-          <button
-            type="button"
-            ref={setActivatorNodeRef}
-            {...listeners}
-            {...attributes}
-            aria-label={`Pick up ${item.title}`}
-            className="flex min-h-11 min-w-9 shrink-0 cursor-grab items-center justify-center rounded-lg text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            ⠿
-          </button>
-        )}
+      <div className="flex items-start gap-1">
         <Checkbox
           label={<span className="sr-only">Mark done: {item.title}</span>}
           checked={done}
@@ -386,36 +454,67 @@ function StatusCard({
           onChange={(e) => onToggleDone(item, e.target.checked)}
         />
         {locked ? (
-          <span className="min-h-11 px-2 text-xs font-semibold leading-[2.75rem] text-ink-muted">{badge}</span>
+          <div className={`flex min-w-0 flex-1 flex-col py-2 ${done ? "line-through opacity-60" : ""}`}>{body}</div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onEdit(item)}
+            aria-label={`Edit: ${item.title}`}
+            className={`flex min-h-11 min-w-0 flex-1 flex-col rounded-lg py-2 text-left hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent ${
+              done ? "line-through opacity-60" : ""
+            }`}
+          >
+            {body}
+          </button>
+        )}
+        {locked ? (
+          <span className="min-h-11 min-w-11 text-center text-xs font-semibold leading-[2.75rem] text-ink-muted">{badge}</span>
         ) : (
           <button
             type="button"
             onClick={onPriority}
             aria-label={`Priority ${badge}: change priority of ${item.title}`}
-            className="min-h-11 min-w-11 rounded-md px-2 text-xs font-semibold text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+            className="min-h-11 min-w-11 rounded-lg text-xs font-bold text-accent hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-accent"
           >
             {badge}
           </button>
         )}
       </div>
-      <div className={`flex flex-col px-1 text-sm ${done ? "line-through opacity-60" : ""}`}>
-        <span className="break-words font-medium">{item.title}</span>
-        {item.sub && <span className="break-words text-xs text-ink-muted">{item.sub}</span>}
-        <span className="text-xs text-ink-muted">{meta}</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-1 px-1">
+      <div className="flex flex-wrap items-center gap-1 pl-11">
         {sub && <Chip data-testid="subcategory-chip">{sub}</Chip>}
+        {item.key_result_id && <Chip>KR</Chip>}
         {item.carried_from !== null && (
           <Chip>
             Carried · {item.carried_weeks} {item.carried_weeks === 1 ? "week" : "weeks"}
           </Chip>
         )}
+        {!locked && (
+          <span className="ml-auto flex items-center gap-1">
+            <select
+              value={column}
+              onChange={(e) => onStatus(e.target.value as BoardColumn)}
+              aria-label={`Status of ${item.title}`}
+              className="min-h-11 rounded-lg bg-transparent px-1 text-[13px] text-ink-muted hover:bg-canvas"
+            >
+              {BOARD_COLUMNS.map((c) => (
+                <option key={c} value={c}>
+                  {STAGE_LABEL[c]}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              ref={setActivatorNodeRef}
+              {...listeners}
+              {...attributes}
+              aria-label={`Pick up ${item.title}`}
+              className="flex min-h-11 min-w-9 cursor-grab items-center justify-center rounded-lg text-ink-muted/70 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              ⠿
+            </button>
+          </span>
+        )}
       </div>
-      {!locked && (
-        <Button variant="ghost" onClick={() => onEdit(item)} aria-label={`Edit: ${item.title}`}>
-          Edit
-        </Button>
-      )}
     </li>
   );
 }

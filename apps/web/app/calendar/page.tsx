@@ -26,7 +26,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const mode = MODES.find((m) => m === params.view) ?? "week";
   const anchor = params.date && isIsoDate(params.date) ? params.date : today;
   return (
-    <AppShell active="calendar">
+    <AppShell active="calendar" wide>
       <h2 className="mb-4 text-xl font-semibold tracking-tight">Calendar</h2>
       <CalendarView
         items={items}

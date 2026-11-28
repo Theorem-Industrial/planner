@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import type { CategoryDef } from "@planner/domain/categories";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { STAGE_LABEL } from "@planner/domain/stages";
@@ -45,6 +45,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const formId = useId();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -81,8 +82,23 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
   }
 
   return (
-    <Sheet open onClose={onClose} title="Item details" side>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+    <Sheet
+      open
+      onClose={onClose}
+      title="Item details"
+      side
+      leading={
+        <Button variant="link" onClick={onClose} className="px-3">
+          Cancel
+        </Button>
+      }
+      trailing={
+        <Button type="submit" form={formId} variant="link" disabled={busy} className="px-3 font-semibold">
+          Save
+        </Button>
+      }
+    >
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
         <label className={LABEL}>
           Title
           <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -186,12 +202,6 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
             Saved.
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Close</Button>
-          <Button type="submit" variant="primary" disabled={busy}>
-            Save
-          </Button>
-        </div>
       </form>
 
       <section aria-labelledby="item-history" className="mt-5">

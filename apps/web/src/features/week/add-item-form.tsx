@@ -69,14 +69,30 @@ export function AddItemForm({
     }
   }
 
+  // HIG: the board is the content, so adding is one line; the rest is a disclosure away.
   return (
-    <form onSubmit={submit} aria-label="Add item" className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
-      <h3 className="text-sm font-semibold text-ink-muted">Add an item</h3>
-      <div className="grid gap-3 md:grid-cols-2">
-        <label className={LABEL}>
-          Title
-          <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What needs doing" />
+    <form onSubmit={submit} aria-label="Add item" className="flex flex-col gap-2 rounded-xl bg-surface-raised p-2 ring-1 ring-line">
+      <div className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1">
+          <span className="sr-only">Title</span>
+          <input
+            className="min-h-11 w-full rounded-lg bg-transparent px-3 text-[15px] text-ink placeholder:text-ink-muted focus:outline-none"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Add an item to this week"
+          />
         </label>
+        <Button type="submit" variant="primary" disabled={busy}>
+          Add item
+        </Button>
+      </div>
+      <details className="group px-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 px-2 text-[13px] font-medium text-accent">
+          <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span>
+          More options
+          <span className="font-normal text-ink-muted">· category, due date, position</span>
+        </summary>
+      <div className="grid gap-3 p-2 md:grid-cols-2">
         <label className={LABEL}>
           Sub line (optional)
           <input className={FIELD} value={sub} onChange={(e) => setSub(e.target.value)} placeholder="For a connection: the ask" />
@@ -116,16 +132,12 @@ export function AddItemForm({
           </select>
         </label>
       </div>
+      </details>
       {error && (
         <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       )}
-      <div>
-        <Button type="submit" variant="primary" disabled={busy}>
-          Add item
-        </Button>
-      </div>
     </form>
   );
 }

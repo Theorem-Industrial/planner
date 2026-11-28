@@ -20,12 +20,14 @@ import type { ItemMove } from "@planner/domain/week";
 export type StatusTarget = { kind: "column"; column: BoardColumn } | { kind: "card"; id: string };
 
 export const statusColumnId = (c: BoardColumn) => `scol:${c}`;
+/** The iPhone column picker's segments are drop targets too: drop a card on "Done" to finish it. */
+export const statusPickerId = (c: BoardColumn) => `spick:${c}`;
 export const statusCardId = (id: string) => `scard:${id}`;
 
 export function parseStatusId(id: string | null | undefined): StatusTarget | null {
   if (!id) return null;
-  if (id.startsWith("scol:")) {
-    const c = id.slice(5) as BoardColumn;
+  if (id.startsWith("scol:") || id.startsWith("spick:")) {
+    const c = id.slice(id.indexOf(":") + 1) as BoardColumn;
     return (BOARD_COLUMNS as readonly string[]).includes(c) ? { kind: "column", column: c } : null;
   }
   if (id.startsWith("scard:")) return { kind: "card", id: id.slice(6) };
