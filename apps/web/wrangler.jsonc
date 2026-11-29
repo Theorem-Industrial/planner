@@ -2,6 +2,10 @@
   // The planner Worker: Next.js (OpenNext) + the JSON API, behind Cloudflare Access.
   // Deploy only with scripts/deploy.sh (it checks this file first).
   "name": "planner",
+  // Theorem Industrial. Pinned because one Cloudflare login can see several accounts
+  // (Personal, Arena, Theorem, Truda); this keeps every deploy and D1 command on Theorem.
+  // An account id is not a secret.
+  "account_id": "d53a94719014a04412665c63ad46cbff",
   "main": "worker.ts",
   // worker.ts wraps the generated OpenNext Worker with the Access check.
   "alias": { "@opennext/worker": "./.open-next/worker.js" },

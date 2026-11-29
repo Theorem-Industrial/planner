@@ -20,6 +20,8 @@ function item(over: Partial<Item> & Pick<Item, "id" | "title">): Item {
     rank: null,
     lane: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     notes: "",
     org: "truda",
     priority: "C",

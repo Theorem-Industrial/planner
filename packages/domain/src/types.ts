@@ -32,6 +32,15 @@ export const ITEM_STATUSES = ["open", "done", "dropped"] as const;
 export const itemStatusSchema = z.enum(ITEM_STATUSES);
 export type ItemStatus = z.infer<typeof itemStatusSchema>;
 
+/**
+ * Where an open item stands on the Weekly Focus status board (P4c). A done item is in the
+ * Done column whatever its stage; a dropped one is off the board. Scheduled needs a due
+ * date and Delegated needs `delegated_to`.
+ */
+export const ITEM_STAGES = ["todo", "scheduled", "delegated", "in_progress"] as const;
+export const itemStageSchema = z.enum(ITEM_STAGES);
+export type ItemStage = z.infer<typeof itemStageSchema>;
+
 // ---------- slots ----------
 
 export const A_SLOTS = ["A1", "A2", "A3", "A4"] as const;
@@ -90,6 +99,10 @@ export const itemSchema = z.object({
   rank: z.number().int().positive().nullable().default(null),
   /** Subcategory id (see the settings list of categories), or null. Not the org. */
   category: z.string().min(1).nullable().default(null),
+  /** Board stage of an open item (P4c). */
+  stage: itemStageSchema.default("todo"),
+  /** Who the item is delegated to (required while `stage` is delegated), or null. */
+  delegated_to: z.string().trim().min(1).nullable().default(null),
 });
 export type Item = z.infer<typeof itemSchema>;
 
@@ -195,6 +208,7 @@ export const ITEM_EVENT_KINDS = [
   "priority_changed",
   "status_changed",
   "slot_changed",
+  "stage_changed",
 ] as const;
 export const itemEventKindSchema = z.enum(ITEM_EVENT_KINDS);
 export type ItemEventKind = z.infer<typeof itemEventKindSchema>;

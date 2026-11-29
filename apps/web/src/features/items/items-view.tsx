@@ -9,7 +9,8 @@ import type { Item, ItemEvent } from "@planner/domain/types";
 import { Button, Checkbox, Chip, useListKeys } from "@/ui";
 import { markDoneAction, dropItemAction, type ItemActionOutcome } from "./actions";
 import { GROUPS, groupByCategory, groupItems } from "./group";
-import { ItemDetail } from "./item-detail";
+import { STAGE_LABEL } from "@planner/domain/stages";
+import { ItemDetail, type KeyResultOption } from "./item-detail";
 
 export type ItemsViewProps = {
   items: Item[];
@@ -22,6 +23,8 @@ export type ItemsViewProps = {
   onDrop?: (id: string) => Promise<ItemActionOutcome>;
   /** The subcategory list (retired ones included). */
   categories?: CategoryDef[];
+  /** Key results an item can link to (Summary page OKRs). */
+  keyResults?: KeyResultOption[];
   /** Subcategory filter: "none", or an id. */
   category?: string;
   /** Group by subcategory instead of by priority. */
@@ -38,6 +41,7 @@ export function ItemsView({
   onDone = markDoneAction,
   onDrop = dropItemAction,
   categories = [],
+  keyResults = [],
   category,
   groupBy,
 }: ItemsViewProps) {
@@ -92,6 +96,12 @@ export function ItemsView({
           </Chip>
         )}
         {item.move_count > 0 && <Chip aria-label={`Moved ${item.move_count} times`}>↻{item.move_count}</Chip>}
+        {item.key_result_id !== null && (
+          <Chip data-testid="kr-tag" title={keyResults.find((k) => k.id === item.key_result_id)?.label}>
+            KR
+          </Chip>
+        )}
+        {item.stage !== "todo" && item.status === "open" && <Chip>{STAGE_LABEL[item.stage]}</Chip>}
       </div>
       <Button variant="ghost" onClick={() => setSelected(item)} aria-label={`Details: ${item.title}`}>
         Details
@@ -188,6 +198,7 @@ export function ItemsView({
           item={selected}
           events={events[selected.id] ?? []}
           categories={categories}
+          keyResults={keyResults}
           onClose={() => setSelected(null)}
         />
       )}

@@ -37,6 +37,8 @@ function item(id: string, org: OrgId, extra: Partial<Item> = {}): Item {
     rank: null,
     lane: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     notes: "",
     org,
     priority: "C",

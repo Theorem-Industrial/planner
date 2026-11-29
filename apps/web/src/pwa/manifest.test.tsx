@@ -28,3 +28,27 @@ describe("PWA manifest behind Access", () => {
     expect(m.icons?.map((i) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
   });
 });
+
+describe("PWA icons (P8)", () => {
+  const dir = new URL("../../public/icons/", import.meta.url);
+
+  it("every manifest icon and the touch icon exist as real PNGs of the declared size", async () => {
+    const { readFileSync } = await import("node:fs");
+    const size = (file: string) => {
+      const b = readFileSync(new URL(file, dir));
+      expect(b.subarray(1, 4).toString()).toBe("PNG");
+      return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`;
+    };
+    for (const icon of manifest().icons ?? []) {
+      expect(size(icon.src.replace("/icons/", ""))).toBe(icon.sizes);
+    }
+    expect(size("apple-touch-icon.png")).toBe("180x180");
+  });
+
+  it("has a separate maskable icon, and the layout metadata declares the favicon and touch icon", async () => {
+    const icons = manifest().icons ?? [];
+    expect(icons.find((i) => i.purpose === "maskable")?.src).toBe("/icons/icon-maskable-512.png");
+    const { metadata } = await import("../../app/layout");
+    expect(metadata.icons).toEqual({ icon: "/icons/icon-64.png", apple: "/icons/apple-touch-icon.png" });
+  });
+});

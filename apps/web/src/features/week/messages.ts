@@ -11,6 +11,10 @@ export function describeError(e: StoreError): string {
       return `There is no room at ${e.slot}: its lane is full. Move one of its items out first.`;
     case "item_in_other_week":
       return "That item belongs to another week. Open items carry over when a week starts.";
+    case "needs_due_date":
+      return "Scheduled items need a due date. Pick one to schedule it.";
+    case "needs_delegate":
+      return "Delegated items need a name. Say who it is delegated to.";
     case "not_found":
       return "That item no longer exists.";
     case "invalid":

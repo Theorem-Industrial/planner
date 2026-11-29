@@ -9,6 +9,7 @@ import type { PlannerStore } from "@planner/domain/store/planner-store";
 import {
   focusAreaPositionSchema,
   idSchema,
+  itemStageSchema,
   isoDateSchema,
   orgIdSchema,
   slotSchema,
@@ -43,6 +44,8 @@ async function closedGuard(store: PlannerStore, sunday: string, unlocked: boolea
 async function outcomeFor(store: PlannerStore, sunday: string, displacedId: string | null): Promise<WeekActionOutcome> {
   const view = await store.getWeek(sunday);
   if (!view) return fail("That week does not exist.");
+  // An "Edit this week" change to a closed week recalculates its snapshot (sets corrected_at).
+  if (view.week.end_date < isoDate()) await store.correctSnapshot(sunday);
   const items = await store.listItems({ week_id: view.week.id });
   revalidatePath("/week", "layout");
   revalidatePath("/items", "layout");
@@ -168,6 +171,12 @@ const moveInput = z.object({
   /** Position among the C rows when `to` is "C". */
   index: z.number().int().min(0).optional(),
   done: z.boolean().optional(),
+  /** Status-board stage (P4c). */
+  stage: itemStageSchema.optional(),
+  /** The Scheduled prompt's due date. */
+  due_date: isoDateSchema.nullable().optional(),
+  /** The Delegated prompt's name. */
+  delegated_to: z.string().trim().min(1).max(80).nullable().optional(),
 });
 
 /**
@@ -181,8 +190,8 @@ export async function moveItemAction(input: unknown): Promise<WeekActionOutcome>
   const store = getStore();
   const blocked = await closedGuard(store, p.data.sunday, p.data.unlocked);
   if (blocked) return fail(blocked);
-  const { sunday, id, to, index, done } = p.data;
-  const r = await store.moveItem(sunday, id, { to, index, done });
+  const { sunday, id, to, index, done, stage, due_date, delegated_to } = p.data;
+  const r = await store.moveItem(sunday, id, { to, index, done, stage, due_date, delegated_to });
   if (!r.ok) return fail(describeError(r.error));
   return outcomeFor(store, sunday, null);
 }

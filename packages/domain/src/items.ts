@@ -10,7 +10,8 @@ import { compareDates } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
 import type { OrgId } from "./orgs";
 import type { PriorityChange } from "./slots";
-import type { Item, ItemEvent, ItemStatus, Priority } from "./types";
+import { err, ok, type Result } from "./result";
+import type { Item, ItemEvent, ItemStage, ItemStatus, Priority } from "./types";
 
 export type ItemUpdate = { item: Item; events: ItemEvent[] };
 
@@ -49,6 +50,8 @@ export function createItem(input: NewItem, ctx: DomainContext): ItemUpdate {
     rank: null,
     lane: null,
     category: input.category ?? null,
+    stage: "todo",
+    delegated_to: null,
   };
   return { item, events: [itemEvent(ctx, item.id, "created", null, item.priority)] };
 }
@@ -154,4 +157,44 @@ export function currentRows(items: readonly Item[]): Item[] {
  */
 export function sortCRows<T extends Pick<Item, "rank">>(rows: readonly T[]): T[] {
   return [...rows].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || 0);
+}
+
+// ---------- board stage (P4c) ----------
+
+export type StageError =
+  | { code: "needs_due_date"; id: string }
+  | { code: "needs_delegate"; id: string };
+
+export type StageChange = {
+  stage: ItemStage;
+  /** Due date to set with the move (Scheduled needs one). Omit to keep the current date. */
+  due_date?: string | null;
+  /** Who it is delegated to (Delegated needs one). Omit to keep the current value. */
+  delegated_to?: string | null;
+};
+
+/**
+ * Move an item to a board stage. Scheduled needs a due date (given here or already set);
+ * Delegated needs someone to delegate to. A done item moved to a stage is reopened.
+ * Leaving Delegated keeps `delegated_to` as a note of who had it unless it is cleared
+ * explicitly. A later due date still counts as a move (`move_count`).
+ */
+export function setStage(item: Item, change: StageChange, ctx: DomainContext): Result<ItemUpdate, StageError> {
+  const events: ItemEvent[] = [];
+  let next = item;
+  const step = (u: ItemUpdate) => {
+    next = u.item;
+    events.push(...u.events);
+  };
+  if (change.due_date !== undefined) step(setDueDate(next, change.due_date, ctx));
+  const delegate = change.delegated_to === undefined ? next.delegated_to : change.delegated_to?.trim() || null;
+  if (change.stage === "scheduled" && next.due_date === null) return err({ code: "needs_due_date", id: item.id });
+  if (change.stage === "delegated" && delegate === null) return err({ code: "needs_delegate", id: item.id });
+  if (next.status === "done") step(setStatus(next, "open", ctx));
+  if (delegate !== next.delegated_to) next = { ...next, delegated_to: delegate, updated_at: ctx.now };
+  if (next.stage !== change.stage) {
+    events.push(itemEvent(ctx, item.id, "stage_changed", next.stage, change.stage));
+    next = { ...next, stage: change.stage, updated_at: ctx.now };
+  }
+  return ok({ item: next, events });
 }

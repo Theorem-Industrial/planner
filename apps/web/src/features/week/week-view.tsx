@@ -8,9 +8,10 @@ import { isConnectionSlot } from "@planner/domain/slots";
 import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Chip, Sheet } from "@/ui";
-import { ItemDetail } from "@/features/items/item-detail";
+import { ItemDetail, type KeyResultOption } from "@/features/items/item-detail";
 import { AddItemForm, type NewWeekItem } from "./add-item-form";
 import { Board } from "./board";
+import { StatusBoard } from "./status-board";
 import { OkrCard, SignalCard, type OkrBar } from "./week-header";
 import { WeekPicker, type WeekPickerProps } from "./week-picker";
 import {
@@ -41,6 +42,8 @@ export type WeekViewProps = {
   events?: Record<string, ItemEvent[]>;
   /** The subcategory list from settings (retired ones included). */
   categories?: CategoryDef[];
+  /** Key results an item can link to. */
+  keyResults?: KeyResultOption[];
   onAssign?: (input: { sunday: string; slot: Slot; id: string; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onClear?: (input: { sunday: string; slot: Slot; unlocked?: boolean }) => Promise<WeekActionOutcome>;
   onRename?: (input: {
@@ -62,6 +65,8 @@ export type WeekViewProps = {
     unlocked?: boolean;
   }) => Promise<WeekActionOutcome>;
   onToggleDone?: (input: { sunday: string; id: string; done: boolean; unlocked?: boolean }) => Promise<WeekActionOutcome>;
+  /** Which board opens first: the status board (default) or the priority plan. */
+  initialView?: "status" | "plan";
   /** One board drag: a move to a position or C, a swap, an order change and/or done. */
   onMove?: (input: { sunday: string; id: string; unlocked?: boolean } & ItemMove) => Promise<WeekActionOutcome>;
 };
@@ -79,17 +84,21 @@ export function WeekView({
   okr = [],
   events = {},
   categories = [],
+  keyResults = [],
   onAssign = assignSlotAction,
   onClear = clearSlotAction,
   onRename = renameFocusAreaAction,
   onAddItem = addItemAction,
   onToggleDone = setDoneAction,
   onMove = moveItemAction,
+  initialView = "status",
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
   const [rows, setRows] = useState(weekItems);
   const [unlocked, setUnlocked] = useState(false);
+  /** Status board (default) or the priority plan (A/B/C positions and focus-area names). */
+  const [view, setView] = useState<"status" | "plan">(initialView);
   const [editing, setEditing] = useState<Item | null>(null);
   const locked = readOnly && !unlocked;
   const guard = readOnly ? { unlocked } : {};
@@ -266,21 +275,52 @@ export function WeekView({
         Would I be embarrassed to share the top 2 business A&apos;s with my board?
       </p>
 
-      <Board
-        rows={rows}
-        week={week}
-        categories={categories}
-        locked={locked}
-        onMove={moveCard}
-        onBlocked={(message) => setPageError(message)}
-        onToggleDone={toggleDone}
-        onEdit={setEditing}
-        onAssignEmpty={(slot) => {
-          setSheetError(null);
-          setTarget(slot);
-        }}
-        onRename={rename}
-      />
+      <div role="group" aria-label="Choose a view" className="flex w-fit rounded-lg border border-line bg-surface p-1">
+        {(
+          [
+            ["status", "Status board"],
+            ["plan", "Priority plan"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => setView(id)}
+            className={`min-h-11 rounded-md px-4 text-sm font-medium ${view === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-canvas"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === "status" ? (
+        <StatusBoard
+          rows={rows}
+          categories={categories}
+          locked={locked}
+          onMove={moveCard}
+          onBlocked={(message) => setPageError(message)}
+          onToggleDone={toggleDone}
+          onEdit={setEditing}
+        />
+      ) : (
+        <Board
+          rows={rows}
+          week={week}
+          categories={categories}
+          locked={locked}
+          onMove={moveCard}
+          onBlocked={(message) => setPageError(message)}
+          onToggleDone={toggleDone}
+          onEdit={setEditing}
+          onAssignEmpty={(slot) => {
+            setSheetError(null);
+            setTarget(slot);
+          }}
+          onRename={rename}
+        />
+      )}
 
       {toast && (
         <div
@@ -315,6 +355,7 @@ export function WeekView({
           item={editing}
           events={events[editing.id] ?? []}
           categories={categories}
+          keyResults={keyResults}
           onClose={() => setEditing(null)}
           onSaved={(saved) => setRows((rs) => rs.map((r) => (r.id === saved.id ? saved : r)))}
         />

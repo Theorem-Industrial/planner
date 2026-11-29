@@ -11,11 +11,17 @@ import type { CategoryDef } from "../categories";
 import type { OrgId } from "../orgs";
 import type { Result } from "../result";
 import type { SlotError } from "../slots";
+import type { StageError } from "../items";
+import type { KeyResultPatch, NewKeyResult, NewObjective, ObjectivePatch, OkrError } from "../okrs";
 import type { ItemMove, MoveError, StartWeekError } from "../week";
 import type {
   FocusAreaPosition,
   Item,
   ItemEvent,
+  KeyResult,
+  Objective,
+  WeekSnapshot,
+  ItemStage,
   ItemStatus,
   Priority,
   Slot,
@@ -26,6 +32,8 @@ import type {
 export type StoreError =
   | SlotError
   | MoveError
+  | StageError
+  | OkrError
   | StartWeekError
   | { code: "invalid"; message: string }
   | { code: "week_not_found"; start_date: string }
@@ -63,6 +71,12 @@ export type ItemPatch = {
   status?: ItemStatus;
   /** Subcategory id (null clears it). An unchanged retired one is fine; a new value must be active. */
   category?: string | null;
+  /** Board stage; Scheduled needs a due date and Delegated needs `delegated_to` (see `setStage`). */
+  stage?: ItemStage;
+  /** Who it is delegated to; null clears it. */
+  delegated_to?: string | null;
+  /** The key result this item supports; null unlinks it. Must be an existing key result. */
+  key_result_id?: string | null;
 };
 
 export type ItemFilter = {
@@ -134,4 +148,35 @@ export interface PlannerStore {
     position: FocusAreaPosition,
     name: string | null,
   ): Promise<StoreResult<WeekView>>;
+
+  // ---------- objectives and key results (DIRECTIVES §3a) ----------
+
+  /** Every objective, in creation order. */
+  listObjectives(): Promise<Objective[]>;
+  createObjective(input: NewObjective): Promise<StoreResult<Objective>>;
+  updateObjective(id: string, patch: ObjectivePatch): Promise<StoreResult<Objective>>;
+  /** Deletes the objective and its key results; items linked to them are unlinked, child objectives lose their parent. */
+  deleteObjective(id: string): Promise<StoreResult<void>>;
+  /** Every key result, in creation order. */
+  listKeyResults(): Promise<KeyResult[]>;
+  createKeyResult(input: NewKeyResult): Promise<StoreResult<KeyResult>>;
+  /** Edit the label, target or the hand-entered current value. */
+  updateKeyResult(id: string, patch: KeyResultPatch): Promise<StoreResult<KeyResult>>;
+  /** Deletes the key result; items linked to it are unlinked. */
+  deleteKeyResult(id: string): Promise<StoreResult<void>>;
+
+  // ---------- snapshots (DIRECTIVES §4) ----------
+
+  /** Every stored snapshot, oldest week first. */
+  listSnapshots(): Promise<WeekSnapshot[]>;
+  /**
+   * Write a snapshot for every week that ended before `today` and has none, and mark
+   * those weeks closed. Idempotent: a second call writes nothing. Returns what it wrote.
+   */
+  snapshotEndedWeeks(today: string): Promise<WeekSnapshot[]>;
+  /**
+   * After an explicit "Edit this week" change: recompute the week's snapshot from its
+   * items and set `corrected_at`. Returns null when the week has no snapshot yet.
+   */
+  correctSnapshot(sunday: string): Promise<StoreResult<WeekSnapshot | null>>;
 }

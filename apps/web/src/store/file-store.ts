@@ -16,8 +16,11 @@ import { deriveCode, placement } from "@planner/domain/lanes";
 import {
   itemEventSchema,
   itemSchema,
+  keyResultSchema,
+  objectiveSchema,
   slotSchema,
   weekSchema,
+  weekSnapshotSchema,
   type Item,
 } from "@planner/domain/types";
 import { createMemoryStore, type MemorySnapshot, type MemoryStoreOptions } from "@planner/domain/store/memory-store";
@@ -27,6 +30,7 @@ import type { PlannerStore } from "@planner/domain/store/planner-store";
  * 2: items carry week_id/code/carried_from/carried_weeks and due_date; assignments are derived, not stored.
  * 3: no day plans, no board check.
  * 4: items store `lane` and `rank`; the slot label (`code`) is derived and no longer written; subcategories.
+ *    Later additions read with defaults: item `stage`/`delegated_to` (P4c), objectives, key results, snapshots (P5/P6).
  * Version 3 files are still read: their `code` becomes lane and rank.
  */
 export const FILE_SCHEMA_VERSION = 4;
@@ -53,6 +57,10 @@ const fileSchema = z.object({
   weeks: z.array(weekSchema),
   events: z.array(itemEventSchema),
   categories: categoryListSchema.nullable().default(null),
+  // Added with P5/P6; older version 4 files have none and read as empty.
+  objectives: z.array(objectiveSchema).default([]),
+  key_results: z.array(keyResultSchema).default([]),
+  snapshots: z.array(weekSnapshotSchema).default([]),
 });
 
 type FileItem = z.infer<typeof fileItemSchema>;
@@ -76,6 +84,9 @@ const EMPTY: MemorySnapshot = {
   events: [],
   counter: 0,
   categories: null,
+  objectives: [],
+  key_results: [],
+  snapshots: [],
 };
 
 function load(file: string): MemorySnapshot | null {

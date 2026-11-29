@@ -6,8 +6,8 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Command Center",
-  description: "Weekly planner: A/B/C priorities, top 3, signal:noise.",
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  description: "Weekly planner: A/B/C priorities, weekly signal, OKRs and calendar.",
+  icons: { icon: "/icons/icon-64.png", apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Command", statusBarStyle: "default" },
 };
 

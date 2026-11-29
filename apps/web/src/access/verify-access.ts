@@ -11,6 +11,11 @@
  * expiry (jose also checks not-before), and that the `email` claim equals
  * ALLOWED_EMAIL.
  *
+ * Machine access (P6): an Access service token has no `email`; its JWT carries
+ * the token's Client ID as `common_name`. It is accepted ONLY for a GET to
+ * `/api/v1/...` and only when `common_name` equals ACCESS_SERVICE_CLIENT_ID.
+ * Unset, no service token is accepted anywhere.
+ *
  * Local development: `ACCESS_DEV_BYPASS=1` skips the check, but only for a
  * request to localhost/127.0.0.1/[::1]. It is read from the environment only
  * (a `.dev.vars` file or the shell) and must never appear in wrangler config.
@@ -24,6 +29,8 @@ export type AccessEnv = {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   ALLOWED_EMAIL?: string;
+  /** Client ID of the Access service token allowed to GET /api/v1 (the nightly backup). Not a secret. */
+  ACCESS_SERVICE_CLIENT_ID?: string;
   ACCESS_DEV_BYPASS?: string;
 };
 
@@ -35,7 +42,14 @@ export type AccessDeps = {
 };
 
 export type AccessDenial = "misconfigured" | "missing_token" | "invalid_token" | "wrong_email";
-export type AccessResult = { ok: true; email: string } | { ok: false; reason: AccessDenial };
+export type AccessResult =
+  | { ok: true; email: string }
+  | { ok: true; service: string }
+  | { ok: false; reason: AccessDenial };
+
+/** A service token may only read the versioned API. */
+const isReadOnlyApi = (request: Request): boolean =>
+  (request.method === "GET" || request.method === "HEAD") && new URL(request.url).pathname.startsWith("/api/v1/");
 
 const TEAM_DOMAIN_RE = /^[a-z0-9-]+\.cloudflareaccess\.com$/i;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -86,7 +100,13 @@ export async function checkAccess(
       currentDate: deps.now?.(),
     });
     const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
-    if (email === "" || email !== allowed) return { ok: false, reason: "wrong_email" };
+    if (email === "") {
+      const service = env.ACCESS_SERVICE_CLIENT_ID?.trim();
+      const commonName = typeof payload.common_name === "string" ? payload.common_name.trim() : "";
+      if (service && commonName === service && isReadOnlyApi(request)) return { ok: true, service: commonName };
+      return { ok: false, reason: "wrong_email" };
+    }
+    if (email !== allowed) return { ok: false, reason: "wrong_email" };
     return { ok: true, email };
   } catch {
     // Bad signature, wrong issuer or audience, expired, malformed, or the key fetch failed.

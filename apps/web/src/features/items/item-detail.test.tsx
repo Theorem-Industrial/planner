@@ -110,6 +110,8 @@ describe("ItemsView details", () => {
       rank: null,
       lane: null,
       category: null,
+      stage: "todo",
+      delegated_to: null,
       notes: "",
       org: "theorem",
       priority: "C",
@@ -148,5 +150,32 @@ describe("history wording", () => {
     expect(describeEvent(e("due_changed", "2026-11-14", "2026-11-13"))).toBe("Due date changed Nov 14 → Nov 13");
     expect(describeEvent(e("priority_changed", "C", "A"))).toBe("Priority C → A");
     expect(describeEvent(e("slot_changed", null, "A1"))).toBe("Slot none → A1");
+  });
+});
+
+describe("ItemDetail key result link (P5) and board status (P4c)", () => {
+  it("links an item to a key result and shows the KR tag", async () => {
+    const { ItemDetail } = await import("./item-detail");
+    const { createMemoryStore } = await import("@planner/domain/store/memory-store");
+    const s = createMemoryStore();
+    const o = await s.createObjective({ level: "quarterly", period: "2026-Q4", title: "Pilots" });
+    if (!o.ok) throw new Error();
+    const k = await s.createKeyResult({ objective_id: o.value.id, label: "Signed", target: 2 });
+    const it = await s.createItem({ title: "Pitch EPE", org: "truda" });
+    if (!k.ok || !it.ok) throw new Error();
+    const onSave = async (id: string, patch: Record<string, unknown>) => {
+      const r = await s.updateItem(id, patch);
+      return r.ok ? { ok: true as const, item: r.value, events: [] } : { ok: false as const, message: "no" };
+    };
+    const { render, screen, fireEvent, waitFor } = await import("@testing-library/react");
+    render(
+      <ItemDetail item={it.value} events={[]} onClose={() => {}} onSave={onSave} keyResults={[{ id: k.value.id, label: "Pilots › Signed" }]} />,
+    );
+    fireEvent.change(screen.getByLabelText("Key result"), { target: { value: k.value.id } });
+    fireEvent.change(screen.getByLabelText("Board status"), { target: { value: "delegated" } });
+    fireEvent.change(screen.getByLabelText("Delegated to"), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("kr-tag")).toHaveTextContent("KR · Pilots › Signed"));
+    expect(await s.getItem(it.value.id)).toMatchObject({ key_result_id: k.value.id, stage: "delegated", delegated_to: "Sam" });
   });
 });

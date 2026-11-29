@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { getStore } from "@/store";
 import WeekPage from "./page";
@@ -60,6 +60,9 @@ describe("Weekly Focus page", () => {
     await store.updateItem(done.value.id, { status: "done" });
 
     render(await page(THIS));
+    // The status board (default) shows the carried card with its derived label.
+    expect(screen.getByRole("listitem", { name: /^A1: Unfinished A/ })).toHaveTextContent("Carried · 1 week");
+    fireEvent.click(screen.getByRole("button", { name: "Priority plan" }));
     expect(screen.getByRole("listitem", { name: /^A1: Unfinished A/ })).toHaveTextContent("Carried · 1 week");
     expect(screen.getByRole("button", { name: /^A2: empty/ })).toBeInTheDocument();
     // The old row stays in its own week, still open.

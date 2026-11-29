@@ -17,7 +17,7 @@
 import { compareDates, weekEnd, weekday } from "./dates";
 import { itemEvent, type DomainContext } from "./events";
 import { laneCapacity, laneOfSlot, placement, slotAt } from "./lanes";
-import { applyPriorityChanges, setStatus, sortCRows } from "./items";
+import { applyPriorityChanges, setStage, setStatus, sortCRows, type StageError } from "./items";
 import { err, ok, type Result } from "./result";
 import {
   assignSlot,
@@ -27,7 +27,7 @@ import {
   type SlotChange,
   type SlotError,
 } from "./slots";
-import type { FocusAreaPosition, Item, ItemEvent, Lane, Slot, SlotAssignment, Week } from "./types";
+import type { FocusAreaPosition, Item, ItemEvent, ItemStage, Lane, Slot, SlotAssignment, Week } from "./types";
 
 /** Everything the week rules read and write. */
 export type PlannerState = {
@@ -268,9 +268,22 @@ export function clearFromSlot(
  * - `index`: with `to: "C"`, the position among the week's C rows (0 = top); omit for the bottom.
  * - `done`: set the item done or open in the same move; omit to leave its status.
  */
-export type ItemMove = { to?: Slot | "C"; index?: number; done?: boolean };
+export type ItemMove = {
+  to?: Slot | "C";
+  index?: number;
+  done?: boolean;
+  /**
+   * Status-board stage (P4c). Moving to a stage reopens a done item. Scheduled needs a due
+   * date (pass `due_date`, or the item already has one); Delegated needs `delegated_to`.
+   */
+  stage?: ItemStage;
+  /** A due date set in the same move (the Scheduled prompt). */
+  due_date?: string | null;
+  /** Who it is delegated to, set in the same move (the Delegated prompt). */
+  delegated_to?: string | null;
+};
 
-export type MoveError = WeekWriteError | { code: "lane_full"; slot: Slot; lane: Lane };
+export type MoveError = WeekWriteError | StageError | { code: "lane_full"; slot: Slot; lane: Lane };
 
 /** Rows of a lane in rank order. */
 function inLane(items: readonly Item[], weekId: string, lane: Lane, exceptId?: string): Item[] {
@@ -326,6 +339,14 @@ export function moveItem(
 
   let x: Item = original.week_id === week.id ? original : touch({ ...original, week_id: week.id });
   put(x);
+
+  if (move.stage !== undefined) {
+    const u = setStage(x, { stage: move.stage, due_date: move.due_date, delegated_to: move.delegated_to }, ctx);
+    if (!u.ok) return u;
+    x = u.value.item;
+    put(x);
+    events.push(...u.value.events);
+  }
 
   if (move.done !== undefined) {
     const u = setStatus(x, move.done ? "done" : "open", ctx);

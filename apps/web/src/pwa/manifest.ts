@@ -5,7 +5,7 @@ export function manifest(): MetadataRoute.Manifest {
   return {
     name: "Command Center",
     short_name: "Command",
-    description: "Weekly planner: A/B/C priorities, top 3, signal:noise.",
+    description: "Weekly planner: A/B/C priorities, weekly signal, OKRs and calendar.",
     start_url: "/",
     scope: "/",
     display: "standalone",
@@ -15,7 +15,8 @@ export function manifest(): MetadataRoute.Manifest {
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      // Maskable: the mark sits inside the 80% safe zone so Android can crop it to any shape.
+      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

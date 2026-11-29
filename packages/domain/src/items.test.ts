@@ -24,6 +24,8 @@ function item(extra: Partial<Item> = {}): Item {
     rank: null,
     lane: null,
     category: null,
+    stage: "todo",
+    delegated_to: null,
     notes: "",
     org: "truda",
     priority: "C",
