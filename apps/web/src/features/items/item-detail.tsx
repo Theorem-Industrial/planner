@@ -185,7 +185,7 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
           </select>
         </label>
         <div className="flex items-center gap-2 text-xs text-ink-muted">
-          <Chip>Priority {saved.code ?? saved.priority}</Chip>
+          <Chip>Priority {(saved.code ?? saved.priority).charAt(0)}</Chip>
           {saved.key_result_id && (
             <Chip data-testid="kr-tag">KR · {keyResults.find((k) => k.id === saved.key_result_id)?.label ?? "linked"}</Chip>
           )}

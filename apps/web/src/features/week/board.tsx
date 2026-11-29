@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/core";
 import { getOrg } from "@planner/domain/orgs";
 import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
-import { slotsForFocusArea, focusGridRows, BUSINESS_A_SLOTS, PERSONAL_A_SLOTS, CONNECTION_SLOTS, FOCUS_SLOTS } from "@planner/domain/slots";
+import { slotsForFocusArea, BUSINESS_A_SLOTS, PERSONAL_A_SLOTS, CONNECTION_SLOTS, FOCUS_SLOTS } from "@planner/domain/slots";
 import type { FocusAreaPosition, Item, Slot, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Checkbox, Chip } from "@/ui";
@@ -196,7 +196,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
         {!item ? (
           locked ? (
             <span className={`flex items-center gap-2 rounded-lg border border-dashed border-line px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center" : "min-h-11"}`}>
-              <span className="text-xs font-semibold">{slot}</span>Empty
+              Empty
             </span>
           ) : (
             <button
@@ -205,7 +205,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
               aria-label={`${slot}: empty. Assign…`}
               className={`flex w-full items-center gap-2 rounded-lg border border-dashed border-line px-2 text-left text-sm text-ink-muted hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent ${compact ? "min-h-20 flex-col justify-center" : "min-h-11"}`}
             >
-              <span className="text-xs font-semibold">{slot}</span>Empty
+              Empty
             </button>
           )
         ) : item.status === "done" ? (
@@ -213,7 +213,6 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
             aria-label={`${slot}: ${item.title} (done)`}
             className={`flex gap-2 rounded-lg border border-line bg-ink/5 px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center py-1" : "min-h-11 items-center"}`}
           >
-            <span className="text-xs font-semibold">{slot}</span>
             <span className="break-words line-through">{item.title}</span>
             <Chip>done</Chip>
           </div>
@@ -264,7 +263,6 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
 
   const a = columnUsage(rows, "A");
   const b = columnUsage(rows, "B");
-  const gridRows = focusGridRows();
 
   return (
     <DndContext
@@ -295,7 +293,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
           </select>
         </label>
         <Checkbox
-          label="Group C and Done by subcategory"
+          label="Group Everything Else and Done by subcategory"
           checked={groupBy}
           onChange={(e) => setGroupBy(e.target.checked)}
         />
@@ -303,48 +301,45 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
       </div>
       {/* Top to bottom: A (professional | personal), then B, then C beside Done. */}
       <div className="flex flex-col gap-4" data-testid="board">
-        <Column id="A" hint={hintFor(columnDropId("A"))} usage={`${a.used} / ${a.capacity} positions used`}>
+        <Column
+          id="A"
+          hint={hintFor(columnDropId("A"))}
+          usage={`${a.used} / ${a.capacity} spots used`}
+          note="Would I be embarrassed to share the top 2 business A's with my board?"
+        >
           <div className="grid min-w-0 grid-cols-2 gap-3 md:gap-4">
-            {group("a-business", "Professional A1–A2", "Professional (A1–A2)", BUSINESS_A_SLOTS)}
-            {group("a-personal", "Personal A3–A4", "Personal (A3–A4)", PERSONAL_A_SLOTS)}
+            {group("a-business", "Professional", "Professional", BUSINESS_A_SLOTS)}
+            {group("a-personal", "Personal", "Personal", PERSONAL_A_SLOTS)}
           </div>
         </Column>
 
-        <Column id="B" hint={hintFor(columnDropId("B"))} usage={`${b.used} / ${b.capacity} positions used`}>
-          <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          {group("b-conn", "Connections B1–B5", "Connections (B1–B5)", CONNECTION_SLOTS)}
+        <Column id="B" hint={hintFor(columnDropId("B"))} usage={`${b.used} / ${b.capacity} spots used`}>
+          {/* Connections: one column on top. Focus Areas below: one column per area, ranked top to bottom. */}
+          {group("b-conn", "Connections", "Connections", CONNECTION_SLOTS)}
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-baseline justify-between gap-2">
-              <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                Focus grid (B6–B14, ranked left to right, then top to bottom)
-              </div>
+              <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Focus Areas</div>
               {tallyHead(tally(FOCUS_SLOTS))}
             </div>
-            <div className="grid min-w-0 grid-cols-3 gap-2">
+            <div aria-label="Focus Areas" role="list" className="grid min-w-0 grid-cols-3 gap-2">
               {POSITIONS.map((position) => {
                 const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
                 return (
-                  <FocusAreaName
-                    key={`${position}:${name}`}
-                    position={position}
-                    name={name}
-                    readOnly={locked}
-                    onRename={(n) => onRename(position, n)}
-                  />
+                  <div key={position} role="listitem" className="flex min-w-0 flex-col gap-2">
+                    <FocusAreaName
+                      key={`${position}:${name}`}
+                      position={position}
+                      name={name}
+                      readOnly={locked}
+                      onRename={(n) => onRename(position, n)}
+                    />
+                    <ul aria-label={name ? `Focus Area ${position}: ${name}` : `Focus Area ${position}`} className="flex min-w-0 flex-col gap-2">
+                      {slotsForFocusArea(position).map((slot) => lane(slot, true))}
+                    </ul>
+                  </div>
                 );
               })}
             </div>
-            <div aria-label="Focus grid" role="list" className="flex flex-col gap-2">
-              {gridRows.map((cells, r) => (
-                <ul key={r} aria-label={`Focus grid row ${r + 1}`} className="grid min-w-0 grid-cols-3 gap-2">
-                  {cells.map((slot) => lane(slot, true))}
-                </ul>
-              ))}
-            </div>
-            <p className="text-xs text-ink-muted">
-              {POSITIONS.map((p) => `Focus area ${p}: ${slotsForFocusArea(p).join(", ")}`).join(" · ")}
-            </p>
-          </div>
           </div>
         </Column>
 
@@ -394,9 +389,6 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
         {active ? (
           <div className="rounded-lg border-2 border-accent bg-surface px-3 py-2 text-sm font-medium shadow-sheet">
             {active.title}
-            <span className="ml-2 text-xs font-normal text-ink-muted">
-              {active.code ?? (active.status === "done" ? "Done" : "C")}
-            </span>
           </div>
         ) : null}
       </DragOverlay>
@@ -433,10 +425,13 @@ function Column({
   id,
   usage,
   hint,
+  note,
   children,
 }: {
   id: ColumnId;
   usage: string;
+  /** A line straight under the heading (the weekly board check on Top Priorities). */
+  note?: string;
   hint?: "ok" | "blocked";
   children: ReactNode;
 }) {
@@ -454,6 +449,7 @@ function Column({
         </h3>
         <span className="text-xs tabular-nums text-ink-muted">{usage}</span>
       </div>
+      {note && <p className="-mt-2 text-[13px] text-ink-muted">{note}</p>}
       {hint === "blocked" && (
         <p role="note" className="text-xs font-medium text-danger">
           Not allowed here
@@ -579,7 +575,6 @@ function CardShell({
         <>
           <div className="flex items-center justify-between">
             {handle ?? <span className="w-2" />}
-            <span className="text-xs font-semibold text-ink-muted">{badge}</span>
             {checkbox}
           </div>
           {body}
@@ -590,7 +585,6 @@ function CardShell({
         <>
           {handle ?? <span className="w-2 shrink-0" />}
           {checkbox}
-          <span className="w-7 shrink-0 text-xs font-semibold text-ink-muted">{badge}</span>
           {body}
           {chips}
           {edit}
@@ -627,8 +621,8 @@ function FocusAreaName({
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
         readOnly={readOnly}
-        placeholder={`Focus area ${position}`}
-        aria-label={`Focus area ${position} name`}
+        placeholder={`Focus Area ${position}`}
+        aria-label={`Focus Area ${position} name`}
         maxLength={80}
         className="min-h-11 w-full rounded-lg border border-transparent bg-transparent px-2 text-sm font-semibold normal-case tracking-normal text-ink hover:border-line focus:border-accent focus:outline-none"
       />

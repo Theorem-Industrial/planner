@@ -114,7 +114,7 @@ describe("StatusBoard", () => {
     ]);
     screen.getByRole("button", { name: "Pick up biz" }).focus();
     await user.keyboard(" {ArrowUp} ");
-    expect(onBlocked).toHaveBeenCalledWith("A3 only takes personal items, and this one is business.");
+    expect(onBlocked).toHaveBeenCalledWith("Personal Top Priorities only takes personal items, and this one is business.");
     expect(onMove).not.toHaveBeenCalled();
   });
 

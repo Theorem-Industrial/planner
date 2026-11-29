@@ -1,3 +1,4 @@
+import { LANE_NAME, spotName } from "./spot-names";
 /**
  * The Weekly Focus board as plain data: which column a row is in, what a drop
  * means, and why a drop is blocked. Pure, so every rule is unit-tested; the
@@ -22,9 +23,9 @@ export type ColumnId = "A" | "B" | "C" | "done";
 const COLUMN_LANE_LIST: Record<"A" | "B", readonly Lane[]> = { A: ["a_pro", "a_personal"], B: ["b_conn", "b_focus"] };
 
 export const COLUMN_LABEL: Record<ColumnId, string> = {
-  A: "A · Top priorities",
-  B: "B · Connections and focus areas",
-  C: "C · Everything else",
+  A: "Top Priorities",
+  B: "Connections and Focus Areas",
+  C: "Everything Else",
   done: "Done",
 };
 
@@ -112,12 +113,6 @@ export type DropPlan =
 
 const columnName = (c: ColumnId) => (c === "A" ? "A" : c === "B" ? "B" : c === "C" ? "C" : "Done");
 
-const LANE_NAME: Record<Lane, string> = {
-  a_pro: "the business positions (A1–A2)",
-  a_personal: "the personal positions (A3–A4)",
-  b_conn: "the connections (B1–B5)",
-  b_focus: "the focus grid (B6–B14)",
-};
 
 /**
  * Turn "card `activeId` dropped on `target`" into a store move, or the reason it
@@ -134,10 +129,10 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
     if (slot === active.code) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
     const need = requiredOrgKind(slot);
     if (need && orgKind(active.org) !== need) {
-      return { ok: false, message: `${slot} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
+      return { ok: false, message: `${spotName(slot)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
     if (active.lane !== lane && rowsInLane(rows, lane, active.id).length >= laneCapacity(lane)) {
-      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} are taken. Move one out first.` };
+      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
     }
     return { ok: true, move: { to: slot, ...reopen } }; // inserted here; the cards below move down
   }
@@ -168,7 +163,7 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
     const lane = lanes[0]!;
     return {
       ok: false,
-      message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} are taken. Move one out first.`,
+      message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.`,
     };
   }
   const { capacity } = columnUsage(rows, "B");

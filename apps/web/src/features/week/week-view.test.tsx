@@ -153,46 +153,53 @@ describe("WeekView board layout", () => {
   it("shows the four columns A, B, C and Done, with the positions of A and B", async () => {
     const { props } = await setup();
     render(<WeekView {...await props()} />);
-    for (const name of ["A · Top priorities", "B · Connections and focus areas", "C · Everything else", "Done"]) {
+    for (const name of ["Top Priorities", "Connections and Focus Areas", "Everything Else", "Done"]) {
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
     }
-    const a = screen.getByRole("region", { name: "A · Top priorities" });
+    const a = screen.getByRole("region", { name: "Top Priorities" });
     for (let n = 1; n <= 4; n++) expect(within(a).getByRole("button", { name: new RegExp(`^A${n}: empty`) })).toBeInTheDocument();
-    expect(within(a).getByLabelText("Professional A1–A2")).toBeInTheDocument();
-    expect(within(a).getByLabelText("Personal A3–A4")).toBeInTheDocument();
-    expect(within(a).getByText("0 / 4 positions used")).toBeInTheDocument();
-    const b = screen.getByRole("region", { name: "B · Connections and focus areas" });
+    expect(within(a).getByLabelText("Professional")).toBeInTheDocument();
+    expect(within(a).getByLabelText("Personal")).toBeInTheDocument();
+    expect(within(a).getByText("0 / 4 spots used")).toBeInTheDocument();
+    const b = screen.getByRole("region", { name: "Connections and Focus Areas" });
     for (let n = 1; n <= 14; n++) expect(within(b).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
-    expect(within(b).getByText("0 / 14 positions used")).toBeInTheDocument();
+    expect(within(b).getByText("0 / 14 spots used")).toBeInTheDocument();
     const order = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(order.filter((t) => ["A · Top priorities", "B · Connections and focus areas", "C · Everything else", "Done"].includes(t ?? ""))).toEqual([
-      "A · Top priorities",
-      "B · Connections and focus areas",
-      "C · Everything else",
+    expect(order.filter((t) => ["Top Priorities", "Connections and Focus Areas", "Everything Else", "Done"].includes(t ?? ""))).toEqual([
+      "Top Priorities",
+      "Connections and Focus Areas",
+      "Everything Else",
       "Done",
     ]);
   });
 
-  it("puts connections (B1–B5) before the focus grid, and the grid ranks row-major: B6 B7 B8 / B9 B10 B11 / B12 B13 B14", async () => {
+  it("puts Connections on top as one column, then Focus Areas as three columns ranked across, top to bottom", async () => {
     const { props } = await setup();
     render(<WeekView {...await props()} />);
-    const b = screen.getByRole("region", { name: "B · Connections and focus areas" });
-    const conn = within(b).getByLabelText("Connections B1–B5");
+    const b = screen.getByRole("region", { name: "Connections and Focus Areas" });
+    const conn = within(b).getByLabelText("Connections");
     for (let n = 1; n <= 5; n++) expect(within(conn).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
     expect(within(conn).queryByRole("button", { name: /^B6: empty/ })).not.toBeInTheDocument();
-    const rowSlots = (n: number) =>
-      within(within(b).getByLabelText(`Focus grid row ${n}`))
+    const areaSlots = (n: number) =>
+      within(within(b).getByLabelText(`Focus Area ${n}`))
         .getAllByRole("button", { name: /^B\d+: empty/ })
         .map((x) => x.getAttribute("aria-label")?.split(":")[0]);
-    expect(rowSlots(1)).toEqual(["B6", "B7", "B8"]);
-    expect(rowSlots(2)).toEqual(["B9", "B10", "B11"]);
-    expect(rowSlots(3)).toEqual(["B12", "B13", "B14"]);
-    // The three focus-area names head the three columns.
-    for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Focus area ${n} name`)).toBeInTheDocument();
-    expect(within(b).getByText(/Focus area 1: B6, B9, B12 · Focus area 2: B7, B10, B13 · Focus area 3: B8, B11, B14/)).toBeInTheDocument();
-    // Connections come before the grid in the document.
-    const grid = within(b).getByLabelText("Focus grid");
+    expect(areaSlots(1)).toEqual(["B6", "B9", "B12"]);
+    expect(areaSlots(2)).toEqual(["B7", "B10", "B13"]);
+    expect(areaSlots(3)).toEqual(["B8", "B11", "B14"]);
+    for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Focus Area ${n} name`)).toBeInTheDocument();
+    // Connections come before the Focus Areas in the document.
+    const grid = within(b).getByLabelText("Focus Areas");
     expect(Boolean(conn.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it("never shows position codes (A1, B6 …) on the board, only titles and section names", async () => {
+    const { props } = await setup();
+    render(<WeekView {...await props()} />);
+    expect(screen.getByTestId("board")).not.toHaveTextContent(/\b[ABC]\d{1,2}\b/);
+    expect(screen.getByRole("region", { name: "Top Priorities" })).toHaveTextContent(
+      "Would I be embarrassed to share the top 2 business A's with my board?",
+    );
   });
 
   it("shows the board check as a static reminder with no input", async () => {
@@ -245,7 +252,7 @@ describe("WeekView positions", () => {
     render(<WeekView {...await props()} />);
     await user.click(screen.getByRole("button", { name: /^A1: empty/ }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Dentist/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("A1 only takes business items, and this one is personal.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Professional Top Priorities only takes business items, and this one is personal.");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
   });
@@ -273,7 +280,7 @@ describe("WeekView positions", () => {
     await user.keyboard("{ArrowDown}{ArrowDown}");
     await user.keyboard(" ");
     // A3 is a personal position: blocked with the reason, and the cards stay.
-    expect(await screen.findByRole("alert")).toHaveTextContent("A3 only takes personal items, and this one is business.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Personal Top Priorities only takes personal items, and this one is business.");
     expect(card(/^A1: Board deck/)).toBeInTheDocument();
 
     screen.getByRole("button", { name: "Pick up Board deck from A1" }).focus();
@@ -340,7 +347,7 @@ describe("WeekView positions", () => {
     await user.keyboard(" ");
     await user.keyboard("{ArrowUp>18/}"); // back through B14…B1 to A1
     await user.keyboard(" ");
-    expect(await screen.findByRole("alert")).toHaveTextContent("No room in the business positions (A1–A2): all 2 are taken");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No room in Professional Top Priorities: all 2 spots are taken");
     expect(onMove).not.toHaveBeenCalled();
     expect(JSON.stringify(await store.listItems())).toBe(before);
   });
@@ -370,7 +377,7 @@ describe("WeekView positions", () => {
     await user.keyboard("{ArrowDown>18/}"); // 4 A + 14 B positions, then the C column (no C cards yet)
     await user.keyboard(" ");
     expect(await screen.findByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     expect(await within(c).findByRole("listitem", { name: "C: Board deck" })).toBeInTheDocument();
     expect((await store.getWeek(SUNDAY))?.assignments).toEqual([]);
     expect((await store.listItems()).find((i) => i.title === "Board deck")).toMatchObject({ code: null, priority: "C", rank: 1 });
@@ -382,14 +389,14 @@ describe("WeekView positions", () => {
       for (const t of ["x", "y", "z"]) await s.createItem({ title: t, org: "truda", sunday: SUNDAY });
     });
     render(<WeekView {...await props()} />);
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     expect(within(c).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["C: x", "C: y", "C: z"]);
     screen.getByRole("button", { name: "Pick up z from C" }).focus();
     await user.keyboard(" ");
     await user.keyboard("{ArrowUp}{ArrowUp}"); // z → y → x
     await user.keyboard(" ");
     await waitFor(() =>
-      expect(within(screen.getByRole("region", { name: "C · Everything else" })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["C: z", "C: x", "C: y"]),
+      expect(within(screen.getByRole("region", { name: "Everything Else" })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["C: z", "C: x", "C: y"]),
     );
     expect((await store.listItems()).filter((i) => ["x", "y", "z"].includes(i.title)).map((i) => [i.title, i.rank])).toEqual([["x", 2], ["y", 3], ["z", 1]]);
   });
@@ -408,7 +415,7 @@ describe("WeekView positions", () => {
     await user.keyboard("{ArrowUp}"); // from the Done column back to the C column
     await user.keyboard(" ");
     await waitFor(async () => expect((await store.listItems()).find((i) => i.title === "finished")).toMatchObject({ status: "open", code: null }));
-    expect(await within(screen.getByRole("region", { name: "C · Everything else" })).findByRole("listitem", { name: "C: finished" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Everything Else" })).findByRole("listitem", { name: "C: finished" })).toBeInTheDocument();
   });
 
   it("adds a connection as an ordinary item: the person is the title, the ask is the sub line", async () => {
@@ -431,7 +438,7 @@ describe("WeekView positions", () => {
     const user = userEvent.setup();
     const { props, store } = await setup();
     render(<WeekView {...await props()} />);
-    const input = screen.getByLabelText("Focus area 2 name");
+    const input = screen.getByLabelText("Focus Area 2 name");
     await user.type(input, "Hiring{Enter}");
     await waitFor(async () =>
       expect((await store.getWeek(SUNDAY))?.week.focus_areas).toEqual([{ position: 2, name: "Hiring" }]),
@@ -450,7 +457,7 @@ describe("WeekView add and edit", () => {
     await user.selectOptions(within(form).getByLabelText("Category"), "arena");
     await user.type(within(form).getByLabelText(/Due date/), "2026-11-12");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     expect(await within(c).findByText("Call the bank")).toBeInTheDocument();
     expect(c).toHaveTextContent("Arena · due Thu Nov 12");
     expect(within(form).getByLabelText("Title")).toHaveValue("");
@@ -492,7 +499,7 @@ describe("WeekView add and edit", () => {
     await user.type(within(form).getByLabelText("Title"), "One too many");
     await user.selectOptions(within(form).getByLabelText("Where"), "a");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent("There is no room at A2: its lane is full");
+    expect(await within(form).findByRole("alert")).toHaveTextContent("No room in Professional Top Priorities: every spot is taken");
     expect((await store.listItems()).some((i) => i.title === "One too many")).toBe(false);
   });
 
@@ -507,13 +514,12 @@ describe("WeekView add and edit", () => {
       await user.click(within(form).getByRole("button", { name: "Add item" }));
       await screen.findByRole("listitem", { name: new RegExp(`cell ${n}$`) });
     }
-    const grid = screen.getByLabelText("Focus grid");
     const labelsOf = (el: HTMLElement) =>
-      within(el).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")).filter((l): l is string => l !== null);
-    const labels = labelsOf(grid);
-    expect(labels.filter((l) => /^B\d+: cell/.test(l ?? ""))).toEqual(["B6: cell 1", "B7: cell 2", "B8: cell 3", "B9: cell 4"]);
-    expect(labelsOf(screen.getByLabelText("Focus grid row 1"))).toEqual(["B6: cell 1", "B7: cell 2", "B8: cell 3"]);
-    expect(labelsOf(screen.getByLabelText("Focus grid row 2"))[0]).toBe("B9: cell 4");
+      within(el).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")).filter((l): l is string => /^B\d+: cell/.test(l ?? ""));
+    // Ranked across the three areas first, then down: area 1 gets cells 1 and 4.
+    expect(labelsOf(screen.getByLabelText("Focus Area 1"))).toEqual(["B6: cell 1", "B9: cell 4"]);
+    expect(labelsOf(screen.getByLabelText("Focus Area 2"))).toEqual(["B7: cell 2"]);
+    expect(labelsOf(screen.getByLabelText("Focus Area 3"))).toEqual(["B8: cell 3"]);
   });
 
   it("needs a title", async () => {
@@ -539,7 +545,7 @@ describe("WeekView add and edit", () => {
     await user.type(within(panel).getByLabelText("Sub line"), "the ask");
     await user.type(within(panel).getByLabelText("Due date"), "2026-11-13");
     await user.click(within(panel).getByRole("button", { name: "Save" }));
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     await waitFor(() => expect(within(c).getByText("new title")).toBeInTheDocument());
     expect(c).toHaveTextContent("the ask");
     expect(c).toHaveTextContent("due Fri Nov 13");
@@ -630,7 +636,7 @@ describe("WeekView subcategories", () => {
   it("shows the subcategory as a chip on each card, and none when there is none", async () => {
     const { props } = await setup(seedCats);
     render(<WeekView {...await props()} />);
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     expect(within(within(c).getByRole("listitem", { name: "C: pitch deck" })).getByTestId("subcategory-chip")).toHaveTextContent("Fundraising");
     expect(within(within(c).getByRole("listitem", { name: "C: call mum" })).getByTestId("subcategory-chip")).toHaveTextContent("Family");
     expect(within(within(c).getByRole("listitem", { name: "C: no label" })).queryByTestId("subcategory-chip")).not.toBeInTheDocument();
@@ -679,9 +685,9 @@ describe("WeekView subcategories", () => {
     const user = userEvent.setup();
     const { props } = await setup(seedCats);
     render(<WeekView {...await props()} />);
-    const c = screen.getByRole("region", { name: "C · Everything else" });
+    const c = screen.getByRole("region", { name: "Everything Else" });
     expect(within(c).queryByText("No subcategory")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Group C and Done by subcategory" }));
+    await user.click(screen.getByRole("checkbox", { name: "Group Everything Else and Done by subcategory" }));
     const order = Array.from(c.querySelectorAll("ul[aria-label='C items'] > li")).map((li) =>
       li.getAttribute("role") === "presentation" ? `# ${li.textContent}` : li.getAttribute("aria-label"),
     );

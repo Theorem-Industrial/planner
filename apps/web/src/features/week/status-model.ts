@@ -13,6 +13,7 @@ import { laneCapacity, laneOfSlot } from "@planner/domain/lanes";
 import { sortCRows } from "@planner/domain/items";
 import { orgKind } from "@planner/domain/orgs";
 import { requiredOrgKind } from "@planner/domain/slots";
+import { LANE_NAME, spotName } from "./spot-names";
 import { BOARD_COLUMNS, boardColumnOf, priorityOrder, type BoardColumn } from "@planner/domain/stages";
 import type { Item, Priority } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
@@ -60,12 +61,6 @@ function toColumn(active: Item, column: BoardColumn): StatusPlan {
   return { ok: true, move: { stage: column } };
 }
 
-const LANE_NAME = {
-  a_pro: "the business positions (A1–A2)",
-  a_personal: "the personal positions (A3–A4)",
-  b_conn: "the connections (B1–B5)",
-  b_focus: "the focus grid (B6–B14)",
-} as const;
 
 /** "Card `activeId` dropped on `target`" → a store move, a prompt, or why it is blocked. */
 export function planStatusDrop(rows: readonly Item[], activeId: string, target: StatusTarget | null): StatusPlan {
@@ -85,12 +80,12 @@ export function planStatusDrop(rows: readonly Item[], activeId: string, target: 
     if (over.code === active.code) return NOTHING;
     const need = requiredOrgKind(over.code);
     if (need && orgKind(active.org) !== need) {
-      return { ok: false, message: `${over.code} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
+      return { ok: false, message: `${spotName(over.code)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
     const { lane } = laneOfSlot(over.code);
     const inLane = rows.filter((r) => r.lane === lane && r.code !== null && r.id !== active.id).length;
     if (active.lane !== lane && inLane >= laneCapacity(lane)) {
-      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} are taken. Move one out first.` };
+      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
     }
     return { ok: true, move: { to: over.code } };
   }

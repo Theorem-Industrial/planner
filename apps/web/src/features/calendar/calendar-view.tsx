@@ -205,7 +205,7 @@ function ChipLabel({ item, full }: { item: Item; full: boolean }) {
   return (
     <span className={`flex min-w-0 flex-1 items-center gap-1.5 ${done ? "line-through opacity-50" : ""}`}>
       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-sm ${ORG_STYLE[item.org].dot}`} />
-      <span className="shrink-0 text-xs font-semibold text-ink-muted">{item.code ?? "C"}</span>
+      <span className="shrink-0 text-xs font-semibold text-ink-muted">{(item.code ?? "C").charAt(0)}</span>
       <span className={full ? "break-words" : "truncate"}>{item.title}</span>
     </span>
   );

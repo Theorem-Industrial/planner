@@ -150,7 +150,7 @@ export function WeekView({
       (outcome) => {
         setTarget(null);
         if (outcome.displacedId) {
-          setToast(`${nameOf(outcome.displacedId)} was displaced from ${slot} and is now C.`);
+          setToast(`${nameOf(outcome.displacedId)} lost its spot and moved to Everything Else.`);
         }
       },
     );
@@ -164,7 +164,7 @@ export function WeekView({
       setSheetError,
       () => {
         setTarget(null);
-        if (id) setToast(`${nameOf(id)} cleared from ${slot} and is now C.`);
+        if (id) setToast(`${nameOf(id)} moved to Everything Else.`);
       },
     );
   }
@@ -186,7 +186,7 @@ export function WeekView({
         (message) => resolve(message),
         (outcome) => {
           if (outcome.displacedId) {
-            setToast(`${nameOf(outcome.displacedId)} was displaced from ${item.slot} and is now C.`);
+            setToast(`${nameOf(outcome.displacedId)} lost its spot to the new item and moved to Everything Else.`);
           }
           resolve(null);
         },
@@ -280,9 +280,6 @@ export function WeekView({
               { id: "status", label: "Status board" },
             ]}
           />
-          <p className="text-[13px] text-ink-muted">
-            Would I be embarrassed to share the top 2 business A&apos;s with my board?
-          </p>
         </div>
       </div>
 
@@ -295,6 +292,7 @@ export function WeekView({
           onBlocked={(message) => setPageError(message)}
           onToggleDone={toggleDone}
           onEdit={setEditing}
+          focusAreaNames={[1, 2, 3].map((p) => week.focus_areas.find((f) => f.position === p)?.name ?? "")}
         />
       ) : (
         <Board

@@ -1,3 +1,4 @@
+import { spotName } from "@/features/week/spot-names";
 /**
  * Calendar views (DIRECTIVES §3b, P9) as plain data. Pure, so it is unit-tested.
  *
@@ -92,12 +93,12 @@ export function planCalendarDrop(
     if (over.code === active.code) return { ok: true, sunday: week.start_date, move: null };
     const need = requiredOrgKind(over.code);
     if (need && orgKind(active.org) !== need) {
-      return { ok: false, message: `${over.code} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
+      return { ok: false, message: `${spotName(over.code)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
     const { lane } = laneOfSlot(over.code);
     const used = weekRows.filter((r) => r.lane === lane && r.code !== null && r.id !== active.id).length;
     if (active.lane !== lane && used >= laneCapacity(lane)) {
-      return { ok: false, message: `No room at ${over.code}: its lane is full.` };
+      return { ok: false, message: `No room in ${spotName(over.code)}: every spot is taken.` };
     }
     return { ok: true, sunday: week.start_date, move: { to: over.code } };
   }
