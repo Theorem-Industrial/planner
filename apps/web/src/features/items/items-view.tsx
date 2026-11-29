@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import type React from "react";
 import { startTransition, useOptimistic, useState } from "react";
 import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
 import { isOverdue } from "@planner/domain/dates";
 import { getOrg, ORGS, type OrgId } from "@planner/domain/orgs";
 import type { Item, ItemEvent } from "@planner/domain/types";
 import { Button, Checkbox, useListKeys } from "@/ui";
-import { markDoneAction, dropItemAction, type ItemActionOutcome } from "./actions";
+import { addTaskAction, markDoneAction, dropItemAction, type AddTaskOutcome, type ItemActionOutcome } from "./actions";
+import { AddItemForm } from "@/features/week/add-item-form";
 import { GROUPS, groupByCategory, groupItems } from "./group";
 import { STAGE_LABEL } from "@planner/domain/stages";
 import { dueLabel } from "@/features/week/format";
@@ -24,6 +26,8 @@ export type ItemsViewProps = {
   events?: Record<string, ItemEvent[]>;
   onDone?: (id: string) => Promise<ItemActionOutcome>;
   onDrop?: (id: string) => Promise<ItemActionOutcome>;
+  /** Adds a task (backlog or this week); defaults to the server action. */
+  onAddTask?: (input: unknown) => Promise<AddTaskOutcome>;
   /** The subcategory list (retired ones included). */
   categories?: CategoryDef[];
   /** Key results an item can link to (Summary page OKRs). */
@@ -43,6 +47,7 @@ export function ItemsView({
   events = {},
   onDone = markDoneAction,
   onDrop = dropItemAction,
+  onAddTask = addTaskAction,
   categories = [],
   keyResults = [],
   category,
@@ -52,7 +57,9 @@ export function ItemsView({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Item | null>(null);
   // Done/dropped items leave the open lists immediately.
-  const [shown, removeItem] = useOptimistic(items, (state, id: string) => state.filter((i) => i.id !== id));
+  const [added, setAdded] = useState<Item[]>([]);
+  const all = [...items, ...added.filter((a) => !items.some((i) => i.id === a.id))];
+  const [shown, removeItem] = useOptimistic(all, (state, id: string) => state.filter((i) => i.id !== id));
   const groups = groupItems(shown, org, category);
   const total = GROUPS.reduce((n, g) => n + groups[g].length, 0);
   const byCategory = groupBy === "category" ? groupByCategory(shown, categories, org, category) : null;
@@ -138,8 +145,17 @@ export function ItemsView({
     );
   };
 
+  function addTask(input: Parameters<NonNullable<React.ComponentProps<typeof AddItemForm>["onAddTask"]>>[0]) {
+    return onAddTask(input).then((outcome) => {
+      if (!outcome.ok) return outcome.message;
+      setAdded((a) => [...a, outcome.item]);
+      return null;
+    });
+  }
+
   return (
     <div className="flex flex-col gap-6">
+      <AddItemForm categories={categories} onAddTask={addTask} defaultOrg={org} placeholder="Add a task" />
       <nav aria-label="Category filter" className="-mx-4 flex gap-2 overflow-x-auto px-4">
         {[{ id: undefined, label: "All" }, ...ORGS].map((o) => {
           const active = o.id === org;

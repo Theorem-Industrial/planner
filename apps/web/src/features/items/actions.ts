@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { isoDate, sundayOf } from "@planner/domain/dates";
 import { idSchema, isoDateSchema, itemStageSchema, itemStatusSchema, orgIdSchema, type Item, type ItemEvent } from "@planner/domain/types";
 import { getStore } from "@/store";
 import { describeError } from "@/features/week/messages";
@@ -61,4 +62,36 @@ export async function updateItemAction(id: unknown, patch: unknown): Promise<Ite
   revalidatePath("/summary");
   revalidatePath("/calendar");
   return { ok: true, item: result.value, events: await store.listItemEvents(parsedId.data) };
+}
+
+const newTaskSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(120),
+  org: orgIdSchema,
+  sub: z.string().trim().max(500).default(""),
+  due_date: isoDateSchema.nullable().default(null),
+  category: z.string().min(1).nullable().default(null),
+  /** "backlog": no week. "week": this week's C list (the week is started if needed). */
+  where: z.enum(["backlog", "week"]).default("backlog"),
+});
+
+export type AddTaskOutcome = { ok: true; item: Item } | { ok: false; message: string };
+
+/** Server action: add a task from All Tasks, to the backlog or to this week as C. */
+export async function addTaskAction(input: unknown): Promise<AddTaskOutcome> {
+  const p = newTaskSchema.safeParse(input);
+  if (!p.success) return { ok: false, message: z.prettifyError(p.error) };
+  const store = getStore();
+  const { where, ...fields } = p.data;
+  let sunday: string | undefined;
+  if (where === "week") {
+    sunday = sundayOf(isoDate());
+    const started = await store.startWeek(sunday); // no-op when it exists
+    if (!started.ok) return { ok: false, message: describeError(started.error) };
+  }
+  const created = await store.createItem({ ...fields, ...(sunday ? { sunday } : {}) });
+  if (!created.ok) return { ok: false, message: describeError(created.error) };
+  revalidatePath("/items", "layout");
+  revalidatePath("/week", "layout");
+  revalidatePath("/calendar");
+  return { ok: true, item: created.value };
 }

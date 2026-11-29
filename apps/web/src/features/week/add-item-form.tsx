@@ -24,21 +24,34 @@ export type NewWeekItem = {
 const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
 
-/** Add an item to the open week: title, optional sub line, category, due date, and a slot or C. */
+/** Where an All Tasks item goes: the backlog (no week) or this week's C list. */
+export type NewTaskWhere = "backlog" | "week";
+
+/** Add an item: title, optional sub line, category, due date, and where it goes. */
 export function AddItemForm({
   categories = [],
   onAdd,
+  onAddTask,
+  placeholder = "Add an item to this week",
+  defaultOrg = "truda",
 }: {
   /** The subcategory list; only active ones can be chosen. */
   categories?: CategoryDef[];
-  /** Resolves with an error message, or null when the item was added. */
-  onAdd: (item: NewWeekItem) => Promise<string | null>;
+  /** Weekly Focus: resolves with an error message, or null when the item was added. */
+  onAdd?: (item: NewWeekItem) => Promise<string | null>;
+  /** All Tasks: the "Where" choice is backlog or this week instead of a position. */
+  onAddTask?: (item: Omit<NewWeekItem, "lane" | "slot"> & { where: NewTaskWhere }) => Promise<string | null>;
+  placeholder?: string;
+  /** The category a new item starts with (All Tasks passes the current filter). */
+  defaultOrg?: OrgId;
 }) {
+  const tasks = onAddTask !== undefined;
   const [title, setTitle] = useState("");
   const [sub, setSub] = useState("");
-  const [org, setOrg] = useState<OrgId>("truda");
+  const [org, setOrg] = useState<OrgId>(defaultOrg);
   const [due, setDue] = useState("");
   const [lane, setLane] = useState<NewItemLane | "">("");
+  const [where, setWhere] = useState<NewTaskWhere>("backlog");
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,7 +65,10 @@ export function AddItemForm({
     setBusy(true);
     setError(null);
     try {
-      const message = await onAdd({ title, sub, org, due_date: due || null, category: category || null, lane: lane || null, slot: null });
+      const fields = { title, sub, org, due_date: due || null, category: category || null };
+      const message = onAddTask
+        ? await onAddTask({ ...fields, where })
+        : await onAdd!({ ...fields, lane: lane || null, slot: null });
       if (message) {
         setError(message);
         return;
@@ -79,7 +95,7 @@ export function AddItemForm({
             className="min-h-11 w-full rounded-lg bg-transparent px-3 text-[15px] text-ink placeholder:text-ink-muted focus:outline-none"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add an item to this week"
+            placeholder={placeholder}
           />
         </label>
         <Button type="submit" variant="primary" disabled={busy}>
@@ -90,7 +106,7 @@ export function AddItemForm({
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 px-2 text-[13px] font-medium text-accent">
           <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span>
           More options
-          <span className="font-normal text-ink-muted">· category, due date, position</span>
+          <span className="font-normal text-ink-muted">· category, due date, {tasks ? "week" : "position"}</span>
         </summary>
       <div className="grid gap-3 p-2 md:grid-cols-2">
         <label className={LABEL}>
@@ -122,6 +138,15 @@ export function AddItemForm({
             ))}
           </select>
         </label>
+        {tasks ? (
+          <label className={LABEL}>
+            Where
+            <select className={FIELD} value={where} onChange={(e) => setWhere(e.target.value as NewTaskWhere)}>
+              <option value="backlog">Backlog (no week)</option>
+              <option value="week">This week (C)</option>
+            </select>
+          </label>
+        ) : (
         <label className={LABEL}>
           Where
           <select className={FIELD} value={lane} onChange={(e) => setLane(e.target.value as NewItemLane | "")}>
@@ -131,6 +156,7 @@ export function AddItemForm({
             <option value="b_focus">B: next free focus grid cell (B6 B7 B8 / B9 …)</option>
           </select>
         </label>
+        )}
       </div>
       </details>
       {error && (
