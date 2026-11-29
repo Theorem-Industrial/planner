@@ -150,47 +150,37 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
 }
 
 describe("WeekView board layout", () => {
-  it("shows the four columns A, B, C and Done, with the positions of A and B", async () => {
+  it("shows five boxes in order: Top Priorities, Most Important Connections, Focus Areas, Everything Else, Done", async () => {
     const { props } = await setup();
     render(<WeekView {...await props()} />);
-    for (const name of ["Top Priorities", "Connections and Focus Areas", "Everything Else", "Done"]) {
-      expect(screen.getByRole("region", { name })).toBeInTheDocument();
-    }
+    const names = ["Top Priorities", "Most Important Connections", "Focus Areas", "Everything Else", "Done"];
+    for (const name of names) expect(screen.getByRole("region", { name })).toBeInTheDocument();
     const a = screen.getByRole("region", { name: "Top Priorities" });
     for (let n = 1; n <= 4; n++) expect(within(a).getByRole("button", { name: new RegExp(`^A${n}: empty`) })).toBeInTheDocument();
     expect(within(a).getByLabelText("Professional")).toBeInTheDocument();
     expect(within(a).getByLabelText("Personal")).toBeInTheDocument();
     expect(within(a).getByText("0 / 4 spots used")).toBeInTheDocument();
-    const b = screen.getByRole("region", { name: "Connections and Focus Areas" });
-    for (let n = 1; n <= 14; n++) expect(within(b).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
-    expect(within(b).getByText("0 / 14 spots used")).toBeInTheDocument();
     const order = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(order.filter((t) => ["Top Priorities", "Connections and Focus Areas", "Everything Else", "Done"].includes(t ?? ""))).toEqual([
-      "Top Priorities",
-      "Connections and Focus Areas",
-      "Everything Else",
-      "Done",
-    ]);
+    expect(order.filter((t) => names.includes(t ?? ""))).toEqual(names);
   });
 
-  it("puts Connections on top as one column, then Focus Areas as three columns ranked across, top to bottom", async () => {
+  it("gives connections their own box, and each focus area its own column in the Focus Areas box", async () => {
     const { props } = await setup();
     render(<WeekView {...await props()} />);
-    const b = screen.getByRole("region", { name: "Connections and Focus Areas" });
-    const conn = within(b).getByLabelText("Connections");
+    const conn = screen.getByRole("region", { name: "Most Important Connections" });
     for (let n = 1; n <= 5; n++) expect(within(conn).getByRole("button", { name: new RegExp(`^B${n}: empty`) })).toBeInTheDocument();
     expect(within(conn).queryByRole("button", { name: /^B6: empty/ })).not.toBeInTheDocument();
+    expect(within(conn).getByText("0 / 5 spots used")).toBeInTheDocument();
+    const focus = screen.getByRole("region", { name: "Focus Areas" });
+    expect(within(focus).getByText("0 / 9 spots used")).toBeInTheDocument();
     const areaSlots = (n: number) =>
-      within(within(b).getByLabelText(`Focus Area ${n}`))
+      within(within(focus).getByLabelText(`Focus Area ${n}`))
         .getAllByRole("button", { name: /^B\d+: empty/ })
         .map((x) => x.getAttribute("aria-label")?.split(":")[0]);
     expect(areaSlots(1)).toEqual(["B6", "B9", "B12"]);
     expect(areaSlots(2)).toEqual(["B7", "B10", "B13"]);
     expect(areaSlots(3)).toEqual(["B8", "B11", "B14"]);
-    for (const n of [1, 2, 3]) expect(screen.getByLabelText(`Focus Area ${n} name`)).toBeInTheDocument();
-    // Connections come before the Focus Areas in the document.
-    const grid = within(b).getByLabelText("Focus Areas");
-    expect(Boolean(conn.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    for (const n of [1, 2, 3]) expect(within(focus).getByLabelText(`Focus Area ${n} name`)).toBeInTheDocument();
   });
 
   it("never shows position codes (A1, B6 …) on the board, only titles and section names", async () => {

@@ -262,7 +262,6 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
   );
 
   const a = columnUsage(rows, "A");
-  const b = columnUsage(rows, "B");
 
   return (
     <DndContext
@@ -313,33 +312,37 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
           </div>
         </Column>
 
-        <Column id="B" hint={hintFor(columnDropId("B"))} usage={`${b.used} / ${b.capacity} spots used`}>
-          {/* Connections: one column on top. Focus Areas below: one column per area, ranked top to bottom. */}
-          {group("b-conn", "Connections", "Connections", CONNECTION_SLOTS)}
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Focus Areas</div>
-              {tallyHead(tally(FOCUS_SLOTS))}
-            </div>
-            <div aria-label="Focus Areas" role="list" className="grid min-w-0 grid-cols-3 gap-2">
-              {POSITIONS.map((position) => {
-                const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
-                return (
-                  <div key={position} role="listitem" className="flex min-w-0 flex-col gap-2">
-                    <FocusAreaName
-                      key={`${position}:${name}`}
-                      position={position}
-                      name={name}
-                      readOnly={locked}
-                      onRename={(n) => onRename(position, n)}
-                    />
-                    <ul aria-label={name ? `Focus Area ${position}: ${name}` : `Focus Area ${position}`} className="flex min-w-0 flex-col gap-2">
-                      {slotsForFocusArea(position).map((slot) => lane(slot, true))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
+        <Column
+          id="B"
+          title="Most Important Connections"
+          hint={hintFor(columnDropId("B"))}
+          usage={`${tally(CONNECTION_SLOTS).total} / ${CONNECTION_SLOTS.length} spots used`}
+        >
+          <ul aria-label="Connections" className="flex flex-col gap-2">
+            {CONNECTION_SLOTS.map((slot) => lane(slot))}
+          </ul>
+        </Column>
+
+        <Column id="B" boxKey="focus" title="Focus Areas" droppable={false} usage={`${tally(FOCUS_SLOTS).total} / ${FOCUS_SLOTS.length} spots used`}>
+          {/* One column per focus area, ranked across then down. */}
+          <div aria-label="Focus Areas" role="list" className="grid min-w-0 grid-cols-3 gap-2">
+            {POSITIONS.map((position) => {
+              const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
+              return (
+                <div key={position} role="listitem" className="flex min-w-0 flex-col gap-2">
+                  <FocusAreaName
+                    key={`${position}:${name}`}
+                    position={position}
+                    name={name}
+                    readOnly={locked}
+                    onRename={(n) => onRename(position, n)}
+                  />
+                  <ul aria-label={name ? `Focus Area ${position}: ${name}` : `Focus Area ${position}`} className="flex min-w-0 flex-col gap-2">
+                    {slotsForFocusArea(position).map((slot) => lane(slot, true))}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         </Column>
 
@@ -423,20 +426,29 @@ const HINT = {
 
 function Column({
   id,
+  title,
+  boxKey,
+  droppable = true,
   usage,
   hint,
   note,
   children,
 }: {
   id: ColumnId;
+  /** Heading; defaults to the column's label. */
+  title?: string;
+  /** Distinguishes a second box of the same column (B is split into two boxes). */
+  boxKey?: string;
+  /** Whether dropping on the box itself (not a spot in it) places the card in the column's next open spot. */
+  droppable?: boolean;
   usage: string;
   /** A line straight under the heading (the weekly board check on Top Priorities). */
   note?: string;
   hint?: "ok" | "blocked";
   children: ReactNode;
 }) {
-  const { setNodeRef } = useDroppable({ id: columnDropId(id) });
-  const labelId = `col-${id}`;
+  const { setNodeRef } = useDroppable({ id: boxKey ? `${columnDropId(id)}:${boxKey}` : columnDropId(id), disabled: !droppable });
+  const labelId = boxKey ? `col-${id}-${boxKey}` : `col-${id}`;
   return (
     <section
       ref={setNodeRef}
@@ -445,7 +457,7 @@ function Column({
     >
       <div className="flex items-baseline justify-between gap-2">
         <h3 id={labelId} className="text-sm font-semibold">
-          {COLUMN_LABEL[id]}
+          {title ?? COLUMN_LABEL[id]}
         </h3>
         <span className="text-xs tabular-nums text-ink-muted">{usage}</span>
       </div>

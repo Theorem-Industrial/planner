@@ -24,7 +24,7 @@ const COLUMN_LANE_LIST: Record<"A" | "B", readonly Lane[]> = { A: ["a_pro", "a_p
 
 export const COLUMN_LABEL: Record<ColumnId, string> = {
   A: "Top Priorities",
-  B: "Connections and Focus Areas",
+  B: "Most Important Connections",
   C: "Everything Else",
   done: "Done",
 };
