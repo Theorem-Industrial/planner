@@ -6,6 +6,8 @@
  *   pnpm import:legacy --legacy .data/planner.json --notion todo.csv --apply --local         (rehearse on local D1)
  *   pnpm import:legacy --legacy .data/planner.json --notion todo.csv --apply --remote        (the real one; asks y/N)
  *
+ *   add --week 2026-11-29 to put open Notion items due by that week's Saturday onto that week (as C).
+ *
  * Either source may be left out. The default mode is --dry-run: it prints every row it would insert and
  * writes nothing (it does not even contact Cloudflare). Re-running --apply inserts nothing new:
  * every row has an id derived from its source and is written with INSERT OR IGNORE.
@@ -16,17 +18,19 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { addDays, isIsoDate, sundayOf } from "../packages/domain/src/dates";
 import { buildImport, countByTable, formatDryRun } from "../packages/domain/src/import/run";
 import { statementsToSql } from "../packages/domain/src/import/sql";
 
-const USAGE = "Usage: pnpm import:legacy [--legacy <planner.json>] [--notion <export.csv>] [--dry-run | --apply (--local | --remote)] [--db planner]";
+const USAGE = "Usage: pnpm import:legacy [--legacy <planner.json>] [--notion <export.csv>] [--week <sunday>] [--dry-run | --apply (--local | --remote)] [--db planner]";
 
 function parseArgs(argv: string[]) {
-  const a = { legacy: undefined as string | undefined, notion: undefined as string | undefined, apply: false, local: false, remote: false, db: "planner" };
+  const a = { legacy: undefined as string | undefined, notion: undefined as string | undefined, week: undefined as string | undefined, apply: false, local: false, remote: false, db: "planner" };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--legacy") a.legacy = argv[++i];
     else if (k === "--notion") a.notion = argv[++i];
+    else if (k === "--week") a.week = argv[++i];
     else if (k === "--db") a.db = argv[++i] ?? "planner";
     else if (k === "--apply") a.apply = true;
     else if (k === "--dry-run") a.apply = false;
@@ -36,6 +40,7 @@ function parseArgs(argv: string[]) {
     else throw new Error(`Unknown argument ${k}. ${USAGE}`);
   }
   if (!a.legacy && !a.notion) throw new Error(`Give at least one of --legacy or --notion. ${USAGE}`);
+  if (a.week !== undefined && !(isIsoDate(a.week) && sundayOf(a.week) === a.week)) throw new Error(`--week takes a Sunday (YYYY-MM-DD), got ${a.week}. ${USAGE}`);
   if (a.apply && a.local === a.remote) throw new Error(`--apply needs exactly one of --local or --remote. ${USAGE}`);
   if (!a.apply && (a.local || a.remote)) throw new Error(`--local/--remote only go with --apply (the dry run never contacts a database). ${USAGE}`);
   return a;
@@ -66,6 +71,7 @@ async function main() {
     {
       legacyJson: args.legacy ? (JSON.parse(read(args.legacy)) as unknown) : undefined,
       notionCsv: args.notion ? read(args.notion) : undefined,
+      notionOptions: args.week ? { week: { start_date: args.week, end_date: addDays(args.week, 6) } } : undefined,
     },
     now,
   );

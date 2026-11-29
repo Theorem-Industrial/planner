@@ -1,8 +1,13 @@
 import { isOffFocus, OFF_FOCUS_THRESHOLD, type WeeklySignal } from "@planner/domain/signal";
+import { SCORE_BAND_LABEL, scoreBand } from "@planner/domain/okrs";
 import { Card } from "@/ui";
 import { rangeLabel } from "./format";
 
-export type OkrBar = { id: string; title: string; progress: number | null };
+/** A quarterly objective and its Measure What Matters score (0.0–1.0), or null with no key results. */
+export type OkrBar = { id: string; title: string; score: number | null };
+
+const BAND_TEXT = { green: "text-success", yellow: "text-warning", red: "text-danger" } as const;
+const BAND_BG = { green: "bg-success", yellow: "bg-warning", red: "bg-danger" } as const;
 
 /** This week's signal: done A items / total A items, with a bar and a note. Under 50% is "off focus". */
 export function SignalCard({ signal, start, end }: { signal: WeeklySignal; start: string; end: string }) {
@@ -39,7 +44,7 @@ export function SignalCard({ signal, start, end }: { signal: WeeklySignal; start
   );
 }
 
-/** Current-quarter OKR progress, one bar per quarterly objective. Always the current state, whichever week is open. */
+/** Current-quarter OKR scores, one bar per quarterly objective. Always the current state, whichever week is open. */
 export function OkrCard({ objectives }: { objectives: OkrBar[] }) {
   return (
     <Card role="region" aria-labelledby="okr-title" className="flex flex-col gap-2">
@@ -50,24 +55,30 @@ export function OkrCard({ objectives }: { objectives: OkrBar[] }) {
         <p className="text-sm text-ink-muted">No quarterly objectives yet. They are added on the Summary page.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {objectives.map((o) => (
-            <li key={o.id} className="flex flex-col gap-1 text-sm">
-              <div className="flex justify-between gap-2">
-                <span className="font-medium">{o.title}</span>
-                <span className="tabular-nums text-ink-muted">{o.progress === null ? "no key results" : `${Math.round(o.progress)}%`}</span>
-              </div>
-              <div
-                role="progressbar"
-                aria-label={`${o.title} progress`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={o.progress === null ? undefined : Math.round(o.progress)}
-                className="h-2 overflow-hidden rounded-full bg-ink/10"
-              >
-                <div className="h-full bg-accent" style={{ width: `${o.progress ?? 0}%` }} />
-              </div>
-            </li>
-          ))}
+          {objectives.map((o) => {
+            const band = o.score === null ? null : scoreBand(o.score);
+            return (
+              <li key={o.id} className="flex flex-col gap-1 text-sm">
+                <div className="flex justify-between gap-2">
+                  <span className="font-medium">{o.title}</span>
+                  <span className={`tabular-nums font-semibold ${band ? BAND_TEXT[band] : "font-normal text-ink-muted"}`}>
+                    {o.score === null ? "no key results" : o.score.toFixed(1)}
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={`${o.title} score`}
+                  aria-valuemin={0}
+                  aria-valuemax={1}
+                  aria-valuenow={o.score ?? undefined}
+                  aria-valuetext={o.score === null ? "No key results" : `${o.score.toFixed(1)}, ${SCORE_BAND_LABEL[band!]}`}
+                  className="h-2 overflow-hidden rounded-full bg-ink/10"
+                >
+                  <div className={`h-full ${band ? BAND_BG[band] : ""}`} style={{ width: `${(o.score ?? 0) * 100}%` }} />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>

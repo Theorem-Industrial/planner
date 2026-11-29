@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { idSchema, objectiveLevelSchema, type KeyResult, type Objective } from "@planner/domain/types";
+import { idSchema, objectiveKindSchema, objectiveLevelSchema, type KeyResult, type Objective } from "@planner/domain/types";
 import { getStore } from "@/store";
 import { describeError } from "@/features/week/messages";
 
@@ -26,6 +26,7 @@ const newObjective = z.object({
   period: z.string().trim().min(4).max(7),
   title: z.string().trim().min(1, "Title is required").max(160),
   parent_id: idSchema.nullable().default(null),
+  kind: objectiveKindSchema.default("committed"),
 });
 
 export async function createObjectiveAction(input: unknown): Promise<OkrOutcome> {
@@ -39,6 +40,7 @@ const objectivePatch = z.object({
   id: idSchema,
   title: z.string().trim().min(1, "Title is required").max(160).optional(),
   parent_id: idSchema.nullable().optional(),
+  kind: objectiveKindSchema.optional(),
 });
 
 export async function updateObjectiveAction(input: unknown): Promise<OkrOutcome> {

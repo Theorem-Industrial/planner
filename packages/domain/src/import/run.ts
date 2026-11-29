@@ -1,15 +1,15 @@
 /** P7 glue the script and the tests share: build the plan from the sources, and format the dry run. */
 import { mapLegacyFile } from "./legacy";
-import { mapNotionCsv } from "./notion";
+import { mapNotionCsv, type NotionOptions } from "./notion";
 import { mergePlans, type ImportPlan } from "./plan";
 import { planToStatements, type ImportStatement } from "./sql";
 
-export type ImportSources = { legacyJson?: unknown; notionCsv?: string };
+export type ImportSources = { legacyJson?: unknown; notionCsv?: string; notionOptions?: NotionOptions };
 
 export function buildImport(sources: ImportSources, now: string): { plan: ImportPlan; statements: ImportStatement[] } {
   const plans: ImportPlan[] = [];
   if (sources.legacyJson !== undefined) plans.push(mapLegacyFile(sources.legacyJson, now));
-  if (sources.notionCsv !== undefined) plans.push(mapNotionCsv(sources.notionCsv, now));
+  if (sources.notionCsv !== undefined) plans.push(mapNotionCsv(sources.notionCsv, now, sources.notionOptions));
   const plan = mergePlans(...plans);
   return { plan, statements: planToStatements(plan, now) };
 }

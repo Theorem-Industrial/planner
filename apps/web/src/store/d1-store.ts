@@ -161,7 +161,7 @@ const snapshotFromRow = (r: SnapshotRow): WeekSnapshot => ({
   corrected_at: r.corrected_at,
 });
 
-const OBJECTIVE_COLUMNS = "id, level, parent_id, period, title, updated_at";
+const OBJECTIVE_COLUMNS = "id, level, kind, parent_id, period, title, updated_at";
 const KEY_RESULT_COLUMNS = "id, objective_id, label, current, target, updated_at";
 
 const invalid = (message: string) => err({ code: "invalid" as const, message });
@@ -513,9 +513,9 @@ export class D1Store implements PlannerStore {
   private upsertObjective(o: Objective) {
     return this.db
       .prepare(
-        `INSERT INTO objectives (${OBJECTIVE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET parent_id = excluded.parent_id, title = excluded.title, updated_at = excluded.updated_at`,
+        `INSERT INTO objectives (${OBJECTIVE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, parent_id = excluded.parent_id, title = excluded.title, updated_at = excluded.updated_at`,
       )
-      .bind(o.id, o.level, o.parent_id, o.period, o.title, o.updated_at);
+      .bind(o.id, o.level, o.kind, o.parent_id, o.period, o.title, o.updated_at);
   }
 
   private upsertKeyResult(k: KeyResult) {

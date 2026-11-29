@@ -159,9 +159,15 @@ export const OBJECTIVE_LEVELS = ["annual", "quarterly"] as const;
 export const objectiveLevelSchema = z.enum(OBJECTIVE_LEVELS);
 export type ObjectiveLevel = z.infer<typeof objectiveLevelSchema>;
 
+/** Measure What Matters: committed objectives are expected to score 1.0; aspirational ones succeed at 0.7. */
+export const OBJECTIVE_KINDS = ["committed", "aspirational"] as const;
+export const objectiveKindSchema = z.enum(OBJECTIVE_KINDS);
+export type ObjectiveKind = z.infer<typeof objectiveKindSchema>;
+
 export const objectiveSchema = z.object({
   id: idSchema,
   level: objectiveLevelSchema,
+  kind: objectiveKindSchema.default("committed"),
   /** A quarterly objective's supporting annual objective, or null. */
   parent_id: idSchema.nullable(),
   /** `2026` for annual, `2026-Q4` for quarterly. */

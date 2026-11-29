@@ -1,6 +1,6 @@
-# CLAUDE.md — rules for working in the Command Center repo
+# CLAUDE.md — rules for working in the Planner repo
 
-Command Center is Nick's personal planner and Notion replacement, built on his weekly method. Read `docs/ARCHITECTURE.md` before starting any task. It's the source of truth.
+Planner (planner.theoremindustrial.com) is Nick's personal planner and Notion replacement, built on his weekly method. Read `docs/ARCHITECTURE.md` before starting any task. It's the source of truth.
 
 ## How you work here
 - You usually run **unattended** under `scripts/run-tasks.sh`. Nobody is there to answer questions. Never stop to ask: make the most reasonable choice, write it down in `docs/HANDOFF.md`, and keep going.

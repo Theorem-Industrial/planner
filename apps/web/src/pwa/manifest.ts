@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 /** The web app manifest. Served by `app/manifest.webmanifest/route.ts`. */
 export function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Command Center",
-    short_name: "Command",
+    name: "Planner",
+    short_name: "Planner",
     description: "Weekly planner: A/B/C priorities, weekly signal, OKRs and calendar.",
     start_url: "/",
     scope: "/",

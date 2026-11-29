@@ -6,7 +6,7 @@ import { groupItems } from "./group";
 import { dueLabel } from "@/features/week/format";
 import { ItemsView } from "./items-view";
 
-vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn() }));
+vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), addTaskAction: vi.fn() }));
 
 const TODAY = "2026-11-12";
 
@@ -142,6 +142,28 @@ describe("ItemsView", () => {
     render(<ItemsView items={ITEMS} today={TODAY} onDone={ok} onDrop={onDrop} />);
     await userEvent.click(screen.getByRole("button", { name: "Drop: Buy shoes" }));
     expect(onDrop).toHaveBeenCalledWith("c");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
+  });
+
+  it("adds a task from All Tasks and shows it in the list", async () => {
+    const user = userEvent.setup();
+    const onAddTask = vi.fn(async (input: unknown) => ({
+      ok: true as const,
+      item: item({ id: "new", title: (input as { title: string }).title, org: "theorem" }),
+    }));
+    render(<ItemsView items={ITEMS} today={TODAY} onAddTask={onAddTask} />);
+    await user.type(screen.getByPlaceholderText("Add a task"), "Send invoice");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Details: Send invoice" })).toBeInTheDocument());
+    expect(onAddTask).toHaveBeenCalledWith(expect.objectContaining({ title: "Send invoice", where: "backlog" }));
+  });
+
+  it("shows the error when adding fails", async () => {
+    const user = userEvent.setup();
+    const onAddTask = vi.fn(async () => ({ ok: false as const, message: "Nope" }));
+    render(<ItemsView items={ITEMS} today={TODAY} onAddTask={onAddTask} />);
+    await user.type(screen.getByPlaceholderText("Add a task"), "X");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
   });
 });

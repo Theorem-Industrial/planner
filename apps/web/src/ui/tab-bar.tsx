@@ -43,7 +43,7 @@ export function TabBar({ active, orientation, label, onSelect }: TabBarProps) {
           : "hidden w-56 shrink-0 flex-col gap-1 border-r border-line p-4 md:flex",
       )}
     >
-      {!bottom && <p className="mb-4 px-3 text-sm font-semibold tracking-tight">Command Center</p>}
+      {!bottom && <p className="mb-4 px-3 text-sm font-semibold tracking-tight">Planner</p>}
       {TABS.map((tab) => {
         const isActive = tab.id === active;
         const Icon = ICONS[tab.id];

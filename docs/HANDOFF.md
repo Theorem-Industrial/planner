@@ -1,30 +1,25 @@
-# Handoff — P4c, P5, P6, P8, P9 built (branch feat/finish-planner, not deployed)
+# Handoff — round 3: Notion import, Planner rename, Weekly Focus / All Tasks / Summary redesign
 
-Built from Claude chat on 2026-11-28. Everything is on branch `feat/finish-planner` with a PR into `dev`. Nothing deployed, no remote migration run. `pnpm lint && pnpm typecheck && pnpm test` pass (all suites, including the D1 contract suite on local Miniflare); OpenNext dry run is 1428 KiB gzip.
+Built from Claude chat on 2026-11-29 on branch `feat/planner-round3`. `pnpm lint && pnpm typecheck && pnpm test` pass (812 tests, D1 contract suite included). Not deployed; migration 0004 not applied remotely.
 
 ## What's new
-- **Weekly Focus:** a status board (To do | Scheduled | Delegated | In Progress | Done) is the default view; the A/B/C board is still there as "Priority plan". Scheduled asks for a date, Delegated asks for a name. A/B/C filter chips. Drag within a column to reprioritize.
-- **Summary:** year and quarter signal with bars, objectives and key results you can add, edit and update by hand. Link an item to a key result from its detail panel (KR tag).
-- **Calendar:** Month / Week / Day. Tap a chip to edit or reschedule. Drag within a day (week/day view) to reorder.
-- **API:** `/api/v1/signal`, `/okrs`, `/weeks`, `/weeks/:id`, `/export`.
-- **Icons:** new app icon. Delete and re-add the home screen icon on the iPhone to see it.
+- **Notion import:** the importer reads the Weekly Project Hub export (`Calendar …_all.csv`: Task, Project, Next Action, Notes). Projects map to orgs (Theorem/AES → theorem, Arena → arena, Next Venture/Truda → truda, Personal/HD Ventures → personal). `--week <sunday>` puts open items due by that week's end into that week as C; the rest go to the backlog.
+- **Rename:** Command Center → Planner (app title, iOS home-screen name, manifest, package, docs).
+- **Weekly Focus:** Priority plan is the default and the first segment. A on top (Professional left, Personal right), B below, C beside Done below that. Add item is at the bottom.
+- **All Tasks:** add a task at the top. "More options" picks category, due date, and Backlog or This week (C).
+- **Summary (Measure What Matters):** KPIs first (this week / quarter / year signal), then the quarter's OKRs, then the year's. Each KR and objective is scored 0.0–1.0 (0.7+ green, 0.4–0.6 yellow, under 0.4 red, always with words). Objectives are Committed (target 1.0) or Aspirational (0.7 is a win). Gentle nudge toward 3–5 objectives and 3–5 KRs. Signal trend bars moved below. The Weekly Focus OKR card shows scores too. `/api/v1/okrs` adds `score`.
 
-## Run it (Nick, on the Mini)
-1. `cd ~/Projects/command-center && git fetch origin && git checkout dev && git pull` (after merging the PR), then `pnpm install`.
-2. **Check the remote schema first.** `cd apps/web && pnpm exec wrangler d1 execute planner --remote --command "SELECT name FROM pragma_table_info('items')"`. You should see `lane`, `rank`, `category` (0002). If they're missing, 0002 never reached the remote and the live board is broken until it does.
-3. `scripts/apply-migrations.sh` → should list `0003_status_columns.sql` (and 0002 if step 2 showed it missing). Answer y.
-4. `scripts/deploy.sh`.
-5. Phone: open the site, check the Status board, Summary and Calendar. Re-add to Home Screen for the new icon (P8 sign-off is yours: record it here).
+## Run it (Nick, on the MacBook)
+See the chat for the exact commands: pull dev, `scripts/apply-migrations.sh` (applies `0004_objective_kind.sql`), dry-run then apply the Notion import with `--week 2026-11-29 --remote`, then `scripts/deploy.sh`.
 
-## Decisions (details in DECISIONS.md, 2026-11-28)
-- P4c uses a separate `stage` field instead of new status values, so signal, carry-over and the P7 importer are untouched.
-- Service token for `/api/v1` is accepted only when `ACCESS_SERVICE_CLIENT_ID` is set (P10 needs it). Not set today.
+## Decisions
+- Existing objectives become **Committed** (migration default). Change any to Aspirational from Edit.
+- Scores round down to tenths (6.9 of 10 = 0.6), as in Doerr's grading; objective score = average of its KR scores.
+- All Tasks "This week" starts the current week if it doesn't exist yet.
 
 ## Still open
-- P10 nightly backup Action (needs your private repo, service token and secret).
-- P7 Notion import: waiting on the CSV export.
-- Not verified on a real iPhone from here: long-press drag on the status board and calendar.
+- Rename the GitHub repo `Theorem-Industrial/command-center` → `planner` (Settings; the API proxy can't), then update remotes and local folder names.
+- P10 nightly backup. Automatic deploys from GitHub Actions (needs a Cloudflare token secret).
 
 ## Found while working
-- 0002's remote state is unclear: the Nov 25 remote check said "No migrations to apply" before 0002 was finalized. Step 2 above settles it.
-- `main` is still the old Supabase-era snapshot (stale CLAUDE.md). Merge dev → main once you're happy with this build.
+- The mobile floating + button and the All Tasks add field overlap in purpose; fine for now, could drop one later.

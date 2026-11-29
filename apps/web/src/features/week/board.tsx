@@ -301,18 +301,19 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
         />
         {filter !== "" && <span className="text-xs text-ink-muted">Cards outside the filter are dimmed; nothing moves.</span>}
       </div>
-      <div
-        className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
-        data-testid="board"
-      >
+      {/* Top to bottom: A (professional | personal), then B, then C beside Done. */}
+      <div className="flex flex-col gap-4" data-testid="board">
         <Column id="A" hint={hintFor(columnDropId("A"))} usage={`${a.used} / ${a.capacity} positions used`}>
-          {group("a-business", "Professional A1–A2", "Professional (A1–A2)", BUSINESS_A_SLOTS)}
-          {group("a-personal", "Personal A3–A4", "Personal (A3–A4)", PERSONAL_A_SLOTS)}
+          <div className="grid min-w-0 grid-cols-2 gap-3 md:gap-4">
+            {group("a-business", "Professional A1–A2", "Professional (A1–A2)", BUSINESS_A_SLOTS)}
+            {group("a-personal", "Personal A3–A4", "Personal (A3–A4)", PERSONAL_A_SLOTS)}
+          </div>
         </Column>
 
         <Column id="B" hint={hintFor(columnDropId("B"))} usage={`${b.used} / ${b.capacity} positions used`}>
+          <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           {group("b-conn", "Connections B1–B5", "Connections (B1–B5)", CONNECTION_SLOTS)}
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <div className="flex items-baseline justify-between gap-2">
               <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 Focus grid (B6–B14, ranked left to right, then top to bottom)
@@ -344,8 +345,10 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
               {POSITIONS.map((p) => `Focus area ${p}: ${slotsForFocusArea(p).join(", ")}`).join(" · ")}
             </p>
           </div>
+          </div>
         </Column>
 
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Column id="C" hint={hintFor(columnDropId("C"))} usage={`${cRows.length} ${cRows.length === 1 ? "item" : "items"}`}>
           {cardList(
             cRows,
@@ -385,6 +388,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
             )
           )}
         </Column>
+        </div>
       </div>
       <DragOverlay dropAnimation={null}>
         {active ? (

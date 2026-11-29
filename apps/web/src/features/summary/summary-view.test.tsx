@@ -27,7 +27,7 @@ function actions(): SummaryActions {
   };
   return {
     createObjective: wrap((i) => store.createObjective(i)),
-    updateObjective: wrap(({ id, ...p }: { id: string; title?: string; parent_id?: string | null }) => store.updateObjective(id, p)),
+    updateObjective: wrap(({ id, ...p }: { id: string; title?: string; parent_id?: string | null; kind?: "committed" | "aspirational" }) => store.updateObjective(id, p)),
     deleteObjective: wrap((id: string) => store.deleteObjective(id)),
     createKeyResult: wrap((i) => store.createKeyResult(i)),
     updateKeyResult: wrap(({ id, ...p }: { id: string; current?: number }) => store.updateKeyResult(id, p)),
@@ -81,26 +81,26 @@ describe("SummaryView", () => {
     expect(within(form).getByLabelText("Period")).toHaveValue("2026");
     await user.type(within(form).getByLabelText("Objective"), "Raise seed");
     await user.click(within(form).getByRole("button", { name: "Add objective" }));
-    expect(await screen.findByRole("article", { name: "Raise seed" })).toHaveTextContent("Annual · 2026");
+    expect(await screen.findByRole("article", { name: "Raise seed" })).toHaveTextContent("Committed · Annual 2026");
 
     await user.selectOptions(within(form).getByLabelText("Level"), "quarterly");
     await user.type(within(form).getByLabelText("Objective"), "Two pilots");
     await user.selectOptions(within(form).getByLabelText("Supports"), "Raise seed");
     await user.click(within(form).getByRole("button", { name: "Add objective" }));
-    expect(await screen.findByRole("article", { name: "Two pilots" })).toHaveTextContent("supports “Raise seed”");
+    expect(await screen.findByRole("article", { name: "Two pilots" })).toHaveTextContent("Supports “Raise seed”");
   });
 
-  it("editing a key result's current value updates its progress and the objective's", async () => {
+  it("editing a key result's current value updates its 0.0–1.0 score and the objective's", async () => {
     const o = await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "Two pilots" });
     if (!o.ok) throw new Error();
     await store.createKeyResult({ objective_id: o.value.id, label: "Signed pilots", target: 2 });
     await view();
     const card = screen.getByRole("article", { name: "Two pilots" });
-    expect(within(card).getByRole("progressbar", { name: "KR1 progress" })).toHaveAttribute("aria-valuenow", "0");
+    expect(within(card).getByRole("progressbar", { name: "KR1 score" })).toHaveAttribute("aria-valuenow", "0");
     fireEvent.change(within(card).getByLabelText("Current value for KR1: Signed pilots"), { target: { value: "1" } });
     fireEvent.click(within(card).getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(within(card).getByRole("progressbar", { name: "KR1 progress" })).toHaveAttribute("aria-valuenow", "50"));
-    expect(within(card).getByRole("progressbar", { name: "Two pilots progress" })).toHaveAttribute("aria-valuenow", "50");
+    await waitFor(() => expect(within(card).getByRole("progressbar", { name: "KR1 score" })).toHaveAttribute("aria-valuenow", "0.5"));
+    expect(within(card).getByRole("progressbar", { name: "Two pilots score" })).toHaveAttribute("aria-valuetext", "0.5, Progress, short of target");
     expect(within(card).getByRole("listitem", { name: "KR1: Signed pilots" })).toHaveTextContent("1 of 2");
   });
 
@@ -119,5 +119,52 @@ describe("SummaryView", () => {
     await user.click(within(card).getByRole("button", { name: "Delete it and its key results" }));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Raise" })).not.toBeInTheDocument());
     expect(await store.listKeyResults()).toEqual([]);
+  });
+
+  it("leads with KPIs: this week, the quarter and the year", async () => {
+    const [weeks, items, snapshots] = await Promise.all([store.listWeeks(), store.listItems(), store.listSnapshots()]);
+    render(
+      <SummaryView
+        annual={annualSection(weeks, snapshots, items, TODAY)}
+        quarter={quarterSection(weeks, snapshots, items, TODAY)}
+        week={{ done: 1, total: 3, pct: 100 / 3, offFocus: true }}
+        objectives={[]}
+        keyResults={[]}
+        year="2026"
+        quarterLabel="2026-Q4"
+        actions={actions()}
+      />,
+    );
+    const kpis = screen.getByRole("region", { name: "KPIs" });
+    expect(within(kpis).getByRole("group", { name: "Signal This week" })).toHaveTextContent("33%Off focus");
+    expect(within(kpis).getByTestId("quarter-kpi-signal")).toHaveTextContent("33%");
+    expect(screen.getByRole("heading", { name: "2026 Q4 OKRs" })).toBeInTheDocument();
+  });
+
+  it("scores in bands with words, shows the kind's expectation, and nudges toward 3–5 key results", async () => {
+    const o = await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "Moonshot", kind: "aspirational" });
+    if (!o.ok) throw new Error();
+    await store.createKeyResult({ objective_id: o.value.id, label: "Pilots", target: 10, current: 8 });
+    await store.createKeyResult({ objective_id: o.value.id, label: "Revenue", target: 10, current: 6 });
+    await view();
+    const card = screen.getByRole("article", { name: "Moonshot" });
+    expect(card).toHaveTextContent("Aspirational · 2026 Q4");
+    expect(within(card).getByLabelText("Moonshot score 0.7, On track")).toBeInTheDocument();
+    expect(within(card).getByLabelText("KR2 score 0.6, Progress, short of target")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Aspirational target of 0.7 met.");
+    expect(card).toHaveTextContent("Add 1 more: 3–5 key results");
+  });
+
+  it("changes an objective's kind from committed to aspirational", async () => {
+    const user = userEvent.setup();
+    const o = await store.createObjective({ level: "annual", period: "2026", title: "Raise" });
+    if (!o.ok) throw new Error();
+    await view();
+    const card = screen.getByRole("article", { name: "Raise" });
+    await user.click(within(card).getByRole("button", { name: "Edit objective: Raise" }));
+    await user.selectOptions(within(card).getByLabelText("Kind"), "aspirational");
+    await user.click(within(card).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(card).toHaveTextContent("Aspirational · Annual 2026"));
+    expect((await store.listObjectives())[0]!.kind).toBe("aspirational");
   });
 });

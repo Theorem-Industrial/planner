@@ -1,4 +1,4 @@
-# Command Center — Architecture
+# Planner — Architecture
 
 `docs/DIRECTIVES.md` is the source of truth for what the app does (screens, definitions, data model, API, tasks). This file describes how the code is laid out and the rules for working in it. Where they disagree, DIRECTIVES wins.
 

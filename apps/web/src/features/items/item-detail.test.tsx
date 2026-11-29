@@ -8,7 +8,7 @@ import { describeEvent, eventsByItem, shortDate } from "./history";
 import { ItemDetail } from "./item-detail";
 import { ItemsView } from "./items-view";
 
-vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), updateItemAction: vi.fn() }));
+vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), updateItemAction: vi.fn(), addTaskAction: vi.fn() }));
 
 async function setup(target: string | null = "2026-11-12") {
   const store: MemoryStore = createMemoryStore();
@@ -129,7 +129,7 @@ describe("ItemsView details", () => {
     render(<ItemsView items={[item]} today="2026-11-12" events={events} />);
     await user.click(screen.getByRole("button", { name: "Details: Ship it" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Title")).toHaveValue("Ship it");
+    expect(within(screen.getByRole("dialog")).getByLabelText("Title")).toHaveValue("Ship it");
     expect(screen.getByText("pushed from Nov 12 → Nov 14")).toBeInTheDocument();
   });
 });

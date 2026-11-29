@@ -5,10 +5,10 @@ import { QuickAddHost } from "@/features/quick-add/quick-add";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Command Center",
+  title: "Planner",
   description: "Weekly planner: A/B/C priorities, weekly signal, OKRs and calendar.",
   icons: { icon: "/icons/icon-64.png", apple: "/icons/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "Command", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Planner", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
