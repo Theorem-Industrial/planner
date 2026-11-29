@@ -65,7 +65,7 @@ export type WeekViewProps = {
     unlocked?: boolean;
   }) => Promise<WeekActionOutcome>;
   onToggleDone?: (input: { sunday: string; id: string; done: boolean; unlocked?: boolean }) => Promise<WeekActionOutcome>;
-  /** Which board opens first: the status board (default) or the priority plan. */
+  /** Which board opens first: the priority plan (default) or the status board. */
   initialView?: "status" | "plan";
   /** One board drag: a move to a position or C, a swap, an order change and/or done. */
   onMove?: (input: { sunday: string; id: string; unlocked?: boolean } & ItemMove) => Promise<WeekActionOutcome>;
@@ -91,7 +91,7 @@ export function WeekView({
   onAddItem = addItemAction,
   onToggleDone = setDoneAction,
   onMove = moveItemAction,
-  initialView = "status",
+  initialView = "plan",
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
@@ -276,15 +276,14 @@ export function WeekView({
             value={view}
             onChange={setView}
             segments={[
-              { id: "status", label: "Status board" },
               { id: "plan", label: "Priority plan" },
+              { id: "status", label: "Status board" },
             ]}
           />
           <p className="text-[13px] text-ink-muted">
             Would I be embarrassed to share the top 2 business A&apos;s with my board?
           </p>
         </div>
-        {!locked && <AddItemForm categories={categories} onAdd={addFromForm} />}
       </div>
 
       {view === "status" ? (
@@ -314,6 +313,8 @@ export function WeekView({
           onRename={rename}
         />
       )}
+
+      {!locked && <AddItemForm categories={categories} onAdd={addFromForm} />}
 
       {toast && (
         <div
