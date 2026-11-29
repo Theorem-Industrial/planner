@@ -49,7 +49,7 @@ describe("mapNotionCsv", () => {
     const b = mapNotionCsv(CSV, "2031-01-01T00:00:00.000Z");
     expect(a.items.map((i) => i.id)).toEqual(b.items.map((i) => i.id));
     expect(a.warnings.join("\n")).toMatch(/Duplicate row/);
-    expect(a.warnings.join("\n")).toMatch(/not truda, theorem, arena or personal/);
+    expect(a.warnings.join("\n")).toMatch(/project I don't recognise/);
     expect(a.warnings.join("\n")).toMatch(/due date I could not read/);
   });
 
@@ -62,5 +62,34 @@ describe("mapNotionCsv", () => {
     const r = mapNotionCsv("Foo,Bar\n1,2", NOW);
     expect(r.items).toEqual([]);
     expect(r.warnings[0]).toMatch(/No title column/);
+  });
+});
+
+describe("Nick's Weekly Project Hub export", () => {
+  const HUB = '﻿Task," Project",Next Action,Notes\nInvoice AES,Theorem Industrial,"December 1, 2026",\nPRE (lease),AES,"November 30, 2026",\nrepay loans,HD Ventures,,\nMcCarthy Follow Up,Next Venture,"November 30, 2026",\nFinal updates,The Arena Project,"November 29, 2026",\nOld thing,Personal,"November 14, 2026",\nLater,Next Venture,"December 14, 2026",\nTransfer 401K + close,,,\n';
+  const week = { start_date: "2026-11-29", end_date: "2026-12-05" };
+
+  it("reads 'Next Action' as the due date and maps project names to orgs", () => {
+    const { items, warnings } = mapNotionCsv(HUB, NOW);
+    const by = Object.fromEntries(items.map((i) => [i.title, i]));
+    expect(by["Invoice AES"]).toMatchObject({ org: "theorem", due_date: "2026-12-01", sub: "" });
+    expect(by["PRE (lease)"]).toMatchObject({ org: "theorem", sub: "AES" });
+    expect(by["repay loans"]).toMatchObject({ org: "personal", sub: "HD Ventures", due_date: null });
+    expect(by["McCarthy Follow Up"]!.org).toBe("truda");
+    expect(by["Final updates"]!.org).toBe("arena");
+    expect(by["Transfer 401K + close"]!.org).toBe("personal");
+    expect(warnings).toEqual([]);
+  });
+
+  it("with --week, open items due by Saturday (overdue too) go into that week; the rest stay in the backlog", () => {
+    const { items } = mapNotionCsv(HUB, NOW, { week });
+    const where = Object.fromEntries(items.map((i) => [i.title, i.week_start]));
+    expect(where).toMatchObject({
+      "Invoice AES": "2026-11-29",
+      "Old thing": "2026-11-29",
+      Later: null,
+      "repay loans": null,
+    });
+    expect(items.every((i) => i.lane === null && i.priority === "C")).toBe(true);
   });
 });

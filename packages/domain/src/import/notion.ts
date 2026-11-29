@@ -45,7 +45,7 @@ export function parseCsv(text: string): string[][] {
 const HEADERS = {
   title: ["name", "title", "task", "task name", "to-do", "todo", "to do"],
   status: ["status", "done", "completed", "checkbox", "state"],
-  due: ["due", "due date", "date", "deadline", "target date"],
+  due: ["due", "due date", "date", "deadline", "target date", "next action", "next action date", "do date"],
   org: ["org", "organization", "organisation", "company", "category", "project", "area"],
   notes: ["notes", "note", "description", "details", "comments"],
   id: ["id", "page id", "notion id", "url", "link"],
@@ -81,15 +81,43 @@ export function parseNotionDate(raw: string): string | null {
 const DONE = /^(done|complete|completed|yes|true|checked|x|✓)$/i;
 const DROPPED = /^(dropped|cancel+ed|archived|won'?t do|abandoned)$/i;
 
-function mapOrg(raw: string): string | null {
+/**
+ * Nick's Notion "Weekly Project Hub" project names → org, plus a sub line that keeps the
+ * Notion project where it isn't the org itself (AES work is billed through Theorem; HD
+ * Ventures is his holding company, kept as personal).
+ */
+const PROJECT_MAP: Record<string, { org: string; sub?: string }> = {
+  "theorem industrial": { org: "theorem" },
+  theorem: { org: "theorem" },
+  ti: { org: "theorem" },
+  aes: { org: "theorem", sub: "AES" },
+  "the arena project": { org: "arena" },
+  arena: { org: "arena" },
+  "next venture": { org: "truda" },
+  "truda.ai": { org: "truda" },
+  truda: { org: "truda" },
+  personal: { org: "personal" },
+  me: { org: "personal" },
+  home: { org: "personal" },
+  family: { org: "personal" },
+  "hd ventures": { org: "personal", sub: "HD Ventures" },
+};
+
+function mapOrg(raw: string): { org: string; sub?: string } | null {
   const v = raw.trim().toLowerCase();
-  if (isOrgId(v)) return v;
-  if (v === "ti") return "theorem";
-  if (v === "me" || v === "home" || v === "family") return "personal";
-  return null;
+  if (isOrgId(v)) return { org: v };
+  return PROJECT_MAP[v] ?? null;
 }
 
-export function mapNotionCsv(csv: string, now: string): ImportPlan {
+export type NotionOptions = {
+  /**
+   * Put open items due on or before this week's Saturday (overdue included) into that week
+   * as C items, so they show on Weekly Focus; everything else stays in the backlog.
+   */
+  week?: { start_date: string; end_date: string };
+};
+
+export function mapNotionCsv(csv: string, now: string, opts: NotionOptions = {}): ImportPlan {
   const plan = emptyPlan();
   const rows = parseCsv(csv);
   if (rows.length === 0) {
@@ -112,11 +140,9 @@ export function mapNotionCsv(csv: string, now: string): ImportPlan {
     const title = get(r, idx.title);
     if (!title) continue;
     const orgRaw = get(r, idx.org);
-    let org = mapOrg(orgRaw);
-    if (org === null) {
-      org = "personal";
-      if (orgRaw) unknownOrg++;
-    }
+    const mapped = mapOrg(orgRaw);
+    if (mapped === null && orgRaw) unknownOrg++;
+    const org = mapped?.org ?? "personal";
     const dueRaw = get(r, idx.due);
     const due = parseNotionDate(dueRaw);
     if (dueRaw && !due) badDate++;
@@ -132,13 +158,14 @@ export function mapNotionCsv(csv: string, now: string): ImportPlan {
     seen.add(id);
     const created = parseNotionDate(get(r, idx.created));
     const createdAt = created ? `${created}T00:00:00.000Z` : now;
+    const thisWeek = opts.week && status === "open" && due !== null && due <= opts.week.end_date ? opts.week.start_date : null;
     plan.items.push({
       id,
-      week_start: null,
+      week_start: thisWeek,
       lane: null,
       rank: null,
       title,
-      sub: "",
+      sub: mapped?.sub ?? "",
       notes: get(r, idx.notes),
       org,
       priority: "C",
@@ -153,7 +180,11 @@ export function mapNotionCsv(csv: string, now: string): ImportPlan {
       category: null,
     });
   }
-  if (unknownOrg > 0) plan.warnings.push(`${unknownOrg} Notion row(s) had an org/category that is not truda, theorem, arena or personal; imported as personal.`);
+  if (unknownOrg > 0) plan.warnings.push(`${unknownOrg} Notion row(s) had a project I don't recognise; imported as personal.`);
+  if (opts.week) {
+    const n = plan.items.filter((i) => i.week_start !== null).length;
+    plan.warnings.push(`${n} item(s) due by ${opts.week.end_date} (or overdue) go into the week of ${opts.week.start_date} as C; the rest go to the backlog (All Tasks). That week must already exist (open Weekly Focus once first), or they land in the backlog.`);
+  }
   if (badDate > 0) plan.warnings.push(`${badDate} Notion row(s) had a due date I could not read; imported with no due date.`);
   return plan;
 }
