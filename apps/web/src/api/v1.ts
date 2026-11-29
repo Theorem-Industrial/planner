@@ -1,3 +1,4 @@
+import { keyResultScore, objectiveScore } from "@planner/domain/okrs";
 /**
  * Read-only API v1 (DIRECTIVES §6), for future systems and the nightly backup.
  * Pure functions over a `PlannerStore`: the route handler only parses the path
@@ -80,7 +81,8 @@ export async function getOkrs(store: PlannerStore): Promise<ApiResult> {
     objectives: objectives.map((o) => ({
       ...o,
       progress: objectiveProgress(o, keyResults),
-      key_results: keyResults.filter((k) => k.objective_id === o.id).map((k) => ({ ...k, progress: keyResultProgress(k) })),
+      score: objectiveScore(o, keyResults),
+      key_results: keyResults.filter((k) => k.objective_id === o.id).map((k) => ({ ...k, progress: keyResultProgress(k), score: keyResultScore(k) })),
     })),
   });
 }

@@ -1,9 +1,19 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
-import { keyResultProgress, objectiveProgress, OFF_FOCUS_THRESHOLD } from "@planner/domain/signal";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { OFF_FOCUS_THRESHOLD, type WeeklySignal } from "@planner/domain/signal";
+import {
+  countHint,
+  KIND_EXPECTATION,
+  keyResultScore,
+  meetsExpectation,
+  objectiveScore,
+  SCORE_BAND_LABEL,
+  scoreBand,
+  type ScoreBand,
+} from "@planner/domain/okrs";
 import type { Bar, SummarySection } from "@planner/domain/summary";
-import type { KeyResult, Objective, ObjectiveLevel } from "@planner/domain/types";
+import type { KeyResult, Objective, ObjectiveKind, ObjectiveLevel } from "@planner/domain/types";
 import { Button, Card } from "@/ui";
 import {
   createKeyResultAction,
@@ -16,8 +26,8 @@ import {
 } from "./actions";
 
 export type SummaryActions = {
-  createObjective: (input: { level: ObjectiveLevel; period: string; title: string; parent_id: string | null }) => Promise<OkrOutcome>;
-  updateObjective: (input: { id: string; title?: string; parent_id?: string | null }) => Promise<OkrOutcome>;
+  createObjective: (input: { level: ObjectiveLevel; period: string; title: string; parent_id: string | null; kind: ObjectiveKind }) => Promise<OkrOutcome>;
+  updateObjective: (input: { id: string; title?: string; parent_id?: string | null; kind?: ObjectiveKind }) => Promise<OkrOutcome>;
   deleteObjective: (id: string) => Promise<OkrOutcome>;
   createKeyResult: (input: { objective_id: string; label: string; target: number; current: number }) => Promise<OkrOutcome>;
   updateKeyResult: (input: { id: string; label?: string; current?: number; target?: number }) => Promise<OkrOutcome>;
@@ -36,6 +46,8 @@ const DEFAULT_ACTIONS: SummaryActions = {
 export type SummaryViewProps = {
   annual: SummarySection;
   quarter: SummarySection;
+  /** This week's signal (done A / total A), or null when the week has not started. */
+  week?: WeeklySignal | null;
   objectives: Objective[];
   keyResults: KeyResult[];
   /** "2026" */
@@ -46,11 +58,18 @@ export type SummaryViewProps = {
 };
 
 const FIELD = "min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink";
+const score = (n: number | null) => (n === null ? "–" : n.toFixed(1));
+const KIND_LABEL: Record<ObjectiveKind, string> = { committed: "Committed", aspirational: "Aspirational" };
+const BAND_TEXT: Record<ScoreBand, string> = { green: "text-success", yellow: "text-warning", red: "text-danger" };
+const BAND_BG: Record<ScoreBand, string> = { green: "bg-success", yellow: "bg-warning", red: "bg-danger" };
 const fmt = (pct: number | null) => (pct === null ? "–" : `${Math.round(pct)}%`);
 const num = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 }));
 
-/** Summary (first tab): annual and current-quarter signal with bars, then objectives and key results. */
-export function SummaryView({ annual, quarter, objectives: initialObjectives, keyResults: initialKeyResults, year, quarterLabel, actions }: SummaryViewProps) {
+/**
+ * Summary (first tab), in the Measure What Matters format: KPIs (the focus signal) up top,
+ * then this quarter's OKRs and the year's, each objective scored 0.0–1.0 from its key results.
+ */
+export function SummaryView({ annual, quarter, week = null, objectives: initialObjectives, keyResults: initialKeyResults, year, quarterLabel, actions }: SummaryViewProps) {
   const act = { ...DEFAULT_ACTIONS, ...actions };
   const [objectives, setObjectives] = useState(initialObjectives);
   const [keyResults, setKeyResults] = useState(initialKeyResults);
@@ -104,28 +123,49 @@ export function SummaryView({ annual, quarter, objectives: initialObjectives, ke
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SignalSection id="annual" title={`${annual.period} · year to date`} subtitle="By quarter" section={annual} />
-        <SignalSection id="quarter" title={`${quarter.period.replace("-", " ")} · quarter to date`} subtitle="By week" section={quarter} />
-      </div>
-
-      <section aria-labelledby="annual-objectives" className="flex flex-col gap-3">
-        <h2 id="annual-objectives" className="text-lg font-semibold tracking-tight">
-          {year} objectives
-        </h2>
-        {annualObjectives.length === 0 && <p className="text-sm text-ink-muted">No annual objectives for {year} yet.</p>}
-        <div className="grid gap-4 md:grid-cols-2">{annualObjectives.map(card)}</div>
+      <section aria-labelledby="kpis" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="kpis" className="text-lg font-semibold tracking-tight">
+            KPIs
+          </h2>
+          <p className="text-xs text-ink-muted">Focus signal: done A items ÷ all A items. Under {OFF_FOCUS_THRESHOLD}% is off focus.</p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 md:gap-4">
+          <KpiTile id="week" label="This week" pct={week?.pct ?? null} detail={week && week.total > 0 ? `${week.done} of ${week.total} A done` : "No A items yet"} />
+          <KpiTile id="quarter-kpi" label={quarter.period.replace("-", " ")} pct={quarter.signal.pct} detail={`${quarter.signal.weeks} ${quarter.signal.weeks === 1 ? "week" : "weeks"}`} />
+          <KpiTile id="year-kpi" label={annual.period} pct={annual.signal.pct} detail={`${annual.signal.weeks} ${annual.signal.weeks === 1 ? "week" : "weeks"}`} />
+        </div>
       </section>
 
-      <section aria-labelledby="quarter-objectives" className="flex flex-col gap-3">
-        <h2 id="quarter-objectives" className="text-lg font-semibold tracking-tight">
-          {quarterLabel.replace("-", " ")} objectives
-        </h2>
-        {quarterObjectives.length === 0 && <p className="text-sm text-ink-muted">No quarterly objectives for this quarter yet.</p>}
-        <div className="grid gap-4 md:grid-cols-2">{quarterObjectives.map(card)}</div>
-      </section>
+      <OkrSection
+        id="quarter-objectives"
+        title={`${quarterLabel.replace("-", " ")} OKRs`}
+        empty="No objectives for this quarter yet. Add 3–5 below."
+        objectives={quarterObjectives}
+        card={card}
+      />
+
+      <OkrSection
+        id="annual-objectives"
+        title={`${year} OKRs`}
+        empty={`No annual objectives for ${year} yet.`}
+        objectives={annualObjectives}
+        card={card}
+      />
+
+      <ScoreLegend />
 
       <NewObjectiveForm year={year} quarterLabel={quarterLabel} objectives={objectives} run={run} act={act} />
+
+      <section aria-labelledby="signal-trend" className="flex flex-col gap-3">
+        <h2 id="signal-trend" className="text-lg font-semibold tracking-tight">
+          Signal trend
+        </h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <SignalSection id="quarter" title={`${quarter.period.replace("-", " ")} · quarter to date`} subtitle="By week" section={quarter} />
+          <SignalSection id="annual" title={`${annual.period} · year to date`} subtitle="By quarter" section={annual} />
+        </div>
+      </section>
 
       {otherObjectives.length > 0 && (
         <details className="rounded-xl border border-line bg-surface p-4">
@@ -136,6 +176,70 @@ export function SummaryView({ annual, quarter, objectives: initialObjectives, ke
         </details>
       )}
     </div>
+  );
+}
+
+// ---------- KPIs and OKR sections ----------
+
+function KpiTile({ id, label, pct, detail }: { id: string; label: string; pct: number | null; detail: string }) {
+  const off = pct !== null && pct < OFF_FOCUS_THRESHOLD;
+  return (
+    <Card role="group" aria-label={`Signal ${label}`} className="flex min-w-0 flex-col gap-1 !p-3 md:!p-4">
+      <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
+      <p className={`text-2xl font-semibold tabular-nums md:text-3xl ${off ? "text-danger" : ""}`} data-testid={`${id}-signal`}>
+        {fmt(pct)}
+      </p>
+      <p className={`truncate text-xs ${off ? "font-medium text-danger" : "text-ink-muted"}`}>{off ? "Off focus" : detail}</p>
+    </Card>
+  );
+}
+
+function OkrSection({
+  id,
+  title,
+  empty,
+  objectives,
+  card,
+}: {
+  id: string;
+  title: string;
+  empty: string;
+  objectives: Objective[];
+  card: (o: Objective) => ReactNode;
+}) {
+  const hint = countHint(objectives.length, "objectives");
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h2 id={id} className="text-lg font-semibold tracking-tight">
+        {title}
+      </h2>
+      {objectives.length === 0 && <p className="text-sm text-ink-muted">{empty}</p>}
+      {hint && <p className="text-xs text-warning">{hint}</p>}
+      <div className="grid gap-4 md:grid-cols-2">{objectives.map(card)}</div>
+    </section>
+  );
+}
+
+function ScoreLegend() {
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted" aria-label="How OKRs are scored">
+      <span className="font-semibold">Scoring 0.0–1.0</span>
+      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-success" />0.7–1.0 on track</span>
+      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-warning" />0.4–0.6 progress</span>
+      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-danger" />0.0–0.3 off track</span>
+      <span>Committed expects 1.0 · aspirational 0.7 is a win</span>
+    </p>
+  );
+}
+
+/** A score with its band shown by colour and words (never colour alone). */
+function ScoreBadge({ value, label, size = "sm" }: { value: number | null; label: string; size?: "sm" | "lg" }) {
+  const band = value === null ? null : scoreBand(value);
+  return (
+    <span className="flex shrink-0 flex-col items-end" aria-label={`${label} score ${score(value)}${band ? `, ${SCORE_BAND_LABEL[band]}` : ""}`}>
+      <span className={`font-semibold tabular-nums ${size === "lg" ? "text-2xl" : "text-sm"} ${band ? BAND_TEXT[band] : "text-ink-muted"}`}>{score(value)}</span>
+      {band && size === "lg" && <span className={`text-[11px] font-medium ${BAND_TEXT[band]}`}>{SCORE_BAND_LABEL[band]}</span>}
+    </span>
   );
 }
 
@@ -196,17 +300,20 @@ function BarItem({ bar }: { bar: Bar }) {
 
 type Run = (call: () => Promise<OkrOutcome>) => Promise<boolean>;
 
-function ProgressBar({ label, pct }: { label: string; pct: number | null }) {
+/** A 0.0–1.0 score as a bar in its band's colour. */
+function ScoreBar({ label, value }: { label: string; value: number | null }) {
+  const band = value === null ? null : scoreBand(value);
   return (
     <div
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct === null ? undefined : Math.round(pct)}
+      aria-valuemax={1}
+      aria-valuenow={value ?? undefined}
+      aria-valuetext={value === null ? "No key results" : `${score(value)}, ${SCORE_BAND_LABEL[band!]}`}
       className="h-2 overflow-hidden rounded-full bg-ink/10"
     >
-      <div className="h-full bg-accent" style={{ width: `${pct ?? 0}%` }} />
+      <div className={`h-full ${band ? BAND_BG[band] : ""}`} style={{ width: `${(value ?? 0) * 100}%` }} />
     </div>
   );
 }
@@ -229,12 +336,15 @@ function ObjectiveCard({
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(objective.title);
   const [parent, setParent] = useState(objective.parent_id ?? "");
+  const [kind, setKind] = useState<ObjectiveKind>(objective.kind);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const progress = objectiveProgress(objective, keyResults);
+  const value = objectiveScore(objective, keyResults);
+  const krHint = countHint(keyResults.length, "key results");
+  const met = value !== null && meetsExpectation(objective.kind, value);
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const ok = await run(() => act.updateObjective({ id: objective.id, title, ...(objective.level === "quarterly" ? { parent_id: parent || null } : {}) }));
+    const ok = await run(() => act.updateObjective({ id: objective.id, title, kind, ...(objective.level === "quarterly" ? { parent_id: parent || null } : {}) }));
     if (ok) setEditing(false);
   }
 
@@ -246,6 +356,7 @@ function ObjectiveCard({
             Objective
             <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} />
           </label>
+          <KindSelect value={kind} onChange={setKind} />
           {objective.level === "quarterly" && (
             <label className="flex flex-col gap-1 text-sm font-medium text-ink-muted">
               Supports
@@ -271,16 +382,25 @@ function ObjectiveCard({
       ) : (
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="break-words font-semibold">{objective.title}</h3>
-            <p className="text-xs text-ink-muted">
-              {objective.level === "annual" ? `Annual · ${objective.period}` : `Quarterly · ${objective.period.replace("-", " ")}`}
-              {parentTitle && ` · supports “${parentTitle}”`}
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+              <span className={objective.kind === "committed" ? "text-accent" : ""}>{KIND_LABEL[objective.kind]}</span>
+              {" · "}
+              {objective.level === "annual" ? `Annual ${objective.period}` : objective.period.replace("-", " ")}
             </p>
+            <h3 className="break-words font-semibold">{objective.title}</h3>
+            {parentTitle && <p className="text-xs text-ink-muted">Supports “{parentTitle}”</p>}
           </div>
-          <span className="shrink-0 text-sm font-semibold tabular-nums">{progress === null ? "–" : `${Math.round(progress)}%`}</span>
+          <ScoreBadge value={value} label={objective.title} size="lg" />
         </div>
       )}
-      <ProgressBar label={`${objective.title} progress`} pct={progress} />
+      <ScoreBar label={`${objective.title} score`} value={value} />
+      <p className="text-xs text-ink-muted">
+        {value === null
+          ? `${KIND_LABEL[objective.kind]}: add 3–5 measurable key results.`
+          : met
+            ? `${KIND_LABEL[objective.kind]} target of ${KIND_EXPECTATION[objective.kind].toFixed(1)} met.`
+            : `${KIND_LABEL[objective.kind]}: ${KIND_EXPECTATION[objective.kind].toFixed(1)} is the target.`}
+      </p>
 
       <ul aria-label={`Key results of ${objective.title}`} className="flex flex-col gap-3">
         {keyResults.map((k, i) => (
@@ -288,6 +408,7 @@ function ObjectiveCard({
         ))}
         {keyResults.length === 0 && <li className="text-sm text-ink-muted">No key results yet.</li>}
       </ul>
+      {krHint && <p className="text-xs text-warning">{krHint}</p>}
 
       <NewKeyResultForm objective={objective} run={run} act={act} />
 
@@ -321,7 +442,7 @@ function KeyResultRow({ kr, index, run, act }: { kr: KeyResult; index: number; r
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(kr.label);
   const [target, setTarget] = useState(String(kr.target));
-  const pct = keyResultProgress(kr);
+  const value = keyResultScore(kr);
   const changed = current.trim() !== "" && Number(current) !== kr.current;
 
   function saveCurrent(e: FormEvent) {
@@ -344,11 +465,14 @@ function KeyResultRow({ kr, index, run, act }: { kr: KeyResult; index: number; r
           <span className="mr-1 text-xs font-semibold text-ink-muted">KR{index}</span>
           {kr.label}
         </span>
-        <span className="shrink-0 tabular-nums text-ink-muted">
-          {num(kr.current)} of {num(kr.target)}
+        <span className="flex shrink-0 items-baseline gap-2">
+          <span className="tabular-nums text-ink-muted">
+            {num(kr.current)} of {num(kr.target)}
+          </span>
+          <ScoreBadge value={value} label={`KR${index}`} />
         </span>
       </div>
-      <ProgressBar label={`KR${index} progress`} pct={pct} />
+      <ScoreBar label={`KR${index} score`} value={value} />
       {editing ? (
         <form onSubmit={saveEdit} className="flex flex-wrap items-end gap-2" aria-label={`Edit KR${index}`}>
           <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
@@ -466,11 +590,12 @@ function NewObjectiveForm({
   const [period, setPeriod] = useState(quarterLabel);
   const [title, setTitle] = useState("");
   const [parent, setParent] = useState("");
+  const [kind, setKind] = useState<ObjectiveKind>("committed");
   const parents = objectives.filter((o) => o.level === "annual" && o.period === period.slice(0, 4));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const ok = await run(() => act.createObjective({ level, period, title, parent_id: level === "quarterly" ? parent || null : null }));
+    const ok = await run(() => act.createObjective({ level, period, title, kind, parent_id: level === "quarterly" ? parent || null : null }));
     if (ok) {
       setTitle("");
       setParent("");
@@ -482,7 +607,7 @@ function NewObjectiveForm({
       <h2 id="new-objective" className="text-sm font-semibold text-ink-muted">
         Add an objective
       </h2>
-      <form onSubmit={submit} aria-label="New objective" className="grid gap-2 md:grid-cols-[auto_auto_1fr_auto_auto] md:items-end">
+      <form onSubmit={submit} aria-label="New objective" className="grid gap-2 md:grid-cols-[auto_auto_auto_1fr_auto_auto] md:items-end">
         <label className="flex flex-col gap-1 text-xs text-ink-muted">
           Level
           <select
@@ -509,9 +634,10 @@ function NewObjectiveForm({
             required
           />
         </label>
+        <KindSelect value={kind} onChange={setKind} />
         <label className="flex flex-col gap-1 text-xs text-ink-muted">
           Objective
-          <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required />
+          <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required placeholder="Qualitative and inspiring: what, not how much" />
         </label>
         {level === "quarterly" ? (
           <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -533,5 +659,17 @@ function NewObjectiveForm({
         </Button>
       </form>
     </Card>
+  );
+}
+
+function KindSelect({ value, onChange }: { value: ObjectiveKind; onChange: (k: ObjectiveKind) => void }) {
+  return (
+    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+      Kind
+      <select className={FIELD} value={value} onChange={(e) => onChange(e.target.value as ObjectiveKind)}>
+        <option value="committed">Committed (expect 1.0)</option>
+        <option value="aspirational">Aspirational (0.7 is a win)</option>
+      </select>
+    </label>
   );
 }

@@ -859,6 +859,17 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(errorOf(await store.createObjective({ level: "annual", period: "2026", title: "a", parent_id: y.id })).code).toBe("invalid");
       });
 
+      it("stores an objective's kind (committed by default) and edits it", async () => {
+        const y = await annual();
+        expect(y.kind).toBe("committed");
+        const moon = value(await store.createObjective({ level: "annual", period: "2026", title: "Moonshot", kind: "aspirational" }));
+        expect(moon.kind).toBe("aspirational");
+        const edited = value(await store.updateObjective(y.id, { kind: "aspirational" }));
+        expect(edited.kind).toBe("aspirational");
+        expect((await store.listObjectives()).map((o) => o.kind)).toEqual(["aspirational", "aspirational"]);
+        expect(errorOf(await store.createObjective({ level: "annual", period: "2026", title: "x", kind: "stretch" as never })).code).toBe("invalid");
+      });
+
       it("edits an objective's title and parent", async () => {
         const y = await annual();
         const q = value(await store.createObjective({ level: "quarterly", period: "2026-Q4", title: "q" }));

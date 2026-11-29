@@ -13,7 +13,7 @@
  */
 import type { DomainContext } from "./events";
 import { err, ok, type Result } from "./result";
-import type { KeyResult, Objective, ObjectiveLevel } from "./types";
+import { OBJECTIVE_KINDS, type KeyResult, type Objective, type ObjectiveKind, type ObjectiveLevel } from "./types";
 
 export type OkrError = { code: "invalid"; message: string } | { code: "not_found"; id: string };
 
@@ -48,7 +48,9 @@ function checkParent(
   return null;
 }
 
-export type NewObjective = { level: ObjectiveLevel; period: string; title: string; parent_id?: string | null };
+export type NewObjective = { level: ObjectiveLevel; period: string; title: string; parent_id?: string | null; kind?: ObjectiveKind };
+
+const badKind = (kind: unknown) => kind !== undefined && !OBJECTIVE_KINDS.includes(kind as ObjectiveKind);
 
 export function newObjective(
   input: NewObjective,
@@ -58,11 +60,13 @@ export function newObjective(
   const title = input.title?.trim() ?? "";
   if (!title) return err(invalid("Title is required"));
   if (input.level !== "annual" && input.level !== "quarterly") return err(invalid("Level is annual or quarterly"));
+  if (badKind(input.kind)) return err(invalid("Kind is committed or aspirational"));
   const bad = checkPeriod(input.level, input.period) ?? checkParent(input.level, input.period, input.parent_id ?? null, objectives);
   if (bad) return err(bad);
   return ok({
     id: ctx.newId(),
     level: input.level,
+    kind: input.kind ?? "committed",
     parent_id: input.parent_id ?? null,
     period: input.period,
     title,
@@ -70,7 +74,7 @@ export function newObjective(
   });
 }
 
-export type ObjectivePatch = { title?: string; parent_id?: string | null };
+export type ObjectivePatch = { title?: string; parent_id?: string | null; kind?: ObjectiveKind };
 
 export function editObjective(
   current: Objective,
@@ -81,10 +85,12 @@ export function editObjective(
   const title = patch.title === undefined ? current.title : patch.title.trim();
   if (!title) return err(invalid("Title is required"));
   const parent_id = patch.parent_id === undefined ? current.parent_id : patch.parent_id;
+  if (badKind(patch.kind)) return err(invalid("Kind is committed or aspirational"));
+  const kind = patch.kind ?? current.kind;
   const bad = checkParent(current.level, current.period, parent_id, objectives, current.id);
   if (bad) return err(bad);
-  if (title === current.title && parent_id === current.parent_id) return ok(current);
-  return ok({ ...current, title, parent_id, updated_at: ctx.now });
+  if (title === current.title && parent_id === current.parent_id && kind === current.kind) return ok(current);
+  return ok({ ...current, title, parent_id, kind, updated_at: ctx.now });
 }
 
 function checkNumbers(current: number, target: number): OkrError | null {
@@ -133,3 +139,52 @@ export function objectiveCascade(id: string, objectives: readonly Objective[], k
 /** Objectives for a period, in creation order. */
 export const objectivesFor = (objectives: readonly Objective[], period: string) =>
   objectives.filter((o) => o.period === period);
+
+// ---------- Measure What Matters scoring ----------
+
+/** Doerr's grading bands: 0.7–1.0 green, 0.4–0.6 yellow, 0.0–0.3 red. */
+export type ScoreBand = "green" | "yellow" | "red";
+
+export const SCORE_BAND_LABEL: Record<ScoreBand, string> = {
+  green: "On track",
+  yellow: "Progress, short of target",
+  red: "Off track",
+};
+
+/** What a successful score is for each kind. */
+export const KIND_EXPECTATION: Record<ObjectiveKind, number> = { committed: 1, aspirational: 0.7 };
+
+/** A key result's score, 0.0–1.0 in tenths: current / target, capped. A target of 0 or less scores 0. */
+export function keyResultScore(kr: Pick<KeyResult, "current" | "target">): number {
+  if (!(kr.target > 0) || !Number.isFinite(kr.current)) return 0;
+  const ratio = Math.min(Math.max(kr.current / kr.target, 0), 1);
+  return Math.floor(ratio * 10 + 1e-9) / 10;
+}
+
+/** An objective's score: the average of its key results' scores, in tenths, or null with none. */
+export function objectiveScore(objective: Pick<Objective, "id">, keyResults: readonly KeyResult[]): number | null {
+  const own = keyResults.filter((k) => k.objective_id === objective.id);
+  if (own.length === 0) return null;
+  const avg = own.reduce((sum, k) => sum + keyResultScore(k), 0) / own.length;
+  return Math.round(avg * 10) / 10;
+}
+
+export function scoreBand(score: number): ScoreBand {
+  if (score >= 0.7) return "green";
+  if (score >= 0.4) return "yellow";
+  return "red";
+}
+
+/** Whether the score meets what the kind expects (1.0 committed, 0.7 aspirational). */
+export const meetsExpectation = (kind: ObjectiveKind, score: number) => score >= KIND_EXPECTATION[kind];
+
+/** Measure What Matters guidance: 3–5 objectives per period and 3–5 key results per objective. */
+export const OKR_GUIDANCE = { min: 3, max: 5 } as const;
+
+/** A gentle nudge when a period or objective is outside 3–5, or null. */
+export function countHint(count: number, what: "objectives" | "key results"): string | null {
+  if (count === 0) return null;
+  if (count > OKR_GUIDANCE.max) return `${count} ${what}: Measure What Matters suggests at most ${OKR_GUIDANCE.max}. Fewer means more focus.`;
+  if (count < OKR_GUIDANCE.min && what === "key results") return `Add ${OKR_GUIDANCE.min - count} more: 3–5 key results make progress measurable.`;
+  return null;
+}
