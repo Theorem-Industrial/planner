@@ -24,6 +24,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: d53a94719014a04412665c63ad46cbff
       PLANNER_ASSUME_YES: "1"
     steps:
+      - name: Stop if the Cloudflare token is missing
+        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Add the CLOUDFLARE_API_TOKEN repo secret first."; exit 1; }
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -33,8 +35,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Checks
         run: pnpm lint && pnpm typecheck && pnpm test
-      - name: Stop if the Cloudflare token is missing
-        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Add the CLOUDFLARE_API_TOKEN repo secret first."; exit 1; }
       - name: Apply D1 migrations
         run: scripts/apply-migrations.sh
       - name: Deploy Worker
