@@ -15,7 +15,7 @@ export function AppShell({ active, children, wide = false }: { active: TabId | n
       <TabBar active={active} orientation="rail" />
       <div className="flex flex-1 flex-col">
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-canvas/85 px-4 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xl md:hidden">
-          <h1 className="text-[15px] font-semibold tracking-tight">Command Center</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight">Planner</h1>
           <Link href="/settings" aria-label="Settings" className="inline-flex min-h-11 min-w-11 items-center justify-center text-ink-muted">
             <GearIcon />
           </Link>

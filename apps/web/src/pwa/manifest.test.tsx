@@ -24,7 +24,7 @@ describe("PWA manifest behind Access", () => {
 
   it("is installable: name, standalone display, start URL and icons", () => {
     const m = manifest();
-    expect(m).toMatchObject({ name: "Command Center", display: "standalone", start_url: "/", scope: "/" });
+    expect(m).toMatchObject({ name: "Planner", display: "standalone", start_url: "/", scope: "/" });
     expect(m.icons?.map((i) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
   });
 });
