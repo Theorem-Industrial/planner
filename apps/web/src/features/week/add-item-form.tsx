@@ -99,7 +99,7 @@ export function AddItemForm({
           />
         </label>
         <Button type="submit" variant="primary" disabled={busy}>
-          Add item
+          {tasks ? "Add task" : "Add item"}
         </Button>
       </div>
       <details className="group px-1">

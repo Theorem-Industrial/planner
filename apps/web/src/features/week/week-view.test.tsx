@@ -209,8 +209,8 @@ describe("WeekView board layout", () => {
     const { unmount } = render(<WeekView {...await props()} />);
     expect(screen.getByText(/No quarterly objectives yet/)).toBeInTheDocument();
     unmount();
-    render(<WeekView {...await props({ okr: [{ id: "o1", title: "Ship v1", progress: 62.4 }, { id: "o2", title: "Hire", progress: null }] })} />);
-    expect(screen.getByRole("progressbar", { name: "Ship v1 progress" })).toHaveAttribute("aria-valuenow", "62");
+    render(<WeekView {...await props({ okr: [{ id: "o1", title: "Ship v1", score: 0.6 }, { id: "o2", title: "Hire", score: null }] })} />);
+    expect(screen.getByRole("progressbar", { name: "Ship v1 score" })).toHaveAttribute("aria-valuetext", "0.6, Progress, short of target");
     expect(screen.getByText("no key results")).toBeInTheDocument();
   });
 

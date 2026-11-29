@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { addDays, compareDates, isoDate, sundayOf } from "@planner/domain/dates";
-import { objectiveProgress, quarterOf, weeklySignal } from "@planner/domain/signal";
+import { objectiveScore } from "@planner/domain/okrs";
+import { quarterOf, weeklySignal } from "@planner/domain/signal";
 import { sundaySchema } from "@planner/domain/types";
 import { eventsByItem } from "@/features/items/history";
 import { keyResultOptions } from "@/features/items/kr-options";
@@ -45,7 +46,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const quarter = quarterOf(today).label;
   const okr = objectives
     .filter((o) => o.level === "quarterly" && o.period === quarter)
-    .map((o) => ({ id: o.id, title: o.title, progress: objectiveProgress(o, keyResults) }));
+    .map((o) => ({ id: o.id, title: o.title, score: objectiveScore(o, keyResults) }));
   const weekItems = allItems.filter((i) => i.week_id === view.week.id);
   const candidates = allItems.filter((i) => i.status === "open" && (i.week_id === null || i.week_id === view.week.id));
   const history: WeekHistoryEntry[] = [...weeks]

@@ -607,7 +607,7 @@ function NewObjectiveForm({
       <h2 id="new-objective" className="text-sm font-semibold text-ink-muted">
         Add an objective
       </h2>
-      <form onSubmit={submit} aria-label="New objective" className="grid gap-2 md:grid-cols-[auto_auto_auto_1fr_auto_auto] md:items-end">
+      <form onSubmit={submit} aria-label="New objective" className="grid gap-2 sm:grid-cols-3 sm:items-end">
         <label className="flex flex-col gap-1 text-xs text-ink-muted">
           Level
           <select
@@ -626,7 +626,7 @@ function NewObjectiveForm({
         <label className="flex flex-col gap-1 text-xs text-ink-muted">
           Period
           <input
-            className={`${FIELD} w-28`}
+            className={FIELD}
             value={period}
             onChange={(e) => setPeriod(e.target.value.toUpperCase())}
             placeholder={level === "annual" ? "2026" : "2026-Q4"}
@@ -635,12 +635,12 @@ function NewObjectiveForm({
           />
         </label>
         <KindSelect value={kind} onChange={setKind} />
-        <label className="flex flex-col gap-1 text-xs text-ink-muted">
+        <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-3">
           Objective
           <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required placeholder="Qualitative and inspiring: what, not how much" />
         </label>
         {level === "quarterly" ? (
-          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+          <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
             Supports
             <select className={FIELD} value={parent} onChange={(e) => setParent(e.target.value)}>
               <option value="">No annual objective</option>
@@ -652,7 +652,7 @@ function NewObjectiveForm({
             </select>
           </label>
         ) : (
-          <span />
+          <span className="hidden sm:col-span-2 sm:block" />
         )}
         <Button type="submit" variant="primary">
           Add objective

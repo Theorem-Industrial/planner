@@ -153,7 +153,7 @@ describe("ItemsView", () => {
     }));
     render(<ItemsView items={ITEMS} today={TODAY} onAddTask={onAddTask} />);
     await user.type(screen.getByPlaceholderText("Add a task"), "Send invoice");
-    await user.click(screen.getByRole("button", { name: "Add item" }));
+    await user.click(screen.getByRole("button", { name: "Add task" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Details: Send invoice" })).toBeInTheDocument());
     expect(onAddTask).toHaveBeenCalledWith(expect.objectContaining({ title: "Send invoice", where: "backlog" }));
   });
@@ -163,7 +163,7 @@ describe("ItemsView", () => {
     const onAddTask = vi.fn(async () => ({ ok: false as const, message: "Nope" }));
     render(<ItemsView items={ITEMS} today={TODAY} onAddTask={onAddTask} />);
     await user.type(screen.getByPlaceholderText("Add a task"), "X");
-    await user.click(screen.getByRole("button", { name: "Add item" }));
+    await user.click(screen.getByRole("button", { name: "Add task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
   });
 });
