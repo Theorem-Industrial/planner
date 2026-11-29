@@ -1,13 +1,17 @@
 import type { ButtonHTMLAttributes } from "react";
 import { cx } from "./cx";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link" | "destructive";
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-accent text-accent-ink hover:opacity-90",
   secondary: "border border-line bg-surface text-ink hover:bg-canvas",
   ghost: "text-ink hover:bg-ink/5",
   danger: "bg-danger text-white hover:opacity-90",
+  /** iOS text button in the tint color (Cancel, Save in a sheet header). */
+  link: "text-accent hover:bg-accent/10",
+  /** A destructive action that isn't the primary one: red text, no fill (HIG). */
+  destructive: "text-danger hover:bg-danger/10",
 };
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant };

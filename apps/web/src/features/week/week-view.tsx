@@ -7,7 +7,7 @@ import { weeklySignal } from "@planner/domain/signal";
 import { isConnectionSlot } from "@planner/domain/slots";
 import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
-import { Button, Chip, Sheet } from "@/ui";
+import { Button, Chip, SegmentedControl, Sheet } from "@/ui";
 import { ItemDetail, type KeyResultOption } from "@/features/items/item-detail";
 import { AddItemForm, type NewWeekItem } from "./add-item-form";
 import { Board } from "./board";
@@ -269,29 +269,22 @@ export function WeekView({
         </p>
       )}
 
-      {!locked && <AddItemForm categories={categories} onAdd={addFromForm} />}
-
-      <p className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink-muted">
-        Would I be embarrassed to share the top 2 business A&apos;s with my board?
-      </p>
-
-      <div role="group" aria-label="Choose a view" className="flex w-fit rounded-lg border border-line bg-surface p-1">
-        {(
-          [
-            ["status", "Status board"],
-            ["plan", "Priority plan"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={view === id}
-            onClick={() => setView(id)}
-            className={`min-h-11 rounded-md px-4 text-sm font-medium ${view === id ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-canvas"}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedControl
+            label="Choose a view"
+            value={view}
+            onChange={setView}
+            segments={[
+              { id: "status", label: "Status board" },
+              { id: "plan", label: "Priority plan" },
+            ]}
+          />
+          <p className="text-[13px] text-ink-muted">
+            Would I be embarrassed to share the top 2 business A&apos;s with my board?
+          </p>
+        </div>
+        {!locked && <AddItemForm categories={categories} onAdd={addFromForm} />}
       </div>
 
       {view === "status" ? (

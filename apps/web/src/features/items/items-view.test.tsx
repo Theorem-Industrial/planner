@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { Item } from "@planner/domain/types";
 import { groupItems } from "./group";
+import { dueLabel } from "@/features/week/format";
 import { ItemsView } from "./items-view";
 
 vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn() }));
@@ -111,16 +112,18 @@ describe("ItemsView", () => {
   it("marks overdue due dates red, but not today or future", () => {
     render(<ItemsView items={ITEMS} today={TODAY} onDone={ok} onDrop={ok} />);
     const chips = screen.getAllByTestId("target-chip");
-    const byText = (t: string) => chips.find((c) => c.textContent === t)!;
+    // Readable dates (HIG), and "Overdue" in text so it isn't conveyed by color alone.
+    const byText = (t: string) => chips.find((c) => c.textContent?.includes(dueLabel(t)))!;
     expect(byText("2026-11-10")).toHaveClass("text-danger");
+    expect(byText("2026-11-10")).toHaveTextContent("Overdue");
     expect(byText(TODAY)).not.toHaveClass("text-danger");
     expect(byText("2026-11-20")).not.toHaveClass("text-danger");
   });
 
   it("shows the move badge only when the item has moved", () => {
     render(<ItemsView items={ITEMS} today={TODAY} onDone={ok} onDrop={ok} />);
-    expect(screen.getByText("↻2")).toBeInTheDocument();
-    expect(screen.getAllByText(/^↻/)).toHaveLength(1);
+    expect(screen.getByText("· ↻2")).toBeInTheDocument();
+    expect(screen.getAllByText(/↻/)).toHaveLength(1);
   });
 
   it("marks done optimistically and calls the action", async () => {

@@ -187,7 +187,12 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
   function lane(slot: Slot, compact = false) {
     const item = holder(slot);
     return (
-      <Lane key={slot} slot={slot} hint={hintFor(slotDropId(slot))}>
+      <Lane
+        key={slot}
+        slot={slot}
+        hint={hintFor(slotDropId(slot))}
+        label={item && item.status !== "done" ? `${slot}: ${item.title}` : undefined}
+      >
         {!item ? (
           locked ? (
             <span className={`flex items-center gap-2 rounded-lg border border-dashed border-line px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center" : "min-h-11"}`}>
@@ -213,7 +218,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
             <Chip>done</Chip>
           </div>
         ) : (
-          <Card item={item} badge={slot} locked={locked} compact={compact} categories={categories} dim={dimmed(item)} onToggleDone={onToggleDone} onEdit={onEdit} />
+          <Card item={item} badge={slot} locked={locked} compact={compact} categories={categories} dim={dimmed(item)} onToggleDone={onToggleDone} onEdit={onEdit} as="div" />
         )}
       </Lane>
     );
@@ -263,6 +268,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
 
   return (
     <DndContext
+      id="priority-plan"
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={onDragStart}
@@ -313,7 +319,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
               </div>
               {tallyHead(tally(FOCUS_SLOTS))}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid min-w-0 grid-cols-3 gap-2">
               {POSITIONS.map((position) => {
                 const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
                 return (
@@ -329,7 +335,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
             </div>
             <div aria-label="Focus grid" role="list" className="flex flex-col gap-2">
               {gridRows.map((cells, r) => (
-                <ul key={r} aria-label={`Focus grid row ${r + 1}`} className="grid grid-cols-3 gap-2">
+                <ul key={r} aria-label={`Focus grid row ${r + 1}`} className="grid min-w-0 grid-cols-3 gap-2">
                   {cells.map((slot) => lane(slot, true))}
                 </ul>
               ))}
@@ -436,7 +442,7 @@ function Column({
     <section
       ref={setNodeRef}
       aria-labelledby={labelId}
-      className={`flex min-h-40 flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3 ${hint ? HINT[hint] : ""}`}
+      className={`flex min-h-40 min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3 ${hint ? HINT[hint] : ""}`}
     >
       <div className="flex items-baseline justify-between gap-2">
         <h3 id={labelId} className="text-sm font-semibold">
@@ -454,10 +460,10 @@ function Column({
   );
 }
 
-function Lane({ slot, hint, children }: { slot: Slot; hint?: "ok" | "blocked"; children: ReactNode }) {
+function Lane({ slot, hint, label, children }: { slot: Slot; hint?: "ok" | "blocked"; label?: string; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id: slotDropId(slot) });
   return (
-    <li ref={setNodeRef} data-slot={slot} className={`rounded-lg ${hint ? HINT[hint] : ""}`}>
+    <li ref={setNodeRef} data-slot={slot} aria-label={label} className={`rounded-lg ${hint ? HINT[hint] : ""}`}>
       {children}
     </li>
   );
@@ -472,6 +478,8 @@ type CardProps = {
   categories: CategoryDef[];
   /** Outside the current subcategory filter. */
   dim?: boolean;
+  /** A card inside a position's <li> renders as a <div> (no <li> inside an <li>). */
+  as?: "li" | "div";
   onToggleDone: (item: Item, done: boolean) => void;
   onEdit: (item: Item) => void;
 };
@@ -490,6 +498,7 @@ function CRow({ hint, ...props }: Omit<CardProps, "badge"> & { hint?: "ok" | "bl
 }
 
 function CardShell({
+  as: Tag = "li",
   item,
   badge,
   locked,
@@ -551,13 +560,13 @@ function CardShell({
     </Button>
   );
   return (
-    <li
-      ref={(el) => {
+    <Tag
+      ref={(el: HTMLElement | null) => {
         setNodeRef(el);
         dropRef?.(el);
       }}
       {...listeners}
-      aria-label={`${badge}: ${item.title}${done ? " (done)" : ""}`}
+      aria-label={Tag === "li" ? `${badge}: ${item.title}${done ? " (done)" : ""}` : undefined}
       className={`select-none rounded-lg border border-line bg-surface [-webkit-touch-callout:none] ${
         compact ? "flex min-h-20 flex-col gap-1 p-1" : "flex items-center gap-1 py-1 pl-1 pr-2"
       } ${isDragging ? "opacity-40" : ""} ${dim ? "opacity-40" : ""} ${hint ? HINT[hint] : ""}`}
@@ -583,7 +592,7 @@ function CardShell({
           {edit}
         </>
       )}
-    </li>
+    </Tag>
   );
 }
 

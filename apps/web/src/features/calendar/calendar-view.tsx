@@ -25,7 +25,7 @@ import { BOARD_SENSOR_OPTIONS } from "@/features/week/board";
 import { nextDropId } from "@/features/week/board-model";
 import { rangeLabel, shortDay } from "@/features/week/format";
 import { ORG_STYLE } from "@/ui/org-style";
-import { Button } from "@/ui";
+import { Button, SegmentedControl } from "@/ui";
 import { calendarItems, itemsOn, monthGrid, planCalendarDrop, shift, type CalendarMode } from "./calendar-model";
 
 export type CalendarViewProps = {
@@ -119,19 +119,7 @@ export function CalendarView({
             Today
           </Button>
         </div>
-        <div role="group" aria-label="Calendar view" className="flex rounded-lg border border-line bg-surface p-1">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={mode === m.id}
-              onClick={() => setMode(m.id)}
-              className={`min-h-11 rounded-md px-4 text-sm font-medium ${mode === m.id ? "bg-accent text-accent-ink" : "text-ink-muted hover:bg-canvas"}`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl label="Calendar view" value={mode} onChange={setMode} segments={MODES} className="w-full sm:w-fit" stretch />
       </div>
 
       <Legend />
@@ -146,14 +134,15 @@ export function CalendarView({
       {mode === "week" && (
         <Reorderable items={shown} weeks={weeks} today={today} onDrop={reorder} onOpen={setEditing}>
           {(chip) => (
-            <div className="-mx-4 overflow-x-auto px-4 pb-2">
-              <ol aria-label="Week" className="grid min-w-[56rem] grid-cols-7 gap-2">
+            <div className="pb-2 md:overflow-x-auto">
+              {/* iPhone: a vertical list of days (like Calendar's list view); desktop: seven columns. */}
+              <ol aria-label="Week" className="grid grid-cols-1 gap-2 md:min-w-[56rem] md:grid-cols-7">
                 {weekDays(sundayOf(anchor)).map((date, i) => (
                   <li
                     key={date}
                     aria-label={`${WEEKDAYS[i]} ${shortDay(date)}`}
                     aria-current={date === today ? "date" : undefined}
-                    className={`flex min-h-48 flex-col gap-2 rounded-xl border p-2 ${date === today ? "border-accent bg-accent/5" : "border-line bg-surface/60"}`}
+                    className={`flex flex-col gap-1 rounded-xl p-2 md:min-h-48 md:gap-2 ${date === today ? "bg-accent/[0.07] ring-1 ring-accent/40" : "bg-ink/[0.035]"}`}
                   >
                     <button
                       type="button"
@@ -259,54 +248,63 @@ function MonthGrid({
   onOpen: (i: Item) => void;
   onOpenDay: (d: IsoDate) => void;
 }) {
-  void onOpen;
   const month = a.slice(0, 7);
   return (
-    <div className="-mx-4 overflow-x-auto px-4 pb-2">
-      <div className="min-w-[42rem]">
-        <div className="grid grid-cols-7 gap-1 pb-1 text-center text-xs font-semibold text-ink-muted" aria-hidden="true">
-          {WEEKDAYS.map((d) => (
-            <span key={d}>{d}</span>
-          ))}
-        </div>
-        <ol aria-label="Month" className="grid grid-cols-7 gap-1">
-          {monthGrid(a)
-            .flat()
-            .map((date) => {
-              const day = itemsOn(list, date);
-              const inMonth = date.startsWith(month);
-              return (
-                <li
-                  key={date}
-                  aria-label={shortDay(date)}
-                  aria-current={date === t ? "date" : undefined}
-                  className={`flex min-h-28 flex-col gap-1 rounded-lg border p-1 ${date === t ? "border-accent bg-accent/5" : "border-line"} ${inMonth ? "bg-surface" : "bg-canvas opacity-70"}`}
+    <div className="pb-2">
+      <div className="grid grid-cols-7 gap-1 pb-1 text-center text-xs font-semibold text-ink-muted" aria-hidden="true">
+        {WEEKDAYS.map((d) => (
+          <span key={d}>{d}</span>
+        ))}
+      </div>
+      <ol aria-label="Month" className="grid grid-cols-7 gap-1">
+        {monthGrid(a)
+          .flat()
+          .map((date) => {
+            const day = itemsOn(list, date);
+            const inMonth = date.startsWith(month);
+            return (
+              <li
+                key={date}
+                aria-label={shortDay(date)}
+                aria-current={date === t ? "date" : undefined}
+                className={`flex min-w-0 flex-col gap-1 rounded-lg p-0.5 md:min-h-28 md:p-1 ${
+                  date === t ? "bg-accent/[0.07] ring-1 ring-accent/40" : ""
+                } ${inMonth ? "md:bg-surface md:ring-1 md:ring-line" : "opacity-50"}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenDay(date)}
+                  aria-label={`Open ${shortDay(date)}`}
+                  className="flex min-h-11 w-full flex-col items-center justify-start gap-1 rounded-md pt-1 text-[13px] font-semibold hover:bg-canvas md:min-h-8 md:w-auto md:items-start md:self-start md:px-1 md:pt-0 md:text-xs"
                 >
+                  <span className={date === t ? "text-accent" : ""}>{Number(date.slice(8, 10))}</span>
+                  {/* iPhone: one dot per item in its category color; tap the day to list them by name. */}
+                  <span aria-hidden="true" className="flex h-1.5 gap-0.5 md:hidden">
+                    {day.slice(0, 4).map((it) => (
+                      <span key={it.id} className={`size-1.5 rounded-full ${ORG_STYLE[it.org].dot} ${it.status === "done" ? "opacity-40" : ""}`} />
+                    ))}
+                  </span>
+                </button>
+                <ul className="hidden flex-col gap-1 md:flex">
+                  {day.slice(0, MONTH_CHIPS).map((it) => (
+                    <li key={it.id}>
+                      <Chip item={it} full={false} onOpen={onOpen} />
+                    </li>
+                  ))}
+                </ul>
+                {day.length > MONTH_CHIPS && (
                   <button
                     type="button"
                     onClick={() => onOpenDay(date)}
-                    aria-label={`Open ${shortDay(date)}`}
-                    className="min-h-8 self-start rounded px-1 text-xs font-semibold hover:bg-canvas"
+                    className="hidden min-h-8 rounded px-1 text-left text-xs text-ink-muted hover:bg-canvas md:block"
                   >
-                    {Number(date.slice(8, 10))}
+                    +{day.length - MONTH_CHIPS} more
                   </button>
-                  <ul className="flex flex-col gap-1">
-                    {day.slice(0, MONTH_CHIPS).map((it) => (
-                      <li key={it.id}>
-                        <Chip item={it} full={false} onOpen={onOpen} />
-                      </li>
-                    ))}
-                  </ul>
-                  {day.length > MONTH_CHIPS && (
-                    <button type="button" onClick={() => onOpenDay(date)} className="min-h-8 rounded px-1 text-left text-xs text-ink-muted hover:bg-canvas">
-                      +{day.length - MONTH_CHIPS} more
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-        </ol>
-      </div>
+                )}
+              </li>
+            );
+          })}
+      </ol>
     </div>
   );
 }
@@ -374,7 +372,8 @@ function Reorderable({
     onDrop(String(e.active.id), over);
   }
   return (
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => (activeDay.current = null)}>
+    <DndContext
+      id="calendar" sensors={sensors} collisionDetection={collision} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => (activeDay.current = null)}>
       {children((item, full) => (
         <DraggableChip key={item.id} item={item} full={full} weeks={weeks} today={today} onOpen={onOpen} />
       ))}
@@ -438,7 +437,7 @@ function Legend() {
           {o.label}
         </li>
       ))}
-      <li>Done items are dimmed and struck through. Tap an item to edit it or change its due date.</li>
+      <li>Done items are struck through · tap an item to edit or reschedule</li>
     </ul>
   );
 }

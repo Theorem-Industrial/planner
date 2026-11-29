@@ -8,3 +8,4 @@ export { ShortcutSheet } from "./shortcut-sheet";
 export { SHORTCUTS } from "./shortcuts";
 export { Sheet, type SheetProps } from "./sheet";
 export { TabBar, TABS, type TabId, type TabBarProps } from "./tab-bar";
+export { SegmentedControl, type Segment } from "./segmented";

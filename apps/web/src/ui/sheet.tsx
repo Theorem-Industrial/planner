@@ -11,10 +11,14 @@ export type SheetProps = {
   className?: string;
   /** On desktop, dock to the right edge as a side panel instead of centring. */
   side?: boolean;
+  /** iOS sheet header: e.g. Cancel on the left… */
+  leading?: ReactNode;
+  /** …and the primary action (Save, Done) on the right. */
+  trailing?: ReactNode;
 };
 
 /** Bottom sheet on mobile, centred dialog on desktop. Escape and backdrop close it. */
-export function Sheet({ open, onClose, title, children, className, side }: SheetProps) {
+export function Sheet({ open, onClose, title, children, className, side, leading, trailing }: SheetProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -53,9 +57,20 @@ export function Sheet({ open, onClose, title, children, className, side }: Sheet
           className,
         )}
       >
-        <h2 id={titleId} className="mb-3 text-lg font-semibold">
-          {title}
-        </h2>
+        <div aria-hidden="true" className="mx-auto -mt-2 mb-2 h-1.5 w-9 rounded-full bg-ink/20 md:hidden" />
+        {leading || trailing ? (
+          <div className="sticky -top-4 z-10 -mx-4 -mt-2 mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-line bg-surface-raised/95 px-2 py-1 backdrop-blur">
+            <div className="justify-self-start">{leading}</div>
+            <h2 id={titleId} className="text-[17px] font-semibold">
+              {title}
+            </h2>
+            <div className="justify-self-end">{trailing}</div>
+          </div>
+        ) : (
+          <h2 id={titleId} className="mb-3 text-lg font-semibold">
+            {title}
+          </h2>
+        )}
         {children}
       </div>
     </div>
