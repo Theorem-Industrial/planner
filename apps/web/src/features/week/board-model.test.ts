@@ -128,15 +128,15 @@ describe("planDrop on a position", () => {
 
   it("a full lane blocks an outside item, with the reason", () => {
     const r = planDrop(rows, "c1", slot("A1")); // A1–A2 hold a1 and a2
-    expect(r).toEqual({ ok: false, message: expect.stringContaining("No room in the business positions (A1–A2): all 2 are taken") });
+    expect(r).toEqual({ ok: false, message: expect.stringContaining("No room in Professional Top Priorities: all 2 spots are taken") });
     const full = [...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("out", null)];
-    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("the focus grid (B6–B14): all 9 are taken") });
+    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("Focus Areas: all 9 spots are taken") });
     expect(planDrop(full, "g8", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // its own lane can still reorder
   });
 
   it("the business/personal rule blocks a wrong-kind drop on the lane", () => {
-    expect(planDrop(rows, "p3", slot("A1"))).toEqual({ ok: false, message: "A1 only takes business items, and this one is personal." });
-    expect(planDrop(rows, "a1", slot("A3"))).toEqual({ ok: false, message: "A3 only takes personal items, and this one is business." });
+    expect(planDrop(rows, "p3", slot("A1"))).toEqual({ ok: false, message: "Professional Top Priorities only takes business items, and this one is personal." });
+    expect(planDrop(rows, "a1", slot("A3"))).toEqual({ ok: false, message: "Personal Top Priorities only takes personal items, and this one is business." });
   });
 
   it("a done card dropped on a position reopens it there; on its own position, in place", () => {
@@ -165,7 +165,7 @@ describe("planDrop on a column", () => {
 
   it("A: blocked when that lane is full, even if the other lane has room", () => {
     const rows = [row("a1", "A1"), row("a2", "A2"), row("x", null)];
-    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("No room in the business positions (A1–A2)") });
+    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("No room in Professional Top Priorities") });
   });
 
   it("B: connections first, then the grid row-major; blocked when all 14 are used", () => {

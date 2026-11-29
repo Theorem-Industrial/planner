@@ -19,9 +19,9 @@ import {
 import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
 import { getOrg, orgKind } from "@planner/domain/orgs";
 import { laneCapacity, laneOfSlot } from "@planner/domain/lanes";
-import { requiredOrgKind } from "@planner/domain/slots";
+import { BUSINESS_A_SLOTS, CONNECTION_SLOTS, PERSONAL_A_SLOTS, requiredOrgKind, slotsForFocusArea } from "@planner/domain/slots";
 import { BOARD_COLUMNS, STAGE_LABEL, type BoardColumn } from "@planner/domain/stages";
-import { SLOTS, type Item, type Priority, type Slot } from "@planner/domain/types";
+import type { FocusAreaPosition, Item, Priority, Slot } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Checkbox, Chip, Sheet } from "@/ui";
 import { BOARD_SENSOR_OPTIONS } from "./board";
@@ -51,6 +51,8 @@ export type StatusBoardProps = {
   onBlocked: (message: string) => void;
   onToggleDone: (item: Item, done: boolean) => void;
   onEdit: (item: Item) => void;
+  /** Focus area names by position (1–3); blank names show as "Focus Area n". */
+  focusAreaNames?: readonly string[];
 };
 
 const TIERS: Priority[] = ["A", "B", "C"];
@@ -63,7 +65,7 @@ type Pending = { id: string; move: ItemMove; prompt: Prompt };
  * A/B/C label on each card is derived from its rank, so it renumbers). Long-press on
  * touch, mouse, or keyboard (Space on the handle, arrows, Space).
  */
-export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onToggleDone, onEdit }: StatusBoardProps) {
+export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onToggleDone, onEdit, focusAreaNames = [] }: StatusBoardProps) {
   const [tiers, setTiers] = useState<Set<Priority>>(new Set(TIERS));
   const [subcategory, setSubcategory] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -265,7 +267,7 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
       <DragOverlay dropAnimation={null}>
         {active ? (
           <div className="rounded-lg border-2 border-accent bg-surface px-3 py-2 text-sm font-medium shadow-sheet">
-            <span className="mr-2 text-xs font-semibold text-ink-muted">{active.code ?? "C"}</span>
+            <span className="mr-2 text-xs font-semibold text-ink-muted">{tierOf(active)}</span>
             {active.title}
           </div>
         ) : null}
@@ -295,6 +297,7 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
           <PriorityPicker
             item={prioritizing}
             rows={rows}
+            focusAreaNames={focusAreaNames}
             onPick={(to) => {
               const id = prioritizing.id;
               setPrioritizing(null);
@@ -418,6 +421,7 @@ function StatusCard({
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = drag;
   const done = item.status === "done";
   const badge = item.code ?? "C";
+  const tier = tierOf(item);
   const column: BoardColumn = done ? "done" : item.stage;
   const sub = item.category === null ? null : categoryLabel(categories, item.category) ?? item.category;
   const meta = [
@@ -468,7 +472,7 @@ function StatusCard({
           </button>
         )}
         {locked ? (
-          <span className="min-h-11 min-w-11 text-center text-xs font-semibold leading-[2.75rem] text-ink-muted">{badge}</span>
+          <span className="min-h-11 min-w-11 text-center text-xs font-semibold leading-[2.75rem] text-ink-muted">{tier}</span>
         ) : (
           <button
             type="button"
@@ -476,7 +480,7 @@ function StatusCard({
             aria-label={`Priority ${badge}: change priority of ${item.title}`}
             className="min-h-11 min-w-11 rounded-lg text-xs font-bold text-accent hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-accent"
           >
-            {badge}
+            {tier}
           </button>
         )}
       </div>
@@ -553,8 +557,21 @@ function PromptForm({ prompt, onSubmit, onCancel }: { prompt: Prompt; onSubmit: 
   );
 }
 
-/** Choose a priority position for a card. Taking a position inserts there (labels renumber); full lanes and wrong kinds are disabled. */
-function PriorityPicker({ item, rows, onPick }: { item: Item; rows: Item[]; onPick: (to: Slot | "C") => void }) {
+/**
+ * Choose where a card ranks. Positions are shown by section and order only (their A1/B6 codes are
+ * internal); each shows what holds it now. Taking a held spot inserts there and moves the others down.
+ */
+function PriorityPicker({
+  item,
+  rows,
+  focusAreaNames,
+  onPick,
+}: {
+  item: Item;
+  rows: Item[];
+  focusAreaNames: readonly string[];
+  onPick: (to: Slot | "C") => void;
+}) {
   const holder = (slot: Slot) => rows.find((r) => r.code === slot && r.id !== item.id);
   const reason = (slot: Slot): string | null => {
     const need = requiredOrgKind(slot);
@@ -564,34 +581,49 @@ function PriorityPicker({ item, rows, onPick }: { item: Item; rows: Item[]; onPi
     if (item.lane !== lane && used >= laneCapacity(lane)) return "full";
     return null;
   };
+  const areaName = (p: FocusAreaPosition) => focusAreaNames[p - 1]?.trim() || `Focus Area ${p}`;
+  const sections: { title: string; slots: readonly Slot[] }[] = [
+    { title: "Top Priorities · Professional", slots: BUSINESS_A_SLOTS },
+    { title: "Top Priorities · Personal", slots: PERSONAL_A_SLOTS },
+    { title: "Connections", slots: CONNECTION_SLOTS },
+    ...([1, 2, 3] as const).map((p) => ({ title: `Focus Areas · ${areaName(p)}`, slots: slotsForFocusArea(p) })),
+  ];
+  const here = item.code ? sections.find((s) => s.slots.includes(item.code!)) : undefined;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-ink-muted">
-        Currently <strong className="text-ink">{item.code ?? "C"}</strong>. Picking a taken position puts this item there and moves the
-        others down one.
+        Now in <strong className="text-ink">{here ? here.title : "Everything Else"}</strong>. Higher in a list ranks higher; picking a
+        taken spot moves the others down one.
       </p>
-      <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-        {SLOTS.map((slot) => {
-          const why = reason(slot);
-          const taken = holder(slot);
-          return (
-            <button
-              key={slot}
-              type="button"
-              disabled={why !== null || slot === item.code}
-              onClick={() => onPick(slot)}
-              title={taken ? `${slot}: ${taken.title}` : `${slot}: empty`}
-              aria-label={`${slot}${taken ? `, now ${taken.title}` : ", empty"}${why ? ` (${why})` : ""}`}
-              className="flex min-h-11 flex-col items-center justify-center rounded-lg border border-line bg-surface px-1 text-sm font-semibold hover:bg-canvas disabled:opacity-40"
-            >
-              {slot}
-              <span className="text-[10px] font-normal text-ink-muted">{why ?? (taken ? "taken" : "free")}</span>
-            </button>
-          );
-        })}
-      </div>
+      {sections.map((section) => (
+        <div key={section.title} className="flex flex-col gap-1.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{section.title}</p>
+          <div className="flex flex-col gap-1.5">
+            {section.slots.map((slot) => {
+              const why = reason(slot);
+              const taken = holder(slot);
+              const current = slot === item.code;
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  disabled={why !== null || current}
+                  onClick={() => onPick(slot)}
+                  aria-label={`${slot}${taken ? `, now ${taken.title}` : ", empty"}${why ? ` (${why})` : ""}`}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 text-left text-sm hover:bg-canvas disabled:opacity-40"
+                >
+                  <span className={`min-w-0 truncate ${taken || current ? "" : "text-ink-muted"}`}>
+                    {current ? item.title : taken ? taken.title : "Open"}
+                  </span>
+                  <span className="shrink-0 text-xs text-ink-muted">{current ? "here now" : (why ?? (taken ? "move here" : ""))}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
       <Button onClick={() => onPick("C")} disabled={item.code === null}>
-        Make it C (no priority position)
+        Move to Everything Else
       </Button>
     </div>
   );

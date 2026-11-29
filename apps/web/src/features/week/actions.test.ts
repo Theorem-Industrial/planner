@@ -68,7 +68,7 @@ describe("week server actions", () => {
     // A third business item: the business lane is full, so it is refused (and nothing is created).
     expect(await lane("biz3", "truda", "a")).toEqual({
       ok: false,
-      message: "There is no room at A2: its lane is full. Move one of its items out first.",
+      message: "No room in Professional Top Priorities: every spot is taken. Move one out first.",
     });
     expect((await getStore().listItems()).some((i) => i.title === "biz3")).toBe(false);
   });
@@ -88,7 +88,7 @@ describe("week server actions", () => {
 
   it("creates nothing when the slot refuses the item, and says why", async () => {
     const out = await addItemAction({ sunday: THIS, title: "Gym", org: "personal", slot: "A1" });
-    expect(out).toEqual({ ok: false, message: "A1 only takes business items, and this one is personal." });
+    expect(out).toEqual({ ok: false, message: "Professional Top Priorities only takes business items, and this one is personal." });
     expect(await getStore().listItems()).toEqual([]);
   });
 
@@ -157,11 +157,11 @@ describe("week server actions", () => {
     const personal = p.items!.find((i) => i.title === "personal loose")!;
     expect(await moveItemAction({ sunday: THIS, id: loose.id, to: "A1" })).toEqual({
       ok: false,
-      message: "There is no room at A1: its lane is full. Move one of its items out first.",
+      message: "No room in Professional Top Priorities: every spot is taken. Move one out first.",
     });
     expect(await moveItemAction({ sunday: THIS, id: personal.id, to: "A2" })).toEqual({
       ok: false,
-      message: "A2 only takes business items, and this one is personal.",
+      message: "Professional Top Priorities only takes business items, and this one is personal.",
     });
     expect((await getStore().getItem(loose.id))!.code).toBeNull();
     expect((await getStore().getItem(personal.id))!.code).toBeNull();

@@ -143,17 +143,17 @@ export function AddItemForm({
             Where
             <select className={FIELD} value={where} onChange={(e) => setWhere(e.target.value as NewTaskWhere)}>
               <option value="backlog">Backlog (no week)</option>
-              <option value="week">This week (C)</option>
+              <option value="week">This week (Everything Else)</option>
             </select>
           </label>
         ) : (
         <label className={LABEL}>
           Where
           <select className={FIELD} value={lane} onChange={(e) => setLane(e.target.value as NewItemLane | "")}>
-            <option value="">C: no position</option>
-            <option value="a">A: next free (business A1–A2, personal A3–A4)</option>
-            <option value="b_conn">B: next free connection (B1–B5)</option>
-            <option value="b_focus">B: next free focus grid cell (B6 B7 B8 / B9 …)</option>
+            <option value="">Everything Else</option>
+            <option value="a">Top Priorities: next open spot</option>
+            <option value="b_conn">Connections: next open spot</option>
+            <option value="b_focus">Focus Areas: next open spot</option>
           </select>
         </label>
         )}

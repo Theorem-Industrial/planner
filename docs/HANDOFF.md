@@ -23,3 +23,8 @@ See the chat for the exact commands: pull dev, `scripts/apply-migrations.sh` (ap
 
 ## Found while working
 - The mobile floating + button and the All Tasks add field overlap in purpose; fine for now, could drop one later.
+
+## 2026-11-29 (later): slot codes hidden
+- A1/B6/C-style position codes are internal only: never shown on the board, cards, calendar, picker or messages. Section names instead: Top Priorities (Professional | Personal), Connections and Focus Areas, Everything Else. Status board and calendar still show the tier letter (A/B/C) where there's no section around the card.
+- Connections is one column on top; Focus Areas below as three columns (one per area, ranked across then down, same order as before).
+- The board check sits right under Top Priorities.
