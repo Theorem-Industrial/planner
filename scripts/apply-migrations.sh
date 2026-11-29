@@ -10,6 +10,10 @@ cd "$(dirname "$0")/../apps/web"
 
 echo "Pending migrations on the remote 'planner' database:"
 pnpm exec wrangler d1 migrations list planner --remote
-read -r -p "Apply them to the REMOTE planner database now? [y/N] " yn
+if [ "${PLANNER_ASSUME_YES:-}" = "1" ]; then
+  yn=y   # GitHub Actions deploy (.github/workflows/deploy.yml) answers for Nick
+else
+  read -r -p "Apply them to the REMOTE planner database now? [y/N] " yn
+fi
 [ "$yn" = "y" ] || { echo "Not applied."; exit 0; }
 pnpm exec wrangler d1 migrations apply planner --remote

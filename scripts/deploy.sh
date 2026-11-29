@@ -19,6 +19,10 @@ fi
 pnpm cf:build
 pnpm exec wrangler deploy --dry-run --outdir .open-next/dry   # prints Total Upload / gzip size, deploys nothing
 du -sh .open-next/dry/*.js 2>/dev/null || true
-read -r -p "Deploy Worker 'planner' to planner.theoremindustrial.com now? [y/N] " yn
+if [ "${PLANNER_ASSUME_YES:-}" = "1" ]; then
+  yn=y   # GitHub Actions deploy (.github/workflows/deploy.yml) answers for Nick
+else
+  read -r -p "Deploy Worker 'planner' to planner.theoremindustrial.com now? [y/N] " yn
+fi
 [ "$yn" = "y" ] || { echo "Not deployed."; exit 0; }
 pnpm exec wrangler deploy
