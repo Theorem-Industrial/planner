@@ -1,0 +1,41 @@
+# Deploy the planner whenever dev changes: checks, then D1 migrations, then the Worker.
+# Needs one repo secret: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit + D1: Edit on the
+# Theorem Industrial account). The account id is pinned in apps/web/wrangler.jsonc.
+name: Deploy planner
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-planner
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: d53a94719014a04412665c63ad46cbff
+      PLANNER_ASSUME_YES: "1"
+    steps:
+      - name: Stop if the Cloudflare token is missing
+        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "Add the CLOUDFLARE_API_TOKEN repo secret first."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Checks
+        run: pnpm lint && pnpm typecheck && pnpm test
+      - name: Apply D1 migrations
+        run: scripts/apply-migrations.sh
+      - name: Deploy Worker
+        run: scripts/deploy.sh
