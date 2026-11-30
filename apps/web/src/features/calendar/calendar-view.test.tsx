@@ -71,6 +71,20 @@ describe("CalendarView", () => {
     expect(chips).toEqual(["A1 Deck, Truda", "B8 Focus, Truda", "C Loose, Truda"]); // B8 = top of focus area 3
   });
 
+  it("draws a line after the last A or B item of a day, and none when a day has only one kind", async () => {
+    await add("Loose", "2026-11-11");
+    await add("Deck", "2026-11-11", { slot: "A1" });
+    await add("Focus", "2026-11-11", { slot: "B8" });
+    await add("Only C", "2026-11-12");
+    await view();
+    const wed = day("Wed Nov 11");
+    const order = Array.from(wed.querySelectorAll("ul > li")).map((li) =>
+      li.getAttribute("data-testid") === "ab-divider" ? "---" : li.textContent?.includes("Loose") ? "C" : li.textContent?.includes("Deck") ? "A" : "B",
+    );
+    expect(order).toEqual(["A", "B", "---", "C"]);
+    expect(within(day("Thu Nov 12")).queryByTestId("ab-divider")).not.toBeInTheDocument();
+  });
+
   it("each chip has the same status colour as its card on Weekly Focus", async () => {
     const r = await add("Behind one", "2026-11-11");
     await store.updateItem(r.id, { stage: "behind" });

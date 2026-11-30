@@ -54,6 +54,25 @@ const MONTH_CHIPS = 3;
 
 const chipId = (id: string) => `cal:${id}`;
 
+/**
+ * A day's items with a line after the last A or B item (Nick, 2026-11-29), so the
+ * important ones stand apart from Everything Else. No line when a day has only one kind.
+ */
+function withDivider(list: readonly Item[], render: (item: Item) => ReactNode): ReactNode[] {
+  const lastAB = list.reduce((at, it, i) => (it.code !== null ? i : at), -1);
+  const hasC = list.some((it) => it.code === null);
+  const out: ReactNode[] = [];
+  list.forEach((it, i) => {
+    out.push(render(it));
+    if (i === lastAB && hasC) {
+      out.push(
+        <li key="ab-divider" role="presentation" aria-hidden="true" data-testid="ab-divider" className="my-1 h-0.5 rounded-full bg-ink/30" />,
+      );
+    }
+  });
+  return out;
+}
+
 /** Calendar (DIRECTIVES §3b): month, week and day views of items with a due date. */
 export function CalendarView({
   items: initialItems,
@@ -154,7 +173,7 @@ export function CalendarView({
                       {WEEKDAYS[i]} <span className="text-ink-muted">{shortDay(date)}</span>
                       {date === today && <span className="ml-auto text-xs font-semibold text-accent">Today</span>}
                     </button>
-                    <ul className="flex flex-col gap-1">{itemsOn(shown, date).map((it) => chip(it, false))}</ul>
+                    <ul className="flex flex-col gap-1">{withDivider(itemsOn(shown, date), (it) => chip(it, false))}</ul>
                   </li>
                 ))}
               </ol>
@@ -174,7 +193,7 @@ export function CalendarView({
                 {list.length === 0 ? (
                   <p className="text-sm text-ink-muted">Nothing due this day.</p>
                 ) : (
-                  <ul className="flex flex-col gap-2">{list.map((it) => chip(it, true))}</ul>
+                  <ul className="flex flex-col gap-2">{withDivider(list, (it) => chip(it, true))}</ul>
                 )}
               </section>
             );
@@ -290,7 +309,7 @@ function MonthGrid({
                   </span>
                 </button>
                 <ul className="hidden flex-col gap-1 md:flex">
-                  {day.slice(0, MONTH_CHIPS).map((it) => (
+                  {withDivider(day.slice(0, MONTH_CHIPS), (it) => (
                     <li key={it.id}>
                       <Chip item={it} full={false} onOpen={onOpen} />
                     </li>
