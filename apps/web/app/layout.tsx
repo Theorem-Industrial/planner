@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Planner",
   description: "Weekly planner: A/B/C priorities, weekly signal, OKRs and calendar.",
-  icons: { icon: "/icons/icon-64.png", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: "/icons/icon-64-v2.png", apple: "/icons/apple-touch-icon-v2.png" },
   appleWebApp: { capable: true, title: "Planner", statusBarStyle: "default" },
 };
 
