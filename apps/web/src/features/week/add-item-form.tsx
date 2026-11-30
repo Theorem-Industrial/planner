@@ -142,7 +142,7 @@ export function AddItemForm({
           <label className={LABEL}>
             Where
             <select className={FIELD} value={where} onChange={(e) => setWhere(e.target.value as NewTaskWhere)}>
-              <option value="backlog">Backlog (no week)</option>
+              <option value="backlog">Everything Else (joins Weekly Focus)</option>
               <option value="week">This week (Everything Else)</option>
             </select>
           </label>

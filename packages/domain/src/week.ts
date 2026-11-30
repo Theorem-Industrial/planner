@@ -92,9 +92,10 @@ export function previousWeek(weeks: readonly Week[], sunday: string): Week | nul
  * Create the week starting `sunday`, carrying over from the latest earlier week.
  * If the week already exists, nothing changes (`created: false`).
  *
- * Only open items that still hold a slot are carried. An open item whose org no
- * longer fits its A slot is carried as a C item (no slot, `carried_from` set); its
- * old row is left as it was.
+ * Every OPEN item of that week is carried (Nick, 2026-11-29: everything should be on
+ * Weekly Focus). A slotted item keeps its slot; an open item whose org no longer fits
+ * its A slot, and every C item, is carried as C (C keeps its order). Old rows are left
+ * as they were.
  */
 export function startWeek(
   prev: PlannerState,
@@ -125,14 +126,15 @@ export function startWeek(
   if (source) {
     const slotState = { start_date: source.start_date, assignments: assignmentsOf(prev), items: prev.items };
     for (const old of prev.items) {
-      if (old.week_id !== source.id || old.code === null || old.status !== "open") continue;
-      const fits = checkSlot(slotState, old.code, old.id) === null;
+      if (old.week_id !== source.id || old.status !== "open") continue;
+      const fits = old.code !== null && checkSlot(slotState, old.code, old.id) === null;
       const row: Item = {
         ...old,
         id: ctx.newId(),
         week_id: week.id,
         ...placement(fits ? old.code : null),
-        priority: fits ? priorityFor(old.code) : "C",
+        ...(old.code === null ? { rank: old.rank } : {}),
+        priority: fits && old.code ? priorityFor(old.code) : "C",
         carried_from: old.id,
         carried_weeks: old.carried_weeks + 1,
         status: "open",
