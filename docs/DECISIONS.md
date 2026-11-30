@@ -137,3 +137,7 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 - Two new statuses, Behind and Blocked (migration 0005 swaps the `stage` column to widen its CHECK). Status board has 7 columns.
 - Cards are tinted by status with Apple system colours: To do white, Scheduled purple, Delegated light blue (cyan), In Progress yellow, Behind orange, Blocked red, Done green (tokens `--color-tone-*`, dark-mode variants).
 - Each focus area is its own lane of three (b_focus1 = B6 B9 B12, b_focus2 = B7 B10 B13, b_focus3 = B8 B11 B14; migration 0006, file store upgrades on read). A move in one area never reshuffles the others. New focus cards go to the emptiest area (fills across first, as before).
+
+## 2026-11-29 — Delegated needs no name; Everything Else by due date (Nick)
+- Delegated is just a status now: no name prompt anywhere (card dropdown, status board drag). `delegated_to` stays optional in the Edit panel.
+- Everything Else (C) lists soonest due date first, undated last; same-day items keep their manual order. A card pushed out of Top Priorities lands by its date, not at the very top.

@@ -327,7 +327,7 @@ function EmptyHint({ column }: { column: BoardColumn }) {
   const text: Record<BoardColumn, string> = {
     todo: "New items land here.",
     scheduled: "Drop a card here and pick a date.",
-    delegated: "Drop a card here and say who has it.",
+    delegated: "Drop what someone else is handling.",
     in_progress: "Drop what you are working on now.",
     behind: "Drop what is slipping.",
     blocked: "Drop what is stuck.",
@@ -505,7 +505,6 @@ function StatusCard({
             locked={locked}
             showStatus={false}
             onPatch={onPatch}
-            onNeedDelegate={onEdit}
             onMessage={onMessage}
           />
         </div>

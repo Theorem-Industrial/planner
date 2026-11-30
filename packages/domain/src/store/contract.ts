@@ -798,10 +798,10 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect((await store.getItem(a.id))!.stage).toBe("scheduled");
       });
 
-      it("Delegated needs a name: refused without one, stored with one", async () => {
+      it("Delegated works without a name; a name given is trimmed and stored", async () => {
         const a = await inWeek("books");
-        expect(errorOf(await store.moveItem(W1, a.id, { stage: "delegated" })).code).toBe("needs_delegate");
-        expect(errorOf(await store.moveItem(W1, a.id, { stage: "delegated", delegated_to: "   " })).code).toBe("needs_delegate");
+        value(await store.moveItem(W1, a.id, { stage: "delegated" }));
+        expect(await store.getItem(a.id)).toMatchObject({ stage: "delegated", delegated_to: null });
         value(await store.moveItem(W1, a.id, { stage: "delegated", delegated_to: " Sam " }));
         expect(await store.getItem(a.id)).toMatchObject({ stage: "delegated", delegated_to: "Sam" });
       });
@@ -842,7 +842,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
 
       it("updateItem changes stage and delegate with the same rules", async () => {
         const a = await mk("loose");
-        expect(errorOf(await store.updateItem(a.id, { stage: "delegated" })).code).toBe("needs_delegate");
+        value(await store.updateItem(a.id, { stage: "delegated" })); // no name needed
         value(await store.updateItem(a.id, { stage: "delegated", delegated_to: "Pat" }));
         expect(await store.getItem(a.id)).toMatchObject({ stage: "delegated", delegated_to: "Pat" });
         expect(errorOf(await store.updateItem(a.id, { stage: "nope" as never })).code).toBe("invalid");

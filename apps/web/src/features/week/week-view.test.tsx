@@ -813,4 +813,34 @@ describe("WeekView editing right on a card", () => {
     await waitFor(() => expect(card().className).toContain("bg-tone-red"));
     expect((await store.listItems()).find((i) => i.title === "slipping")!.stage).toBe("blocked");
   });
+
+  it("Delegated just turns the card light blue: no Edit panel, no name needed", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      await s.createItem({ title: "hand off", org: "truda", sunday: SUNDAY });
+    });
+    const onUpdateItem = vi.fn(async (id: string, patch: object) => {
+      const r = await store.updateItem(id, patch);
+      return r.ok ? { ok: true as const, item: r.value, events: [] } : { ok: false as const, message: "nope" };
+    });
+    render(<WeekView {...await props()} onUpdateItem={onUpdateItem} />);
+    await user.selectOptions(screen.getByLabelText("Status of hand off"), "delegated");
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "C: hand off" }).className).toContain("bg-tone-lightblue"));
+    expect(screen.queryByRole("dialog", { name: "Item details" })).not.toBeInTheDocument();
+    expect((await store.listItems()).find((i) => i.title === "hand off")!.stage).toBe("delegated");
+  });
+});
+
+describe("WeekView Everything Else order", () => {
+  it("sorts by due date, soonest first, undated last; same day keeps the manual order", async () => {
+    const { props } = await setup(async (s) => {
+      for (const [title, due] of [["later", "2026-11-20"], ["undated", null], ["soon", "2026-11-10"], ["also soon", "2026-11-10"], ["middle", "2026-11-12"]] as const) {
+        await s.createItem({ title, org: "truda", sunday: SUNDAY, due_date: due });
+      }
+    });
+    render(<WeekView {...await props()} />);
+    const c = screen.getByRole("region", { name: "Everything Else" });
+    const order = within(c).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
+    expect(order).toEqual(["C: soon", "C: also soon", "C: middle", "C: later", "C: undated"]);
+  });
 });

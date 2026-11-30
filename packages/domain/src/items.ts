@@ -174,8 +174,9 @@ export type StageChange = {
 };
 
 /**
- * Move an item to a board stage. Scheduled needs a due date (given here or already set);
- * Delegated needs someone to delegate to. A done item moved to a stage is reopened.
+ * Move an item to a board stage. Scheduled needs a due date (given here or already set).
+ * Delegated does not need a name (Nick, 2026-11-29); `delegated_to` stays optional.
+ * A done item moved to a stage is reopened.
  * Leaving Delegated keeps `delegated_to` as a note of who had it unless it is cleared
  * explicitly. A later due date still counts as a move (`move_count`).
  */
@@ -189,7 +190,6 @@ export function setStage(item: Item, change: StageChange, ctx: DomainContext): R
   if (change.due_date !== undefined) step(setDueDate(next, change.due_date, ctx));
   const delegate = change.delegated_to === undefined ? next.delegated_to : change.delegated_to?.trim() || null;
   if (change.stage === "scheduled" && next.due_date === null) return err({ code: "needs_due_date", id: item.id });
-  if (change.stage === "delegated" && delegate === null) return err({ code: "needs_delegate", id: item.id });
   if (next.status === "done") step(setStatus(next, "open", ctx));
   if (delegate !== next.delegated_to) next = { ...next, delegated_to: delegate, updated_at: ctx.now };
   if (next.stage !== change.stage) {
