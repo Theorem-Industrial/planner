@@ -39,7 +39,7 @@ describe("calendar model", () => {
   });
 
   it("reorders within a day through the board's rank: B9 onto B8 becomes B8", () => {
-    const rows = [row("b8", { code: "B8", lane: "b_focus", rank: 3 }), row("b9", { code: "B9", lane: "b_focus", rank: 4 })];
+    const rows = [row("b8", { code: "B8", lane: "b_focus3", rank: 1 }), row("b9", { code: "B9", lane: "b_focus1", rank: 2 })];
     expect(planCalendarDrop(rows, weeks, "b9", "b8", TODAY)).toEqual({ ok: true, sunday: "2026-11-08", move: { to: "B8" } });
   });
 

@@ -93,10 +93,10 @@ describe("D1 schema (migrations/)", () => {
     await store.moveItem("2026-11-08", b.value.id, { to: "B6" }); // b goes above a
     const rows = await d1.db.prepare("SELECT title, lane, rank FROM items ORDER BY title").all<{ title: string; lane: string; rank: number }>();
     expect(rows.results).toEqual([
-      { title: "a", lane: "b_focus", rank: 2 },
-      { title: "b", lane: "b_focus", rank: 1 },
+      { title: "a", lane: "b_focus1", rank: 2 },
+      { title: "b", lane: "b_focus1", rank: 1 },
     ]);
-    expect((await store.getItem(a.value.id))!.code).toBe("B7");
+    expect((await store.getItem(a.value.id))!.code).toBe("B9");
     expect((await store.getItem(b.value.id))!.code).toBe("B6");
   });
 

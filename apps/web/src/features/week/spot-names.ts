@@ -6,7 +6,9 @@ export const LANE_NAME: Record<Lane, string> = {
   a_pro: "Professional Top Priorities",
   a_personal: "Personal Top Priorities",
   b_conn: "Connections",
-  b_focus: "Focus Areas",
+  b_focus1: "Focus Area 1",
+  b_focus2: "Focus Area 2",
+  b_focus3: "Focus Area 3",
 };
 
 /** The user-facing name of the section a slot sits in. */

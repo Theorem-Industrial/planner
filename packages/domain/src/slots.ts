@@ -70,6 +70,7 @@ export function focusAreaFor(slot: Slot): FocusAreaPosition | null {
 
 /** The three B slots in focus area 1–3: that grid column, top to bottom (area 1: B6, B9, B12). */
 export function slotsForFocusArea(position: FocusAreaPosition): FocusSlot[] {
+  // Same as the lane b_focus{position}: each area is a column of the grid, top to bottom.
   return [0, 1, 2].map((row) => FOCUS_SLOTS[row * FOCUS_GRID_COLUMNS + position - 1]!);
 }
 

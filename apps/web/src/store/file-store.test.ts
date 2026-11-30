@@ -66,7 +66,7 @@ describe("file store persistence", () => {
     if (!made.ok) throw new Error("setup");
     await s.moveItem("2026-11-08", made.value.id, { to: "B9" });
     const onDisk = JSON.parse(readFileSync(file, "utf8")) as { items: Array<Record<string, unknown>> };
-    expect(onDisk.items[0]).toMatchObject({ lane: "b_focus", rank: 1 });
+    expect(onDisk.items[0]).toMatchObject({ lane: "b_focus1", rank: 1 });
     expect(onDisk.items[0]).not.toHaveProperty("code");
     // Reading it back derives the label from lane and rank.
     expect((await createFileStore({ file }).getItem(made.value.id))!.code).toBe("B6");
@@ -83,7 +83,7 @@ describe("file store persistence", () => {
     const week = { id: "w1", start_date: "2026-11-08", end_date: "2026-11-14", focus_areas: [] };
     writeFileSync(file, JSON.stringify({ version: 3, counter: 1, items: [item], weeks: [week], events: [] }));
     const store = createFileStore({ file });
-    expect(await store.getItem("i1")).toMatchObject({ code: "B9", lane: "b_focus", rank: 4, category: null });
+    expect(await store.getItem("i1")).toMatchObject({ code: "B9", lane: "b_focus1", rank: 2, category: null });
     // The next write upgrades the file to version 4.
     await store.createItem({ title: "New", org: "truda" });
     expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(4);
@@ -148,5 +148,31 @@ describe("getStore", () => {
         else process.env[k] = v;
       }
     }
+  });
+});
+
+describe("file store upgrades the old single focus lane", () => {
+  it("reads lane b_focus rank r as focus area (r-1)%3+1, row (r-1)/3+1, with the same label", async () => {
+    const file = freshFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const week = { id: "w1", start_date: "2026-11-08", end_date: "2026-11-14", focus_areas: [], created_at: "2026-11-08T00:00:00Z", updated_at: "2026-11-08T00:00:00Z" };
+    const base = { org: "truda", sub: "", notes: "", status: "open", priority: "B", due_date: null, move_count: 0, carried_from: null, carried_weeks: 0, completed_at: null, week_id: "w1", category: null, key_result_id: null, stage: "todo", delegated_to: null, created_at: "2026-11-08T00:00:00Z", updated_at: "2026-11-08T00:00:00Z" };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: 4,
+        counter: 3,
+        weeks: [week],
+        events: [],
+        categories: null,
+        items: [
+          { ...base, id: "i1", title: "was B7", lane: "b_focus", rank: 2 },
+          { ...base, id: "i2", title: "was B12", lane: "b_focus", rank: 7 },
+        ],
+      }),
+    );
+    const store = createFileStore({ file });
+    expect(await store.getItem("i1")).toMatchObject({ code: "B7", lane: "b_focus2", rank: 1 });
+    expect(await store.getItem("i2")).toMatchObject({ code: "B12", lane: "b_focus1", rank: 3 });
   });
 });

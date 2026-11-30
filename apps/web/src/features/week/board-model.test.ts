@@ -82,7 +82,7 @@ describe("capacity", () => {
     expect(freeSlots(rows, "a_pro", "a1")).toEqual(["A1"]);
     expect(freeSlots(rows, "a_personal")).toEqual(["A3", "A4"]);
     expect(freeSlots(rows, "b_conn")).toEqual(["B2", "B3", "B4", "B5"]);
-    expect(freeSlots(rows, "b_focus")).toHaveLength(9);
+    for (const lane of ["b_focus1", "b_focus2", "b_focus3"] as const) expect(freeSlots(rows, lane)).toHaveLength(3);
     expect(columnUsage(rows, "A")).toEqual({ used: 2, capacity: 4 });
     expect(columnUsage(rows, "B")).toEqual({ used: 1, capacity: 14 });
   });
@@ -129,8 +129,8 @@ describe("planDrop on a position", () => {
   it("a full Top Priorities lane takes the drop (its last card goes to C); a full B lane blocks, with the reason", () => {
     expect(planDrop(rows, "c1", slot("A1"))).toEqual({ ok: true, move: { to: "A1" } }); // A1–A2 hold a1 and a2
     const full = [...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("out", null)];
-    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("Focus Areas: all 9 spots are taken") });
-    expect(planDrop(full, "g8", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // its own lane can still reorder
+    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("Focus Area 1: all 3 spots are taken") });
+    expect(planDrop(full, "g6", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // B12 is in focus area 1: its own lane can still reorder
   });
 
   it("the business/personal rule blocks a wrong-kind drop on the lane", () => {

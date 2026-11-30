@@ -132,3 +132,8 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 - A move into a full Top Priorities lane (A1–A2 or A3–A4) no longer refuses: the item takes the spot and the lane's last item drops to the TOP of C. Applies to drag, the priority picker, and Add item. Full B lanes still refuse. Rule lives in `moveItem` (packages/domain/src/week.ts).
 - Cards edit status, due date, category (org) and subcategory in place (InlineFields). Scheduled without a date asks for one; Delegated without a name opens Edit. A Top Priorities card only offers categories its spot allows.
 - Focus Areas are three separate boxes (one column each); the "Not allowed here" drag note no longer pushes cards down (that shifting caused the jumping).
+
+## 2026-11-29 — Behind/Blocked, status colours, independent focus areas (Nick)
+- Two new statuses, Behind and Blocked (migration 0005 swaps the `stage` column to widen its CHECK). Status board has 7 columns.
+- Cards are tinted by status with Apple system colours: To do white, Scheduled purple, Delegated light blue (cyan), In Progress yellow, Behind orange, Blocked red, Done green (tokens `--color-tone-*`, dark-mode variants).
+- Each focus area is its own lane of three (b_focus1 = B6 B9 B12, b_focus2 = B7 B10 B13, b_focus3 = B8 B11 B14; migration 0006, file store upgrades on read). A move in one area never reshuffles the others. New focus cards go to the emptiest area (fills across first, as before).

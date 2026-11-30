@@ -87,9 +87,9 @@ describe("item rows", () => {
     const { items } = mapLegacyFile(sample(), NOW);
     const pm = byTitle(items, "Hire PM");
     expect(pm.map((r) => [r.week_start, r.lane, r.rank, r.priority])).toEqual([
-      ["2026-11-01", "b_focus", 1, "B"], // old B1 → B6, first cell of the grid
-      ["2026-11-08", "b_focus", 4, "B"], // old B4 → B9, row 2 first cell
-      ["2026-11-15", "b_focus", 9, "B"], // old B9 → B14
+      ["2026-11-01", "b_focus1", 1, "B"], // old B1 → B6, top of focus area 1
+      ["2026-11-08", "b_focus1", 2, "B"], // old B4 → B9, focus area 1 second spot
+      ["2026-11-15", "b_focus3", 3, "B"], // old B9 → B14, focus area 3 last spot
     ]);
     const a = byTitle(items, "Dentist")[0]!;
     expect([a.lane, a.rank, a.priority]).toEqual(["a_personal", 1, "A"]);

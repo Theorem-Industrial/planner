@@ -48,7 +48,21 @@ export class StoreFileError extends Error {
 }
 
 // On disk an item has no `code` (it is derived from lane and rank); a version 3 file still has one.
-const fileItemSchema = itemSchema.omit({ code: true }).extend({ code: slotSchema.nullable().optional() });
+const fileItemSchema = z.preprocess(
+  upgradeFocusLane,
+  itemSchema.omit({ code: true }).extend({ code: slotSchema.nullable().optional() }),
+);
+
+/**
+ * Before 2026-11-29 the focus grid was one lane `b_focus` ranked row-major (1–9). It is now three
+ * lanes of three (b_focus1–3, one per focus area). Rank r sat in area (r-1)%3+1, row (r-1)/3+1.
+ */
+function upgradeFocusLane(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const row = raw as { lane?: unknown; rank?: unknown };
+  if (row.lane !== "b_focus" || typeof row.rank !== "number") return raw;
+  return { ...row, lane: `b_focus${((row.rank - 1) % 3) + 1}`, rank: Math.floor((row.rank - 1) / 3) + 1 };
+}
 
 const fileSchema = z.object({
   version: z.number().int(),

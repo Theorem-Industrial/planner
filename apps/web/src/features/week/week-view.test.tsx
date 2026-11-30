@@ -9,6 +9,7 @@ import type { WeekActionOutcome } from "./actions";
 import { describeError } from "./messages";
 import { DEFAULT_CATEGORIES } from "@planner/domain/categories";
 import { BOARD_SENSOR_OPTIONS } from "./board";
+import { LANE_SLOTS, nextFocusLane } from "@planner/domain/lanes";
 import { WeekView, type WeekViewProps } from "./week-view";
 
 vi.mock("./actions", () => ({
@@ -99,9 +100,17 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
         sunday: SUNDAY,
       });
       if (!created.ok) return { ok: false, message: describeError(created.error) } as const;
-      const lastOf = { b_conn: "B5", b_focus: "B14" } as const;
+      // Mirrors addItemAction: focus cards go to the emptiest focus area.
+      const focus = nextFocusLane(await store.listItems({ week_id: created.value.week_id ?? "" }));
       const target: Slot | null =
-        input.slot ?? (input.lane === "a" ? (input.org === "personal" ? "A4" : "A2") : input.lane ? lastOf[input.lane] : null);
+        input.slot ??
+        (input.lane === "a"
+          ? input.org === "personal" ? "A4" : "A2"
+          : input.lane === "b_conn"
+            ? "B5"
+            : input.lane === "b_focus" && focus
+              ? LANE_SLOTS[focus].at(-1)!
+              : null);
       if (target) {
         const placed = await store.moveItem(SUNDAY, created.value.id, { to: target });
         if (!placed.ok) {
@@ -287,7 +296,7 @@ describe("WeekView positions", () => {
     expect((await store.getWeek(SUNDAY))?.assignments.map((a) => a.slot)).toEqual(["A2", "A1"]);
   });
 
-  it("moving the card labelled B9 above the one labelled B8 renumbers both labels on the board", async () => {
+  it("moving the card labelled B9 above the one labelled B6 swaps them inside focus area 1; other areas don't move", async () => {
     const user = userEvent.setup();
     const { props, store } = await setup(async (s) => {
       for (const [slot, title] of [["B6", "b6"], ["B7", "b7"], ["B8", "b8"], ["B9", "b9"]] as const) {
@@ -299,14 +308,14 @@ describe("WeekView positions", () => {
     expect(card("B9: b9")).toBeInTheDocument();
     screen.getByRole("button", { name: "Pick up b9 from B9" }).focus();
     await user.keyboard(" ");
-    await user.keyboard("{ArrowUp}"); // B9 → B8
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}"); // keyboard order is B6 B7 B8 B9: three up is B6
     await user.keyboard(" ");
-    expect(await screen.findByRole("listitem", { name: "B8: b9" })).toBeInTheDocument();
-    expect(card("B9: b8")).toBeInTheDocument();
-    expect(card("B6: b6")).toBeInTheDocument();
+    expect(await screen.findByRole("listitem", { name: "B6: b9" })).toBeInTheDocument();
+    expect(card("B9: b6")).toBeInTheDocument();
     expect(card("B7: b7")).toBeInTheDocument();
+    expect(card("B8: b8")).toBeInTheDocument();
     const labels = Object.fromEntries((await store.listItems()).filter((i) => i.code).map((i) => [i.title, i.code]));
-    expect(labels).toMatchObject({ b6: "B6", b7: "B7", b9: "B8", b8: "B9" });
+    expect(labels).toMatchObject({ b9: "B6", b6: "B9", b7: "B7", b8: "B8" });
   });
 
   it("reordering onto a taken position in the same lane renumbers: both labels change, nothing falls to C", async () => {
@@ -781,5 +790,27 @@ describe("WeekView editing right on a card", () => {
     render(<WeekView {...await props()} />);
     const options = within(screen.getByLabelText("Category of biz")).getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual(["Truda", "Theorem", "Arena"]);
+  });
+
+  it("colours each card by its status, Behind and Blocked included", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      await s.createItem({ title: "slipping", org: "truda", sunday: SUNDAY });
+    });
+    const onUpdateItem = vi.fn(async (id: string, patch: object) => {
+      const r = await store.updateItem(id, patch);
+      return r.ok ? { ok: true as const, item: r.value, events: [] } : { ok: false as const, message: "nope" };
+    });
+    render(<WeekView {...await props()} onUpdateItem={onUpdateItem} />);
+    const card = () => screen.getByRole("listitem", { name: "C: slipping" });
+    expect(card()).toHaveAttribute("data-tone", "todo");
+    const options = within(screen.getByLabelText("Status of slipping")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["To do", "Scheduled", "Delegated", "In Progress", "Behind", "Blocked", "Done"]);
+    await user.selectOptions(screen.getByLabelText("Status of slipping"), "behind");
+    await waitFor(() => expect(card()).toHaveAttribute("data-tone", "behind"));
+    expect(card().className).toContain("bg-tone-orange");
+    await user.selectOptions(screen.getByLabelText("Status of slipping"), "blocked");
+    await waitFor(() => expect(card().className).toContain("bg-tone-red"));
+    expect((await store.listItems()).find((i) => i.title === "slipping")!.stage).toBe("blocked");
   });
 });

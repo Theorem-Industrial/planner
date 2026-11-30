@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isoDate } from "@planner/domain/dates";
-import { aLaneFor, LANE_SLOTS } from "@planner/domain/lanes";
+import { aLaneFor, LANE_SLOTS, nextFocusLane } from "@planner/domain/lanes";
 import { orgKind } from "@planner/domain/orgs";
 import type { PlannerStore } from "@planner/domain/store/planner-store";
 import {
@@ -133,7 +133,16 @@ export async function addItemAction(input: unknown): Promise<WeekActionOutcome> 
     sunday: p.data.sunday,
   });
   if (!created.ok) return fail(describeError(created.error));
-  const target = p.data.slot ?? (p.data.lane ? appendSlot(p.data.lane, p.data.org) : null);
+  let target = p.data.slot ?? (p.data.lane && p.data.lane !== "b_focus" ? appendSlot(p.data.lane, p.data.org) : null);
+  if (!target && p.data.lane === "b_focus") {
+    // Any focus area: the one with the fewest cards (fills across B6, B7, B8, then B9 …).
+    const lane = nextFocusLane(await store.listItems({ week_id: created.value.week_id ?? "" }));
+    if (!lane) {
+      await store.deleteItem(created.value.id);
+      return fail("No room in Focus Areas: every spot is taken. Move one out first.");
+    }
+    target = LANE_SLOTS[lane].at(-1)!;
+  }
   if (target) {
     const placed = await store.moveItem(p.data.sunday, created.value.id, { to: target });
     if (!placed.ok) {
@@ -145,7 +154,7 @@ export async function addItemAction(input: unknown): Promise<WeekActionOutcome> 
 }
 
 /** The last position of a lane: moving there appends, since a move clamps to the end of the lane. */
-function appendSlot(lane: "a" | "b_conn" | "b_focus", org: z.infer<typeof orgIdSchema>): Slot {
+function appendSlot(lane: "a" | "b_conn", org: z.infer<typeof orgIdSchema>): Slot {
   const target = lane === "a" ? aLaneFor(orgKind(org)) : lane;
   return LANE_SLOTS[target].at(-1)!;
 }

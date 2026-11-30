@@ -11,7 +11,7 @@ import { LANE_NAME, spotName } from "./spot-names";
  * of every card that shifts changes). A done row keeps its place in its lane (it
  * still counts as an A item for the weekly signal).
  */
-import { laneCapacity, laneOfSlot, LANE_SLOTS, aLaneFor } from "@planner/domain/lanes";
+import { laneCapacity, laneOfSlot, LANE_SLOTS, aLaneFor, nextFocusLane } from "@planner/domain/lanes";
 import { orgKind } from "@planner/domain/orgs";
 import { sortCRows } from "@planner/domain/items";
 import { requiredOrgKind } from "@planner/domain/slots";
@@ -20,7 +20,7 @@ import type { ItemMove } from "@planner/domain/week";
 
 export type ColumnId = "A" | "B" | "C" | "done";
 
-const COLUMN_LANE_LIST: Record<"A" | "B", readonly Lane[]> = { A: ["a_pro", "a_personal"], B: ["b_conn", "b_focus"] };
+const COLUMN_LANE_LIST: Record<"A" | "B", readonly Lane[]> = { A: ["a_pro", "a_personal"], B: ["b_conn", "b_focus1", "b_focus2", "b_focus3"] };
 
 export const COLUMN_LABEL: Record<ColumnId, string> = {
   A: "Top Priorities",
@@ -158,7 +158,9 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
   // Dropped on the A or B column itself: the first free position of a lane that suits the card.
   const inColumn = active.lane !== null && COLUMN_LANE_LIST[column].includes(active.lane);
   if (inColumn) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
-  const lanes: readonly Lane[] = column === "A" ? [aLaneFor(orgKind(active.org))] : COLUMN_LANE_LIST.B;
+  // B: connections first, then the focus area with the fewest cards (fills across: B6, B7, B8, B9 …).
+  const focus = nextFocusLane(rows, active.id);
+  const lanes: readonly Lane[] = column === "A" ? [aLaneFor(orgKind(active.org))] : focus ? ["b_conn", focus] : ["b_conn"];
   for (const lane of lanes) {
     const free = freeSlots(rows, lane, active.id);
     if (free.length > 0) return { ok: true, move: { to: free[0]!, ...reopen } };

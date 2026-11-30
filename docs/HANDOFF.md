@@ -33,3 +33,8 @@ See the chat for the exact commands: pull dev, `scripts/apply-migrations.sh` (ap
 - Focus Areas: three separate boxes; drag jitter fixed (blocked-drop note is overlaid now).
 - Every card edits status, due date, category and subcategory in place (priority plan and status board).
 - Full Top Priorities: the new item takes the spot, the last one drops to the top of Everything Else (toast says which).
+
+## 2026-11-29 (night)
+- Behind and Blocked statuses; cards coloured by status.
+- Focus areas no longer share one ranking: each is its own list of three.
+- Migrations 0005 and 0006 run automatically in the deploy workflow (before the Worker deploy). Expect a minute of errors between the two steps on deploy day.

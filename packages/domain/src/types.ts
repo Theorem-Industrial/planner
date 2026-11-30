@@ -37,7 +37,8 @@ export type ItemStatus = z.infer<typeof itemStatusSchema>;
  * Done column whatever its stage; a dropped one is off the board. Scheduled needs a due
  * date and Delegated needs `delegated_to`.
  */
-export const ITEM_STAGES = ["todo", "scheduled", "delegated", "in_progress"] as const;
+/** Behind and Blocked added 2026-11-29 (migration 0005). */
+export const ITEM_STAGES = ["todo", "scheduled", "delegated", "in_progress", "behind", "blocked"] as const;
 export const itemStageSchema = z.enum(ITEM_STAGES);
 export type ItemStage = z.infer<typeof itemStageSchema>;
 
@@ -52,7 +53,8 @@ export const SLOTS = [...A_SLOTS, ...B_SLOTS] as const;
 
 export const slotSchema = z.enum(SLOTS);
 
-export const LANE_IDS = ["a_pro", "a_personal", "b_conn", "b_focus"] as const;
+/** b_focus1–3 replaced the single b_focus lane on 2026-11-29 (migration 0006): each focus area ranks on its own. */
+export const LANE_IDS = ["a_pro", "a_personal", "b_conn", "b_focus1", "b_focus2", "b_focus3"] as const;
 export const laneSchema = z.enum(LANE_IDS);
 export type Lane = z.infer<typeof laneSchema>;
 export type Slot = z.infer<typeof slotSchema>;
@@ -84,7 +86,7 @@ export const itemSchema = z.object({
    * `lane` and `rank` (see lanes.ts), never stored on its own. Priority follows it.
    */
   code: slotSchema.nullable(),
-  /** The ranked lane the item sits in (a_pro, a_personal, b_conn, b_focus), or null for C. */
+  /** The ranked lane the item sits in (a_pro, a_personal, b_conn, b_focus1–3), or null for C. */
   lane: laneSchema.nullable().default(null),
   /** The item this row was carried over from (the previous week's row), or null. */
   carried_from: idSchema.nullable(),

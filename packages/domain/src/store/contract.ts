@@ -362,39 +362,48 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         await expectDerived();
       });
 
-      it("moving the item labelled B9 above the item labelled B8 makes it B8 and the old B8 B9", async () => {
-        for (const [i, slot] of (["B6", "B7", "B8", "B9"] as const).entries()) await inWeek(`item ${i + 6}`, "truda", slot);
-        expect(await labels()).toEqual({ "item 6": "B6", "item 7": "B7", "item 8": "B8", "item 9": "B9" });
-        const b9 = (await store.listItems()).find((i) => i.title === "item 9")!;
-        value(await store.moveItem(W1, b9.id, { to: "B8" }));
-        expect(await labels()).toEqual({ "item 6": "B6", "item 7": "B7", "item 9": "B8", "item 8": "B9" });
+      it("moving the item labelled B3 above the one labelled B2 makes it B2 and the old B2 B3", async () => {
+        for (const [i, slot] of (["B1", "B2", "B3"] as const).entries()) await inWeek(`item ${i + 1}`, "truda", slot);
+        expect(await labels()).toEqual({ "item 1": "B1", "item 2": "B2", "item 3": "B3" });
+        const b3 = (await store.listItems()).find((i) => i.title === "item 3")!;
+        value(await store.moveItem(W1, b3.id, { to: "B2" }));
+        expect(await labels()).toEqual({ "item 1": "B1", "item 3": "B2", "item 2": "B3" });
         // The shifted item got an event too, so the history shows its label changing.
-        const old8 = (await store.listItems()).find((i) => i.title === "item 8")!;
-        expect((await store.listItemEvents(old8.id)).filter((e) => e.kind === "slot_changed").map((e) => [e.from, e.to])).toEqual([
-          [null, "B8"],
-          ["B8", "B9"],
+        const old2 = (await store.listItems()).find((i) => i.title === "item 2")!;
+        expect((await store.listItemEvents(old2.id)).filter((e) => e.kind === "slot_changed").map((e) => [e.from, e.to])).toEqual([
+          [null, "B2"],
+          ["B2", "B3"],
         ]);
         await expectDerived();
       });
 
       it("a longer move renumbers everything it passes, up and down", async () => {
         const ids: string[] = [];
-        for (const [i, slot] of (["B6", "B7", "B8", "B9", "B10"] as const).entries()) ids.push((await inWeek(`n${i + 1}`, "truda", slot)).id);
-        value(await store.moveItem(W1, ids[4]!, { to: "B7" })); // n5 up to the second place
-        expect(await labels()).toEqual({ n1: "B6", n5: "B7", n2: "B8", n3: "B9", n4: "B10" });
-        value(await store.moveItem(W1, ids[0]!, { to: "B10" })); // n1 down to the last place
-        expect(await labels()).toEqual({ n5: "B6", n2: "B7", n3: "B8", n4: "B9", n1: "B10" });
+        for (const [i, slot] of (["B1", "B2", "B3", "B4", "B5"] as const).entries()) ids.push((await inWeek(`n${i + 1}`, "truda", slot)).id);
+        value(await store.moveItem(W1, ids[4]!, { to: "B2" })); // n5 up to the second place
+        expect(await labels()).toEqual({ n1: "B1", n5: "B2", n2: "B3", n3: "B4", n4: "B5" });
+        value(await store.moveItem(W1, ids[0]!, { to: "B5" })); // n1 down to the last place
+        expect(await labels()).toEqual({ n5: "B1", n2: "B2", n3: "B3", n4: "B4", n1: "B5" });
         await expectDerived();
       });
 
-      it("the focus grid fills row-major: the first nine B items land on B6 B7 B8 / B9 B10 B11 / B12 B13 B14", async () => {
-        for (let n = 1; n <= 9; n++) {
-          const row = await inWeek(`g${n}`);
-          value(await store.moveItem(W1, row.id, { to: "B14" })); // "the end of the grid"
-        }
-        expect(await labels()).toEqual({
-          g1: "B6", g2: "B7", g3: "B8", g4: "B9", g5: "B10", g6: "B11", g7: "B12", g8: "B13", g9: "B14",
-        });
+      it("each focus area is its own list of three: B6 B9 B12, B7 B10 B13, B8 B11 B14", async () => {
+        const a1 = await inWeek("a1", "truda", "B6");
+        await inWeek("a2", "truda", "B9");
+        await inWeek("b1", "truda", "B7");
+        await inWeek("c1", "truda", "B8");
+        const fresh = await inWeek("fresh");
+        // Into the top of area 1: area 1 shifts down, areas 2 and 3 stay put.
+        value(await store.moveItem(W1, fresh.id, { to: "B6" }));
+        expect(await labels()).toEqual({ fresh: "B6", a1: "B9", a2: "B12", b1: "B7", c1: "B8" });
+        // Area 1 is full now; area 2 still takes cards.
+        const another = await inWeek("another");
+        expect(errorOf(await store.moveItem(W1, another.id, { to: "B12" }))).toEqual({ code: "lane_full", slot: "B12", lane: "b_focus1" });
+        value(await store.moveItem(W1, another.id, { to: "B13" }));
+        expect((await labels()).another).toBe("B10");
+        // Reordering inside area 1 leaves the others alone.
+        value(await store.moveItem(W1, a1.id, { to: "B6" }));
+        expect(await labels()).toEqual({ a1: "B6", fresh: "B9", a2: "B12", b1: "B7", another: "B10", c1: "B8" });
         await expectDerived();
       });
 
@@ -403,24 +412,24 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         const b = await inWeek("b", "truda", "B2");
         await inWeek("c", "truda", "B3");
         await inWeek("f", "truda", "B6");
-        value(await store.moveItem(W1, b.id, { to: "B6" })); // a connection goes to the top of the grid
-        expect(await labels()).toEqual({ a: "B1", c: "B2", b: "B6", f: "B7" });
+        value(await store.moveItem(W1, b.id, { to: "B6" })); // a connection goes to the top of focus area 1
+        expect(await labels()).toEqual({ a: "B1", c: "B2", b: "B6", f: "B9" });
         value(await store.moveItem(W1, a.id, { to: "C" }));
-        expect(await labels()).toEqual({ c: "B1", b: "B6", f: "B7" });
+        expect(await labels()).toEqual({ c: "B1", b: "B6", f: "B9" });
         await expectDerived();
       });
 
-      it("a full lane refuses an outside item and never pushes anything to C; reordering its own is fine", async () => {
-        const slots = ["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"] as const;
+      it("a full B lane refuses an outside item and never pushes anything to C; reordering its own is fine", async () => {
+        const slots = ["B1", "B2", "B3", "B4", "B5"] as const;
         const rows: Item[] = [];
         for (const [i, slot] of slots.entries()) rows.push(await inWeek(`f${i}`, "truda", slot));
         const outside = await inWeek("outside");
         const before = JSON.stringify(await store.listItems());
-        expect(errorOf(await store.moveItem(W1, outside.id, { to: "B6" }))).toEqual({ code: "lane_full", slot: "B6", lane: "b_focus" });
+        expect(errorOf(await store.moveItem(W1, outside.id, { to: "B1" }))).toEqual({ code: "lane_full", slot: "B1", lane: "b_conn" });
         expect(JSON.stringify(await store.listItems())).toBe(before);
-        value(await store.moveItem(W1, rows[8]!.id, { to: "B6" }));
-        expect((await labels()).f8).toBe("B6");
-        expect((await labels()).f0).toBe("B7");
+        value(await store.moveItem(W1, rows[4]!.id, { to: "B1" }));
+        expect((await labels()).f4).toBe("B1");
+        expect((await labels()).f0).toBe("B2");
         expect((await store.getItem(outside.id))!.code).toBeNull();
         await expectDerived();
       });
@@ -512,14 +521,14 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       });
 
       it("clearing or deleting an item leaves the other labels alone until the lane is reordered", async () => {
-        const first = await inWeek("first", "truda", "B6");
-        await inWeek("second", "truda", "B7");
-        value(await store.clearSlot(W1, "B6"));
+        const first = await inWeek("first", "truda", "B1");
+        await inWeek("second", "truda", "B2");
+        value(await store.clearSlot(W1, "B1"));
         expect((await store.getItem(first.id))!.code).toBeNull();
-        expect((await labels()).second).toBe("B7"); // assign/clear keep positions; a drag closes gaps
+        expect((await labels()).second).toBe("B2"); // assign/clear keep positions; a drag closes gaps
         const third = await inWeek("third");
-        value(await store.moveItem(W1, third.id, { to: "B14" }));
-        expect(await labels()).toEqual({ second: "B6", third: "B7" });
+        value(await store.moveItem(W1, third.id, { to: "B5" }));
+        expect(await labels()).toEqual({ second: "B1", third: "B2" });
         await expectDerived();
       });
 
@@ -527,7 +536,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         const a = await inWeek("carry me", "personal", "A3");
         const done = await inWeek("finished", "truda", "A1");
         const b1 = await inWeek("b one", "truda", "B6");
-        await inWeek("b two", "truda", "B7");
+        await inWeek("b two", "truda", "B9");
         value(await store.moveItem(W1, done.id, { done: true }));
         value(await store.startWeek(W2));
         const week1 = (await store.getWeek(W1))!.week.id;
@@ -543,7 +552,7 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         const week2Labels = Object.fromEntries(
           (await store.listItems({ week_id: (await store.getWeek(W2))!.week.id })).filter((i) => i.code).map((i) => [i.title, i.code]),
         );
-        expect(week2Labels).toMatchObject({ "b two": "B6", "b one": "B7" });
+        expect(week2Labels).toMatchObject({ "b two": "B6", "b one": "B9" });
         expect(errorOf(await store.moveItem(W2, a.id, { to: "A4" }))).toEqual({
           code: "item_in_other_week",
           item_id: a.id,
