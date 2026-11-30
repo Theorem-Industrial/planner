@@ -55,18 +55,18 @@ const MONTH_CHIPS = 3;
 const chipId = (id: string) => `cal:${id}`;
 
 /**
- * A day's items with a line after the last A or B item (Nick, 2026-11-29), so the
- * important ones stand apart from Everything Else. No line when a day has only one kind.
+ * A day's items with a line under the A items and a line under the B items (Nick, 2026-11-29),
+ * so each tier stands apart. A line only appears when something follows that tier.
  */
 function withDivider(list: readonly Item[], render: (item: Item) => ReactNode): ReactNode[] {
-  const lastAB = list.reduce((at, it, i) => (it.code !== null ? i : at), -1);
-  const hasC = list.some((it) => it.code === null);
+  const tier = (it: Item) => (it.code === null ? "C" : it.code.charAt(0));
   const out: ReactNode[] = [];
   list.forEach((it, i) => {
     out.push(render(it));
-    if (i === lastAB && hasC) {
+    const next = list[i + 1];
+    if (next && tier(it) !== "C" && tier(next) !== tier(it)) {
       out.push(
-        <li key="ab-divider" role="presentation" aria-hidden="true" data-testid="ab-divider" className="my-1 h-0.5 rounded-full bg-ink/30" />,
+        <li key={`divider-${tier(it)}`} role="presentation" aria-hidden="true" data-testid={`divider-${tier(it)}`} className="my-1 h-0.5 rounded-full bg-ink/30" />,
       );
     }
   });
