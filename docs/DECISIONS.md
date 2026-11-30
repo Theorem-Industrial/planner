@@ -154,3 +154,6 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 ## 2026-11-29 — Simpler "fill a spot" panel; Scheduled needs no date (Nick)
 - Tapping an empty spot opens one panel for every section: "Add something new" (title + category) or pick a task (search, tasks that fit the spot only, Everything Else first). No connection-specific form; spot names instead of codes.
 - No status needs anything extra any more: Scheduled works without a date (no date prompt, no jump to the date picker).
+
+## 2026-11-29 — Calendar: drag a card to another day (Nick)
+- In Month and Week views, dragging a card onto another day (its cell or one of its cards) sets the due date to that day (`plannedNewDate`, saved with updateItem). Dropping on a card of the same day still reorders. The A line is bold ink; the B line stays light.

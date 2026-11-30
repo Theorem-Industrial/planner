@@ -55,6 +55,20 @@ export function shift(mode: CalendarMode, anchor: IsoDate, dir: 1 | -1): IsoDate
   return `${String(ny).padStart(4, "0")}-${String(nm + 1).padStart(2, "0")}-01`;
 }
 
+/** Drop target id for a whole day in the calendar. */
+export const dayDropId = (date: IsoDate) => `day:${date}`;
+
+/**
+ * Dragging to another day changes the due date (Nick, 2026-11-29). Returns the new date when
+ * `activeId` lands on a day cell, or on a card due another day; null when it's a reorder or nothing.
+ */
+export function plannedNewDate(rows: readonly Item[], activeId: string, overId: string | null): IsoDate | null {
+  const active = rows.find((r) => r.id === activeId);
+  if (!active || !overId) return null;
+  const date = overId.startsWith("day:") ? overId.slice(4) : rows.find((r) => r.id === overId)?.due_date ?? null;
+  return date && date !== active.due_date ? date : null;
+}
+
 const tier = (i: Pick<Item, "code">) => (i.code === null ? "C" : i.code[0]!);
 
 export type CalendarDrop =

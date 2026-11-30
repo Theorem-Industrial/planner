@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item, Week } from "@planner/domain/types";
-import { calendarItems, itemsOn, monthGrid, planCalendarDrop, shift } from "./calendar-model";
+import { calendarItems, dayDropId, itemsOn, monthGrid, planCalendarDrop, plannedNewDate, shift } from "./calendar-model";
 
 const now = "2026-11-12T15:00:00.000Z";
 function row(id: string, extra: Partial<Item> = {}): Item {
@@ -57,5 +57,20 @@ describe("calendar model", () => {
     const o1 = row("o1", { week_id: "old" });
     const o2 = row("o2", { week_id: "old" });
     expect(planCalendarDrop([o1, o2], weeks, "o1", "o2", TODAY)).toMatchObject({ ok: false, message: expect.stringContaining("ended") });
+  });
+});
+
+describe("plannedNewDate (drag a card to another day)", () => {
+  const rows = [
+    { id: "a", code: null, due_date: "2026-11-11" },
+    { id: "b", code: "A1", due_date: "2026-11-13" },
+  ] as unknown as Item[];
+  it("a drop on another day's cell or card gives that day as the new due date", () => {
+    expect(plannedNewDate(rows, "a", dayDropId("2026-11-14"))).toBe("2026-11-14");
+    expect(plannedNewDate(rows, "a", "b")).toBe("2026-11-13");
+  });
+  it("a drop on its own day, or nowhere, changes nothing", () => {
+    expect(plannedNewDate(rows, "a", dayDropId("2026-11-11"))).toBeNull();
+    expect(plannedNewDate(rows, "a", null)).toBeNull();
   });
 });
