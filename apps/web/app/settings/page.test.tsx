@@ -6,7 +6,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { getStore } from "@/store";
 import SettingsPage from "./page";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/settings" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/settings", useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/features/settings/actions", () => ({ addCategoryAction: vi.fn(), renameCategoryAction: vi.fn(), retireCategoryAction: vi.fn() }));
 
 describe("Settings page", () => {

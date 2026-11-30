@@ -103,6 +103,12 @@ export function WeekView({
   const [week, setWeek] = useState(initialWeek);
   const [assignments, setAssignments] = useState(initialAssignments);
   const [rows, setRows] = useState(weekItems);
+  // A refresh from the server (e.g. after quick add) brings new rows in.
+  const [serverRows, setServerRows] = useState(weekItems);
+  if (serverRows !== weekItems) {
+    setServerRows(weekItems);
+    setRows(weekItems);
+  }
   const [unlocked, setUnlocked] = useState(false);
   /** Status board (default) or the priority plan (A/B/C positions and focus-area names). */
   const [view, setView] = useState<"status" | "plan">(initialView);

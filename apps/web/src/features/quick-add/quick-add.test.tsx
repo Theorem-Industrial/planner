@@ -5,7 +5,7 @@ import { defaultOrgForPath, QuickAdd } from "./quick-add";
 import type { QuickAddOutcome } from "./submit";
 
 vi.mock("./actions", () => ({ quickAddAction: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ refresh: () => {} }) }));
 
 const TODAY = "2026-11-12"; // a Thursday
 

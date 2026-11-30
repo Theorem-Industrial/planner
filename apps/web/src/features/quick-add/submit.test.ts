@@ -25,7 +25,9 @@ describe("submitQuickAdd", () => {
       title: "Call Sam",
       org: "arena",
       due_date: "2026-11-13",
+      sunday: "2026-11-08", // joins this week's Weekly Focus straight away
     });
+    expect(store.startWeek).toHaveBeenCalledWith("2026-11-08");
     expect(store.assignSlot).not.toHaveBeenCalled();
   });
 

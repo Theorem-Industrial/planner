@@ -30,19 +30,20 @@ export async function submitQuickAdd(
   const parsed = parseQuickAdd(input, today);
   if (parsed.errors.length > 0) return { ok: false, errors: parsed.errors };
 
+  // Everything open lives on this week's Weekly Focus, so a quick-added item joins it straight away.
+  const sunday = sundayOf(today);
+  const started = await store.startWeek(sunday); // no-op when the week exists
+  if (!started.ok) return { ok: false, errors: [], storeError: started.error };
   const created = await store.createItem({
     title: parsed.title,
     org: parsed.org ?? defaultOrg,
     due_date: parsed.due_date,
+    sunday,
   });
   if (!created.ok) return { ok: false, errors: [], storeError: created.error };
 
   if (parsed.slot) {
-    const sunday = sundayOf(today);
-    const started = await store.startWeek(sunday); // no-op when the week exists
-    const assigned = started.ok
-      ? await store.assignSlot(sunday, parsed.slot, created.value.id)
-      : started;
+    const assigned = await store.assignSlot(sunday, parsed.slot, created.value.id);
     if (!assigned.ok) {
       // Don't leave a half-created item behind when the slot is refused.
       await store.deleteItem(created.value.id);

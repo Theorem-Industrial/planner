@@ -3,8 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import type { CategoryDef } from "@planner/domain/categories";
 import { ORGS, type OrgId } from "@planner/domain/orgs";
-import { STAGE_LABEL } from "@planner/domain/stages";
-import { ITEM_STAGES, ITEM_STATUSES, type Item, type ItemEvent, type ItemStage, type ItemStatus } from "@planner/domain/types";
+import { BOARD_COLUMNS, STAGE_LABEL, type BoardColumn } from "@planner/domain/stages";
+import type { Item, ItemEvent } from "@planner/domain/types";
 import { Button, Chip, Sheet } from "@/ui";
 import { deleteItemAction, updateItemAction, type ItemActionOutcome, type ItemUpdateOutcome } from "./actions";
 import { describeEvent, shortDate } from "./history";
@@ -28,6 +28,9 @@ export type ItemDetailProps = {
 };
 
 export type KeyResultOption = { id: string; label: string };
+
+type StatusChoice = BoardColumn | "dropped";
+const choiceOf = (i: Pick<Item, "status" | "stage">): StatusChoice => (i.status === "open" ? i.stage : i.status);
 
 const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink";
 const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
@@ -53,13 +56,12 @@ export function ItemDetail({
   const [notes, setNotes] = useState(item.notes);
   const [org, setOrg] = useState<OrgId>(item.org);
   const [target, setTarget] = useState(item.due_date ?? "");
-  const [status, setStatus] = useState<ItemStatus>(item.status);
-  const [stage, setStage] = useState<ItemStage>(item.stage);
+  // One Status field (Nick, 2026-11-29): the board statuses plus Done, and Dropped for a dropped item.
+  const [state, setState] = useState<StatusChoice>(choiceOf(item));
   const [delegate, setDelegate] = useState(item.delegated_to ?? "");
   const [kr, setKr] = useState(item.key_result_id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
   const formId = useId();
 
   async function submit(e: FormEvent) {
@@ -71,13 +73,17 @@ export function ItemDetail({
     if (notes !== saved.notes) patch.notes = notes;
     if (org !== saved.org) patch.org = org;
     if ((target || null) !== saved.due_date) patch.due_date = target || null;
-    if (status !== saved.status) patch.status = status;
-    if (stage !== saved.stage) patch.stage = stage;
+    if (state !== choiceOf(saved)) {
+      if (state === "done" || state === "dropped") patch.status = state;
+      else {
+        if (saved.status !== "open") patch.status = "open";
+        patch.stage = state;
+      }
+    }
     if ((delegate.trim() || null) !== saved.delegated_to) patch.delegated_to = delegate.trim() || null;
     if ((kr || null) !== saved.key_result_id) patch.key_result_id = kr || null;
     setError(null);
-    setJustSaved(false);
-    if (Object.keys(patch).length === 0) return;
+    if (Object.keys(patch).length === 0) return onClose(); // nothing changed: Save just closes
     setBusy(true);
     try {
       const outcome = await onSave(saved.id, patch);
@@ -87,8 +93,8 @@ export function ItemDetail({
       }
       setSaved(outcome.item);
       setHistory(outcome.events);
-      setJustSaved(true);
       onSaved?.(outcome.item);
+      onClose(); // iOS pattern: Save keeps the change and closes the sheet; the list shows the result
     } catch {
       setError("Could not save that change.");
     } finally {
@@ -139,12 +145,13 @@ export function ItemDetail({
           </label>
           <label className={LABEL}>
             Status
-            <select className={FIELD} value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
-              {ITEM_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s.charAt(0).toUpperCase() + s.slice(1)}
+            <select className={FIELD} value={state} onChange={(e) => setState(e.target.value as StatusChoice)}>
+              {BOARD_COLUMNS.map((c) => (
+                <option key={c} value={c}>
+                  {STAGE_LABEL[c]}
                 </option>
               ))}
+              <option value="dropped">Dropped</option>
             </select>
           </label>
         </div>
@@ -169,22 +176,10 @@ export function ItemDetail({
           Due date
           <input type="date" className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)} />
         </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className={LABEL}>
-            Board status
-            <select className={FIELD} value={stage} onChange={(e) => setStage(e.target.value as ItemStage)}>
-              {ITEM_STAGES.map((s) => (
-                <option key={s} value={s}>
-                  {STAGE_LABEL[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={LABEL}>
-            Delegated to
-            <input className={FIELD} value={delegate} onChange={(e) => setDelegate(e.target.value)} maxLength={80} placeholder="Name" />
-          </label>
-        </div>
+        <label className={LABEL}>
+          Delegated to
+          <input className={FIELD} value={delegate} onChange={(e) => setDelegate(e.target.value)} maxLength={80} placeholder="Name (optional)" />
+        </label>
         <label className={LABEL}>
           Key result
           <select className={FIELD} value={kr} onChange={(e) => setKr(e.target.value)}>
@@ -210,11 +205,6 @@ export function ItemDetail({
         {error && (
           <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}
-          </p>
-        )}
-        {justSaved && (
-          <p role="status" className="text-sm text-ink-muted">
-            Saved.
           </p>
         )}
       </form>

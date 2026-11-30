@@ -23,8 +23,9 @@ async function setup(target: string | null = "2026-11-12") {
   const item = (await store.getItem(id)) as Item;
   const events = await store.listItemEvents(id);
   const user = userEvent.setup();
-  render(<ItemDetail item={item} events={events} onClose={() => {}} onSave={onSave} />);
-  return { store, id, onSave, user };
+  const onClose = vi.fn();
+  render(<ItemDetail item={item} events={events} onClose={onClose} onSave={onSave} />);
+  return { store, id, onSave, user, onClose };
 }
 
 describe("ItemDetail", () => {
@@ -53,12 +54,12 @@ describe("ItemDetail", () => {
   });
 
   it("edits the title", async () => {
-    const { user, onSave, id, store } = await setup();
+    const { user, onSave, id, store, onClose } = await setup();
     const field = screen.getByLabelText("Title");
     await user.clear(field);
     await user.type(field, "Board deck v2");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled()); // Save keeps the change and closes the sheet
     expect(onSave).toHaveBeenCalledWith(id, { title: "Board deck v2" });
     expect((await store.getItem(id))?.title).toBe("Board deck v2");
   });
@@ -75,6 +76,20 @@ describe("ItemDetail", () => {
     await user.selectOptions(screen.getByLabelText("Category"), "arena");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(id, { org: "arena" }));
+  });
+
+  it("has one Status field: the board statuses plus Done and Dropped", async () => {
+    await setup();
+    expect(screen.queryByLabelText("Board status")).not.toBeInTheDocument();
+    const options = within(screen.getByLabelText("Status")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["To do", "Scheduled", "Delegated", "In Progress", "Behind", "Blocked", "Done", "Dropped"]);
+  });
+
+  it("Save with nothing changed just closes", async () => {
+    const { user, onSave, onClose } = await setup();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onClose).toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("edits the status", async () => {
@@ -196,7 +211,7 @@ describe("ItemDetail key result link (P5) and board status (P4c)", () => {
       <ItemDetail item={it.value} events={[]} onClose={() => {}} onSave={onSave} keyResults={[{ id: k.value.id, label: "Pilots › Signed" }]} />,
     );
     fireEvent.change(screen.getByLabelText("Key result"), { target: { value: k.value.id } });
-    fireEvent.change(screen.getByLabelText("Board status"), { target: { value: "delegated" } });
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "delegated" } });
     fireEvent.change(screen.getByLabelText("Delegated to"), { target: { value: "Sam" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByTestId("kr-tag")).toHaveTextContent("KR · Pilots › Signed"));

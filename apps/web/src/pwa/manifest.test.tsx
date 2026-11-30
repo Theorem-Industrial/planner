@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { existsSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ refresh: () => {} }) }));
 import RootLayout from "../../app/layout";
 import { GET } from "../../app/manifest.webmanifest/route";
 import { manifest } from "./manifest";

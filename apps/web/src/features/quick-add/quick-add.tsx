@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { isoDate } from "@planner/domain/dates";
 import { getOrg, isOrgId, type OrgId } from "@planner/domain/orgs";
@@ -80,6 +80,8 @@ export function QuickAdd({ defaultOrg, onSave = quickAddAction, today }: Props) 
   const messages = [...errors.map(describeQuickAddError), ...(serverError ? [serverError] : [])];
   const canSave = touched && parsed.errors.length === 0 && !saving;
 
+  const router = useRouter();
+
   function close() {
     setOpen(false);
     setText("");
@@ -93,7 +95,11 @@ export function QuickAdd({ defaultOrg, onSave = quickAddAction, today }: Props) 
     setServerError(null);
     try {
       const out = await onSave({ input: text, defaultOrg });
-      if (out.ok) return close();
+      if (out.ok) {
+        close();
+        router.refresh(); // the new item shows on the page you're on
+        return;
+      }
       if (out.storeError) {
         setServerError(
           out.storeError.code === "invalid" ? out.storeError.message : `Couldn't save: ${out.storeError.code}`,
