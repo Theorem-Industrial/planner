@@ -24,7 +24,7 @@ const SUNDAY = "2026-11-08";
 const TODAY = "2026-11-11"; // Wednesday
 let store: PlannerStore;
 
-async function add(title: string, due: string, extra: { slot?: "A1" | "A2" | "A3" | "B8" | "B9"; org?: "truda" | "personal"; done?: boolean } = {}) {
+async function add(title: string, due: string, extra: { slot?: "A1" | "A2" | "A3" | "B2" | "B3" | "B8" | "B9"; org?: "truda" | "personal"; done?: boolean } = {}) {
   const r = await store.createItem({ title, org: extra.org ?? "truda", sunday: SUNDAY, due_date: due });
   if (!r.ok) throw new Error("seed");
   if (extra.slot) await store.moveItem(SUNDAY, r.value.id, { to: extra.slot });
@@ -64,7 +64,7 @@ describe("CalendarView", () => {
     expect(days.map((d) => d.getAttribute("aria-label"))).toEqual(["Sun Nov 8", "Mon Nov 9", "Tue Nov 10", "Wed Nov 11", "Thu Nov 12", "Fri Nov 13", "Sat Nov 14"]);
     expect(day("Wed Nov 11")).toHaveAttribute("aria-current", "date");
     const chips = within(day("Wed Nov 11")).getAllByRole("button", { name: /, Truda/ }).map((b) => b.getAttribute("aria-label"));
-    expect(chips).toEqual(["A1 Deck, Truda", "B6 Focus, Truda", "C Loose, Truda"]);
+    expect(chips).toEqual(["A1 Deck, Truda", "B8 Focus, Truda", "C Loose, Truda"]); // B8 = top of focus area 3
   });
 
   it("done items are marked done in text and struck through; categories are listed as text", async () => {
@@ -102,23 +102,22 @@ describe("CalendarView", () => {
     expect(within(day("Wed Nov 11")).queryByRole("button", { name: "A1 Deck, Truda" })).not.toBeInTheDocument();
   });
 
-  it("reordering in the calendar changes the board order and labels (B9 above B8 becomes B8)", async () => {
+  it("reordering in the calendar changes the board order and labels (B3 above B2 becomes B2)", async () => {
     const user = userEvent.setup();
-    for (const t of ["b6", "b7"]) await add(t, "2026-11-20"); // other days fill B6, B7
+    await add("b1", "2026-11-20"); // another day holds B1
     const all = await store.listItems();
-    await store.moveItem(SUNDAY, all[0]!.id, { to: "B6" });
-    await store.moveItem(SUNDAY, all[1]!.id, { to: "B7" });
-    await add("Eight", "2026-11-11", { slot: "B8" });
-    await add("Nine", "2026-11-11", { slot: "B9" });
+    await store.moveItem(SUNDAY, all[0]!.id, { to: "B1" });
+    await add("Two", "2026-11-11", { slot: "B2" });
+    await add("Three", "2026-11-11", { slot: "B3" });
     const { onMove } = await view();
-    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B8 Eight, Truda" })).toBeInTheDocument();
-    screen.getByRole("button", { name: "Reorder Nine" }).focus();
+    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B2 Two, Truda" })).toBeInTheDocument();
+    screen.getByRole("button", { name: "Reorder Three" }).focus();
     await user.keyboard(" {ArrowUp} ");
     await waitFor(() => expect(onMove).toHaveBeenCalled());
-    await waitFor(() => expect(within(day("Wed Nov 11")).getByRole("button", { name: "B8 Nine, Truda" })).toBeInTheDocument());
-    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B9 Eight, Truda" })).toBeInTheDocument();
+    await waitFor(() => expect(within(day("Wed Nov 11")).getByRole("button", { name: "B2 Three, Truda" })).toBeInTheDocument());
+    expect(within(day("Wed Nov 11")).getByRole("button", { name: "B3 Two, Truda" })).toBeInTheDocument();
     const labels = Object.fromEntries((await store.listItems()).map((i: Item) => [i.title, i.code]));
-    expect(labels).toMatchObject({ Nine: "B8", Eight: "B9" });
+    expect(labels).toMatchObject({ Three: "B2", Two: "B3" });
   });
 
   it("a board reorder shows up in the calendar order", async () => {

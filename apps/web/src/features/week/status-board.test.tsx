@@ -98,8 +98,8 @@ describe("StatusBoard", () => {
   it("dragging B9 onto B8 in the same column reprioritizes it to B8", async () => {
     const user = userEvent.setup();
     const { onMove } = setup([
-      row("b8", { code: "B8", lane: "b_focus", rank: 3, priority: "B" }),
-      row("b9", { code: "B9", lane: "b_focus", rank: 4, priority: "B" }),
+      row("b8", { code: "B8", lane: "b_focus3", rank: 1, priority: "B" }),
+      row("b9", { code: "B9", lane: "b_focus1", rank: 2, priority: "B" }),
     ]);
     screen.getByRole("button", { name: "Pick up b9" }).focus();
     await user.keyboard(" {ArrowUp} "); // scard:b8 is just before scard:b9

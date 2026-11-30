@@ -27,6 +27,7 @@ import { Button, Checkbox, Chip, Sheet } from "@/ui";
 import { BOARD_SENSOR_OPTIONS } from "./board";
 import { dueLabel } from "./format";
 import { InlineFields, type InlinePatch } from "./inline-fields";
+import { toneClass } from "./stage-tone";
 import {
   columnCards,
   parseStatusId,
@@ -230,7 +231,7 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
       </div>
 
       <div className="pb-2 md:overflow-x-auto" data-testid="status-board">
-        <div className="grid grid-cols-1 gap-3 md:min-w-[56rem] md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 md:min-w-[84rem] md:grid-cols-7">
           {BOARD_COLUMNS.map((column) => {
             const cards = columnCards(rows, column);
             const visible = cards.filter(shown);
@@ -328,6 +329,8 @@ function EmptyHint({ column }: { column: BoardColumn }) {
     scheduled: "Drop a card here and pick a date.",
     delegated: "Drop a card here and say who has it.",
     in_progress: "Drop what you are working on now.",
+    behind: "Drop what is slipping.",
+    blocked: "Drop what is stuck.",
     done: "Drop a card here to mark it done.",
   };
   return <p className="rounded-lg border border-dashed border-line px-3 py-4 text-sm text-ink-muted">{text[column]}</p>;
@@ -455,7 +458,8 @@ function StatusCard({
       }}
       {...listeners}
       aria-label={`${badge}: ${item.title}${done ? " (done)" : ""}`}
-      className={`flex select-none flex-col gap-1.5 rounded-xl bg-surface-raised p-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] ring-1 ring-line [-webkit-touch-callout:none] ${
+      data-tone={column}
+      className={`flex select-none flex-col gap-1.5 rounded-xl border p-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] ${toneClass(item)} [-webkit-touch-callout:none] ${
         isDragging ? "opacity-40" : ""
       } ${hint ? HINT[hint] : ""}`}
     >

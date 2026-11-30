@@ -38,6 +38,8 @@ import {
 } from "./board-model";
 import { dueLabel } from "./format";
 import { InlineFields, type InlinePatch } from "./inline-fields";
+import { toneClass } from "./stage-tone";
+import { boardColumnOf } from "@planner/domain/stages";
 
 /**
  * Drag activation. Mouse: after 6 px of movement, so clicks still work. Touch:
@@ -224,7 +226,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
         ) : item.status === "done" ? (
           <div
             aria-label={`${slot}: ${item.title} (done)`}
-            className={`flex gap-2 rounded-lg border border-line bg-ink/5 px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center py-1" : "min-h-11 items-center"}`}
+            className={`flex gap-2 rounded-lg border ${toneClass(item)} px-2 text-sm text-ink-muted ${compact ? "min-h-20 flex-col justify-center py-1" : "min-h-11 items-center"}`}
           >
             <span className="break-words line-through">{item.title}</span>
             <Chip>done</Chip>
@@ -626,7 +628,8 @@ function CardShell({
       }}
       {...listeners}
       aria-label={Tag === "li" ? `${badge}: ${item.title}${done ? " (done)" : ""}` : undefined}
-      className={`select-none rounded-lg border border-line bg-surface [-webkit-touch-callout:none] ${
+      data-tone={boardColumnOf(item) ?? "todo"}
+      className={`select-none rounded-lg border ${toneClass(item)} [-webkit-touch-callout:none] ${
         compact ? "flex min-h-20 flex-col gap-1 p-1" : "flex flex-col gap-1 py-1 pl-1 pr-2"
       } ${isDragging ? "opacity-40" : ""} ${dim ? "opacity-40" : ""} ${hint ? HINT[hint] : ""}`}
     >

@@ -1,6 +1,6 @@
 /**
- * The Weekly Focus status board (P4c): five columns, To do | Scheduled | Delegated |
- * In Progress | Done. An open item's column is its `stage`; a done item is in Done;
+ * The Weekly Focus status board (P4c): To do | Scheduled | Delegated | In Progress |
+ * Behind | Blocked | Done. An open item's column is its `stage`; a done item is in Done;
  * a dropped item is off the board (it stays in All Tasks).
  *
  * Priority is NOT a column: each card shows its slot label (A1…B14, or C), derived
@@ -17,7 +17,21 @@ export const STAGE_LABEL: Record<BoardColumn, string> = {
   scheduled: "Scheduled",
   delegated: "Delegated",
   in_progress: "In Progress",
+  behind: "Behind",
+  blocked: "Blocked",
   done: "Done",
+};
+
+/** Card colour per status (Apple system colours; tokens in globals.css, dark-mode aware). */
+export type StageTone = "gray" | "purple" | "lightblue" | "yellow" | "orange" | "red" | "green";
+export const STAGE_TONE: Record<BoardColumn, StageTone> = {
+  todo: "gray",
+  scheduled: "purple",
+  delegated: "lightblue",
+  in_progress: "yellow",
+  behind: "orange",
+  blocked: "red",
+  done: "green",
 };
 
 /** The status-board column an item sits in, or null for a dropped item. */

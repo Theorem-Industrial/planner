@@ -13,7 +13,7 @@ function row(id: string, extra: Partial<Item> = {}): Item {
 const a = (id: string, code: "A1" | "A2" | "A3" | "A4", extra: Partial<Item> = {}) =>
   row(id, { code, lane: code < "A3" ? "a_pro" : "a_personal", rank: code === "A1" || code === "A3" ? 1 : 2, priority: "A", ...extra });
 const b = (id: string, code: "B8" | "B9", extra: Partial<Item> = {}) =>
-  row(id, { code, lane: "b_focus", rank: code === "B8" ? 3 : 4, priority: "B", ...extra });
+  row(id, { code, lane: code === "B8" ? "b_focus3" : "b_focus1", rank: code === "B8" ? 1 : 2, priority: "B", ...extra });
 
 describe("status board model", () => {
   it("parses drop ids", () => {
@@ -65,7 +65,7 @@ describe("status board model", () => {
   it("keyboard order walks each column zone then its cards", () => {
     const rows = [row("x"), row("y", { stage: "in_progress" })];
     expect(statusDropOrder(rows)).toEqual([
-      "scol:todo", "scard:x", "scol:scheduled", "scol:delegated", "scol:in_progress", "scard:y", "scol:done",
+      "scol:todo", "scard:x", "scol:scheduled", "scol:delegated", "scol:in_progress", "scard:y", "scol:behind", "scol:blocked", "scol:done",
     ]);
   });
 });

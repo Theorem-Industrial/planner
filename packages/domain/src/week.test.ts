@@ -484,56 +484,49 @@ describe("moveItem (the board)", () => {
 
   it("an empty lane starts at its first position whatever position you drop on", () => {
     const s: PlannerState = { weeks: [week(W1)], items: [item("x", "truda", null, { week_id: `wk-${W1}` })] };
-    const out = unwrap(move(s, "x", { to: "B12" }));
-    expect(out.items[0]).toMatchObject({ code: "B6", lane: "b_focus", rank: 1 });
+    const out = unwrap(move(s, "x", { to: "B12" })); // B12 is focus area 1's third spot
+    expect(out.items[0]).toMatchObject({ code: "B6", lane: "b_focus1", rank: 1 });
   });
 
-  it("moving the item labelled B9 above the item labelled B8 makes it B8, and the old B8 becomes B9", () => {
-    const s = lane([["a", "B6"], ["b", "B7"], ["c", "B8"], ["d", "B9"]]);
-    const out = unwrap(move(s, "d", { to: "B8" }));
-    expect(codes(out)).toEqual({ a: "B6", b: "B7", d: "B8", c: "B9" });
+  it("within one focus area, moving the second card above the first swaps their labels", () => {
+    // Focus area 1 is B6 (top), B9, B12.
+    const s = lane([["a", "B6"], ["d", "B9"], ["b", "B7"], ["c", "B8"]]);
+    const out = unwrap(move(s, "d", { to: "B6" }));
+    expect(codes(out)).toEqual({ d: "B6", a: "B9", b: "B7", c: "B8" });
     expect(out.events.map((e) => [e.item_id, e.kind, e.from, e.to])).toEqual([
-      ["d", "slot_changed", "B9", "B8"],
-      ["c", "slot_changed", "B8", "B9"],
+      ["d", "slot_changed", "B9", "B6"],
+      ["a", "slot_changed", "B6", "B9"],
     ]);
   });
 
-  it("a longer move renumbers everything it passes: B12 up to B7 pushes B7..B11 down one", () => {
-    const s = lane([["p6", "B6"], ["p7", "B7"], ["p8", "B8"], ["p9", "B9"], ["p10", "B10"], ["p11", "B11"], ["p12", "B12"]]);
-    const out = unwrap(move(s, "p12", { to: "B7" }));
-    expect(codes(out)).toEqual({ p6: "B6", p12: "B7", p7: "B8", p8: "B9", p9: "B10", p10: "B11", p11: "B12" });
+  it("focus areas are independent: a move in or into one never reshuffles another", () => {
+    const s = lane([["a1", "B6"], ["a2", "B9"], ["b1", "B7"], ["b2", "B10"], ["c1", "B8"]]);
+    s.items = [...s.items, item("new", "truda", null, { week_id: `wk-${W1}` })];
+    const into = unwrap(move(s, "new", { to: "B6" })); // top of area 1
+    expect(codes(into)).toEqual({ new: "B6", a1: "B9", a2: "B12", b1: "B7", b2: "B10", c1: "B8" });
+    const across = unwrap(move(s, "b2", { to: "B8" })); // area 2 → top of area 3
+    expect(codes(across)).toEqual({ a1: "B6", a2: "B9", b1: "B7", b2: "B8", c1: "B11", new: null });
   });
 
-  it("moving down: B8 dropped on B10 lands at B10 and the ones it passed move up", () => {
-    const s = lane([["a", "B6"], ["b", "B7"], ["c", "B8"], ["d", "B9"], ["e", "B10"]]);
-    const out = unwrap(move(s, "c", { to: "B10" }));
-    expect(codes(out)).toEqual({ a: "B6", b: "B7", d: "B8", e: "B9", c: "B10" });
+  it("moving down inside an area: the top card dropped on the third spot lands last", () => {
+    const s = lane([["a", "B6"], ["b", "B9"], ["c", "B12"]]);
+    const out = unwrap(move(s, "a", { to: "B12" }));
+    expect(codes(out)).toEqual({ b: "B6", c: "B9", a: "B12" });
   });
 
-  it("the focus grid ranks row-major: positions 1–9 are B6 B7 B8 / B9 B10 B11 / B12 B13 B14", () => {
-    const s = lane([]);
-    let state = { ...s, items: ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9"].map((id) => item(id, "truda", null, { week_id: `wk-${W1}` })) };
-    for (const id of ["i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9"]) {
-      state = unwrap(move(state, id, { to: "B14" })) as unknown as typeof state; // always append to the lane
-    }
-    expect(Object.values(codes(state))).toEqual(["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"]);
-  });
-
-  it("a full lane refuses an outside item (nothing is pushed to C) but still reorders its own", () => {
-    const full = lane(["B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14"].map((s, i) => [`f${i}`, s as Slot]));
+  it("each focus area holds three; a full area refuses an outside item but still reorders its own", () => {
+    const full = lane([["f1", "B6"], ["f2", "B9"], ["f3", "B12"]]);
     full.items = [...full.items, item("out", "truda", null, { week_id: `wk-${W1}` })];
-    const r = move(full, "out", { to: "B6" });
-    expect(r).toEqual({ ok: false, error: { code: "lane_full", slot: "B6", lane: "b_focus" } });
-    const reorder = unwrap(move(full, "f8", { to: "B6" }));
-    expect(codes(reorder).f8).toBe("B6");
-    expect(codes(reorder).f0).toBe("B7");
-    expect(Object.values(codes(reorder)).filter((c) => c === null)).toEqual([null]); // only "out" is unslotted
+    expect(move(full, "out", { to: "B6" })).toEqual({ ok: false, error: { code: "lane_full", slot: "B6", lane: "b_focus1" } });
+    expect(codes(unwrap(move(full, "out", { to: "B7" }))).out).toBe("B7"); // area 2 has room
+    const reorder = unwrap(move(full, "f3", { to: "B6" }));
+    expect(codes(reorder)).toMatchObject({ f3: "B6", f1: "B9", f2: "B12" });
   });
 
   it("moves between lanes: the lane it leaves closes up, the lane it joins renumbers", () => {
-    const s = lane([["c1", "B1"], ["c2", "B2"], ["c3", "B3"], ["f1", "B6"], ["f2", "B7"]]);
-    const out = unwrap(move(s, "c2", { to: "B6" })); // connection → top of the focus grid
-    expect(codes(out)).toEqual({ c1: "B1", c3: "B2", c2: "B6", f1: "B7", f2: "B8" });
+    const s = lane([["c1", "B1"], ["c2", "B2"], ["c3", "B3"], ["f1", "B6"], ["f2", "B9"]]);
+    const out = unwrap(move(s, "c2", { to: "B6" })); // connection → top of focus area 1
+    expect(codes(out)).toEqual({ c1: "B1", c3: "B2", c2: "B6", f1: "B9", f2: "B12" });
   });
 
   it("closing a lane when an item leaves it renumbers the rest", () => {
@@ -601,7 +594,7 @@ describe("moveItem (the board)", () => {
     const prev = lane([]);
     prev.items = [item("c1", "truda", null, { status: "done", completed_at: TS, week_id: `wk-${W1}` })];
     const out = unwrap(move(prev, "c1", { to: "B9", done: false }));
-    expect(out.items[0]).toMatchObject({ status: "open", code: "B6", priority: "B", lane: "b_focus", rank: 1 });
+    expect(out.items[0]).toMatchObject({ status: "open", code: "B6", priority: "B", lane: "b_focus1", rank: 1 });
     const refused = move(prev, "c1", { to: "B9" });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.error.code).toBe("item_not_open");
