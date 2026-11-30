@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type LiHTMLAttributes, type ReactNode } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -25,10 +25,11 @@ import { BOARD_SENSOR_OPTIONS } from "@/features/week/board";
 import { nextDropId } from "@/features/week/board-model";
 import { rangeLabel, shortDay } from "@/features/week/format";
 import { ORG_STYLE } from "@/ui/org-style";
+import { updateItemAction, type ItemUpdateOutcome } from "@/features/items/actions";
 import { toneClass } from "@/features/week/stage-tone";
 import { boardColumnOf } from "@planner/domain/stages";
 import { Button, SegmentedControl } from "@/ui";
-import { calendarItems, itemsOn, monthGrid, planCalendarDrop, shift, type CalendarMode } from "./calendar-model";
+import { calendarItems, dayDropId, itemsOn, monthGrid, planCalendarDrop, plannedNewDate, shift, type CalendarMode } from "./calendar-model";
 
 export type CalendarViewProps = {
   /** Every item (the view picks the dated, current, non-dropped ones). */
@@ -41,6 +42,8 @@ export type CalendarViewProps = {
   categories?: CategoryDef[];
   keyResults?: KeyResultOption[];
   onMove?: (input: { sunday: string; id: string } & ItemMove) => Promise<WeekActionOutcome>;
+  /** Saves a due-date change when a card is dragged to another day. */
+  onUpdateItem?: (id: string, patch: { due_date: string }) => Promise<ItemUpdateOutcome>;
 };
 
 const MODES: { id: CalendarMode; label: string }[] = [
@@ -87,6 +90,7 @@ export function CalendarView({
   categories = [],
   keyResults = [],
   onMove = moveItemAction,
+  onUpdateItem = updateItemAction,
 }: CalendarViewProps) {
   const [items, setItems] = useState(initialItems);
   const [mode, setMode] = useState<CalendarMode>(initialMode);
@@ -103,7 +107,32 @@ export function CalendarView({
         ? rangeLabel(sundayOf(anchor))
         : `${WEEKDAYS[weekDays(sundayOf(anchor)).indexOf(anchor)]} ${shortDay(anchor)}`;
 
+  /** Dragged to another day: the due date becomes that day (the card keeps its priority). */
+  function moveToDay(id: string, date: IsoDate) {
+    const before = items.find((i) => i.id === id);
+    if (!before || before.due_date === date) return;
+    setMessage(null);
+    setItems((all) => all.map((i) => (i.id === id ? { ...i, due_date: date } : i))); // shows at once
+    startTransition(async () => {
+      try {
+        const outcome = await onUpdateItem(id, { due_date: date });
+        if (!outcome.ok) {
+          setItems((all) => all.map((i) => (i.id === id ? before : i)));
+          return setMessage(outcome.message);
+        }
+        setItems((all) => all.map((i) => (i.id === id ? outcome.item : i)));
+      } catch {
+        setItems((all) => all.map((i) => (i.id === id ? before : i)));
+        setMessage("Could not save that change.");
+      }
+    });
+  }
+
   function reorder(id: string, overId: string | null) {
+    // Dropped on another day (its cell or one of its cards): that day becomes the due date.
+    const date = plannedNewDate(items, id, overId);
+    if (date) return moveToDay(id, date);
+    if (overId?.startsWith("day:")) return; // its own day: nothing to do
     const plan = planCalendarDrop(items, weeks, id, overId, today);
     if (!plan.ok) return setMessage(plan.message);
     if (!plan.move) return;
@@ -154,7 +183,11 @@ export function CalendarView({
         </p>
       )}
 
-      {mode === "month" && <MonthGrid anchor={anchor} today={today} items={shown} onOpen={setEditing} onOpenDay={openDay} />}
+      {mode === "month" && (
+        <Reorderable items={shown} weeks={weeks} today={today} onDrop={reorder} onOpen={setEditing}>
+          {(chip) => <MonthGrid anchor={anchor} today={today} items={shown} chip={chip} onOpenDay={openDay} />}
+        </Reorderable>
+      )}
       {mode === "week" && (
         <Reorderable items={shown} weeks={weeks} today={today} onDrop={reorder} onOpen={setEditing}>
           {(chip) => (
@@ -162,8 +195,9 @@ export function CalendarView({
               {/* iPhone: a vertical list of days (like Calendar's list view); desktop: seven columns. */}
               <ol aria-label="Week" className="grid grid-cols-1 gap-2 md:min-w-[56rem] md:grid-cols-7">
                 {weekDays(sundayOf(anchor)).map((date, i) => (
-                  <li
+                  <DayZone
                     key={date}
+                    date={date}
                     aria-label={`${WEEKDAYS[i]} ${shortDay(date)}`}
                     aria-current={date === today ? "date" : undefined}
                     className={`flex flex-col gap-1 rounded-xl p-2 md:min-h-48 md:gap-2 ${date === today ? "bg-accent/[0.07] ring-1 ring-accent/40" : "bg-ink/[0.035]"}`}
@@ -177,7 +211,7 @@ export function CalendarView({
                       {date === today && <span className="ml-auto text-xs font-semibold text-accent">Today</span>}
                     </button>
                     <ul className="flex flex-col gap-1">{withDivider(itemsOn(shown, date), (it) => chip(it, false))}</ul>
-                  </li>
+                  </DayZone>
                 ))}
               </ol>
             </div>
@@ -265,13 +299,14 @@ function MonthGrid({
   anchor: a,
   today: t,
   items: list,
-  onOpen,
+  chip,
   onOpenDay,
 }: {
   anchor: IsoDate;
   today: IsoDate;
   items: Item[];
-  onOpen: (i: Item) => void;
+  /** A draggable chip (from Reorderable), so cards can be dragged to another day. */
+  chip: (item: Item, full: boolean) => ReactNode;
   onOpenDay: (d: IsoDate) => void;
 }) {
   const month = a.slice(0, 7);
@@ -289,8 +324,9 @@ function MonthGrid({
             const day = itemsOn(list, date);
             const inMonth = date.startsWith(month);
             return (
-              <li
+              <DayZone
                 key={date}
+                date={date}
                 aria-label={shortDay(date)}
                 aria-current={date === t ? "date" : undefined}
                 className={`flex min-w-0 flex-col gap-1 rounded-lg p-0.5 md:min-h-28 md:p-1 ${
@@ -312,11 +348,7 @@ function MonthGrid({
                   </span>
                 </button>
                 <ul className="hidden flex-col gap-1 md:flex">
-                  {withDivider(day.slice(0, MONTH_CHIPS), (it) => (
-                    <li key={it.id}>
-                      <Chip item={it} full={false} onOpen={onOpen} />
-                    </li>
-                  ))}
+                  {withDivider(day.slice(0, MONTH_CHIPS), (it) => chip(it, false))}
                 </ul>
                 {day.length > MONTH_CHIPS && (
                   <button
@@ -327,7 +359,7 @@ function MonthGrid({
                     +{day.length - MONTH_CHIPS} more
                   </button>
                 )}
-              </li>
+              </DayZone>
             );
           })}
       </ol>
@@ -376,13 +408,17 @@ function Reorderable({
       return c ? [{ id: c.id }] : [];
     }
     if (!pointerCoordinates) return [];
+    // The smallest droppable under the pointer: a card beats the day it sits in.
+    let best: { id: string | number; area: number } | null = null;
     for (const d of droppableContainers) {
       const r = droppableRects.get(d.id);
       if (!r) continue;
       const { x, y } = pointerCoordinates;
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return [{ id: d.id }];
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const area = r.width * r.height;
+      if (!best || area < best.area) best = { id: d.id, area };
     }
-    return [];
+    return best ? [{ id: best.id }] : [];
   };
   function onStart(e: DragStartEvent) {
     const id = String(e.active.id);
@@ -421,8 +457,9 @@ function DraggableChip({
   onOpen: (item: Item) => void;
 }) {
   const ended = (() => {
+    // Only cards of an ended week are fixed; a card with no week yet can still be dragged to a new day.
     const w = weeks.find((x) => x.id === item.week_id);
-    return !w || compareDates(w.end_date, today) < 0;
+    return w !== undefined && compareDates(w.end_date, today) < 0;
   })();
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = useDraggable({ id: item.id, disabled: ended });
   const { setNodeRef: setDropRef, isOver } = useDroppable({ id: chipId(item.id) });
@@ -465,5 +502,20 @@ function Legend() {
       ))}
       <li>Done items are struck through · tap an item to edit or reschedule</li>
     </ul>
+  );
+}
+
+/** A day cell that takes a dragged card: dropping it here sets the card's due date to this day. */
+function DayZone({
+  date,
+  className,
+  children,
+  ...rest
+}: { date: IsoDate; className: string; children: ReactNode } & Omit<LiHTMLAttributes<HTMLLIElement>, "className" | "children">) {
+  const { setNodeRef, isOver } = useDroppable({ id: dayDropId(date) });
+  return (
+    <li ref={setNodeRef} data-day={date} className={`${className} ${isOver ? "outline-2 outline-accent" : ""}`} {...rest}>
+      {children}
+    </li>
   );
 }
