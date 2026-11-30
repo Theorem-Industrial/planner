@@ -24,6 +24,10 @@ vi.mock("./actions", () => ({
 // The edit panel saves through the items action; point it at the test store.
 const shared = vi.hoisted(() => ({ store: null as PlannerStore | null }));
 vi.mock("@/features/items/actions", () => ({
+  deleteItemAction: async (id: string) => {
+    const r = await shared.store!.deleteItem(id);
+    return r.ok ? { ok: true } : { ok: false, message: "failed" };
+  },
   updateItemAction: async (id: string, patch: Record<string, unknown>) => {
     const r = await shared.store!.updateItem(id, patch);
     if (!r.ok) return { ok: false, message: "failed" };

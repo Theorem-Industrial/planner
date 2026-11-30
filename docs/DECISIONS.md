@@ -145,3 +145,8 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 ## 2026-11-29 — Every full list overflows; Top Priorities as two boxes (Nick)
 - A move into ANY full list (Top Priorities, Most Important Connections, each Focus Area) inserts the card and drops that list's last card to Everything Else (C). `lane_full` is no longer returned by `moveItem`. Dropping on the Connections box when full takes its last spot.
 - Top Priorities is laid out like Focus Areas: a heading with the board-check line, then Professional and Personal as separate boxes side by side.
+
+## 2026-11-29 — Everything open is on Weekly Focus; Delete (Nick)
+- Opening the current week pulls every open item with no week (All Tasks, quick add, import backlog) into Everything Else (`pullBacklogIntoWeek`). Due date decides where it sorts; undated last.
+- Carry-over now brings every open item, Everything Else included (as C, same order), not just slotted ones. Old rows stay in their week.
+- Edit panel has "Delete task" with a confirm step; it deletes the item and its history for good (`deleteItemAction`).

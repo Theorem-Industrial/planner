@@ -26,6 +26,19 @@ export async function markDoneAction(id: unknown): Promise<ItemActionOutcome> {
   return setStatus(id, "done");
 }
 
+/** Server action: delete an item for good (its history goes too). Not undoable. */
+export async function deleteItemAction(id: unknown): Promise<ItemActionOutcome> {
+  const parsed = idSchema.safeParse(id);
+  if (!parsed.success) return { ok: false, message: z.prettifyError(parsed.error) };
+  const result = await getStore().deleteItem(parsed.data);
+  if (!result.ok) return { ok: false, message: describeError(result.error) };
+  revalidatePath("/items", "layout");
+  revalidatePath("/week", "layout");
+  revalidatePath("/calendar");
+  revalidatePath("/summary");
+  return { ok: true };
+}
+
 /** Server action: drop an item. */
 export async function dropItemAction(id: unknown): Promise<ItemActionOutcome> {
   return setStatus(id, "dropped");

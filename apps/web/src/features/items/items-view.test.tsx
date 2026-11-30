@@ -6,7 +6,7 @@ import { groupItems } from "./group";
 import { dueLabel } from "@/features/week/format";
 import { ItemsView } from "./items-view";
 
-vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), addTaskAction: vi.fn() }));
+vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), addTaskAction: vi.fn(), deleteItemAction: vi.fn(), updateItemAction: vi.fn() }));
 
 const TODAY = "2026-11-12";
 

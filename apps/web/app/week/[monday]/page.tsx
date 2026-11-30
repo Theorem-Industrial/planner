@@ -1,3 +1,4 @@
+import { pullBacklogIntoWeek } from "@/store/pull-backlog";
 import { notFound, redirect } from "next/navigation";
 import { addDays, compareDates, isoDate, sundayOf } from "@planner/domain/dates";
 import { objectiveScore } from "@planner/domain/okrs";
@@ -29,6 +30,7 @@ export default async function WeekPage({ params }: { params: Promise<{ monday: s
   const store = await openStore(); // also snapshots any week that has ended
   await store.startWeek(thisWeek); // no-op when it exists; carries over when it is new
   if (sunday === nextWeek) await store.startWeek(nextWeek);
+  if (sunday === thisWeek) await pullBacklogIntoWeek(store, thisWeek); // everything open shows on this week
   const view = await store.getWeek(sunday);
   if (!view) redirect(`/week/${thisWeek}`); // a past week that was never started
 
