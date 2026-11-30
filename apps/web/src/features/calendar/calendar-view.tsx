@@ -93,6 +93,12 @@ export function CalendarView({
   onUpdateItem = updateItemAction,
 }: CalendarViewProps) {
   const [items, setItems] = useState(initialItems);
+  // A refresh from the server (e.g. after quick add) brings new items in.
+  const [serverItems, setServerItems] = useState(initialItems);
+  if (serverItems !== initialItems) {
+    setServerItems(initialItems);
+    setItems(initialItems);
+  }
   const [mode, setMode] = useState<CalendarMode>(initialMode);
   const [anchor, setAnchor] = useState<IsoDate>(initialAnchor ?? today);
   const [editing, setEditing] = useState<Item | null>(null);
