@@ -6,7 +6,7 @@ import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { STAGE_LABEL } from "@planner/domain/stages";
 import { ITEM_STAGES, ITEM_STATUSES, type Item, type ItemEvent, type ItemStage, type ItemStatus } from "@planner/domain/types";
 import { Button, Chip, Sheet } from "@/ui";
-import { updateItemAction, type ItemUpdateOutcome } from "./actions";
+import { deleteItemAction, updateItemAction, type ItemActionOutcome, type ItemUpdateOutcome } from "./actions";
 import { describeEvent, shortDate } from "./history";
 
 export type ItemDetailProps = {
@@ -17,6 +17,10 @@ export type ItemDetailProps = {
   onSave?: (id: string, patch: Record<string, unknown>) => Promise<ItemUpdateOutcome>;
   /** Called with the saved item so lists can refresh. */
   onSaved?: (item: Item) => void;
+  /** Deletes the item for good; defaults to the server action. */
+  onDelete?: (id: string) => Promise<ItemActionOutcome>;
+  /** Called after a delete so lists can remove the item (the panel closes itself). */
+  onDeleted?: (id: string) => void;
   /** The subcategory list; the select offers the active ones (and the item's own, even if retired). */
   categories?: CategoryDef[];
   /** Key results the item can support, labelled with their objective. */
@@ -29,7 +33,18 @@ const FIELD = "min-h-11 w-full rounded-md border border-line bg-surface px-3 tex
 const LABEL = "flex flex-col gap-1 text-sm font-medium text-ink-muted";
 
 /** Bottom sheet on iPhone, right-hand side panel on desktop. */
-export function ItemDetail({ item, events, onClose, onSave = updateItemAction, onSaved, categories = [], keyResults = [] }: ItemDetailProps) {
+export function ItemDetail({
+  item,
+  events,
+  onClose,
+  onSave = updateItemAction,
+  onSaved,
+  onDelete = deleteItemAction,
+  onDeleted,
+  categories = [],
+  keyResults = [],
+}: ItemDetailProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [saved, setSaved] = useState(item);
   const [history, setHistory] = useState(events);
   const [title, setTitle] = useState(item.title);
@@ -203,6 +218,49 @@ export function ItemDetail({ item, events, onClose, onSave = updateItemAction, o
           </p>
         )}
       </form>
+
+      <div className="mt-5 border-t border-line pt-4">
+        {confirmDelete ? (
+          <div role="group" aria-label="Confirm delete" className="flex flex-col gap-2 rounded-lg bg-danger/10 p-3">
+            <p className="text-sm text-ink">
+              Delete “{saved.title}” for good? Its history goes too. This can&apos;t be undone.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>
+                Keep it
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError(null);
+                  try {
+                    const out = await onDelete(saved.id);
+                    if (!out.ok) {
+                      setError(out.message);
+                      setConfirmDelete(false);
+                      return;
+                    }
+                    onDeleted?.(saved.id);
+                    onClose();
+                  } catch {
+                    setError("Could not delete it. Try again.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Delete for good
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+            Delete task
+          </Button>
+        )}
+      </div>
 
       <section aria-labelledby="item-history" className="mt-5">
         <h3 id="item-history" className="mb-2 text-sm font-semibold text-ink-muted">

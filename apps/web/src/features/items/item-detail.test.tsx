@@ -8,7 +8,7 @@ import { describeEvent, eventsByItem, shortDate } from "./history";
 import { ItemDetail } from "./item-detail";
 import { ItemsView } from "./items-view";
 
-vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), updateItemAction: vi.fn(), addTaskAction: vi.fn() }));
+vi.mock("./actions", () => ({ markDoneAction: vi.fn(), dropItemAction: vi.fn(), updateItemAction: vi.fn(), addTaskAction: vi.fn(), deleteItemAction: vi.fn() }));
 
 async function setup(target: string | null = "2026-11-12") {
   const store: MemoryStore = createMemoryStore();
@@ -28,6 +28,30 @@ async function setup(target: string | null = "2026-11-12") {
 }
 
 describe("ItemDetail", () => {
+  it("deletes for good after a confirm step, then closes and tells the list", async () => {
+    const store: MemoryStore = createMemoryStore();
+    const created = await store.createItem({ title: "Old idea", org: "truda" });
+    if (!created.ok) throw new Error("create failed");
+    const onDelete = vi.fn(async (id: string) => {
+      const r = await store.deleteItem(id);
+      return r.ok ? { ok: true as const } : { ok: false as const, message: "failed" };
+    });
+    const onDeleted = vi.fn();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<ItemDetail item={created.value} events={[]} onClose={onClose} onDelete={onDelete} onDeleted={onDeleted} />);
+    await user.click(screen.getByRole("button", { name: "Delete task" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Confirm delete" })).toHaveTextContent("can't be undone");
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("group", { name: "Confirm delete" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete task" }));
+    await user.click(screen.getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onDeleted).toHaveBeenCalledWith(created.value.id);
+    expect(await store.getItem(created.value.id)).toBeNull();
+  });
+
   it("edits the title", async () => {
     const { user, onSave, id, store } = await setup();
     const field = screen.getByLabelText("Title");

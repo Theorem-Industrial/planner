@@ -59,7 +59,8 @@ export function ItemsView({
   const [selected, setSelected] = useState<Item | null>(null);
   // Done/dropped items leave the open lists immediately.
   const [added, setAdded] = useState<Item[]>([]);
-  const all = [...items, ...added.filter((a) => !items.some((i) => i.id === a.id))];
+  const [deleted, setDeleted] = useState<string[]>([]);
+  const all = [...items, ...added.filter((a) => !items.some((i) => i.id === a.id))].filter((i) => !deleted.includes(i.id));
   const [shown, removeItem] = useOptimistic(all, (state, id: string) => state.filter((i) => i.id !== id));
   const groups = groupItems(shown, org, category);
   const total = GROUPS.reduce((n, g) => n + groups[g].length, 0);
@@ -249,6 +250,7 @@ export function ItemsView({
           categories={categories}
           keyResults={keyResults}
           onClose={() => setSelected(null)}
+          onDeleted={(id) => setDeleted((d) => [...d, id])}
         />
       )}
     </div>

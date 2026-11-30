@@ -382,6 +382,7 @@ export function WeekView({
           keyResults={keyResults}
           onClose={() => setEditing(null)}
           onSaved={(saved) => setRows((rs) => rs.map((r) => (r.id === saved.id ? saved : r)))}
+          onDeleted={(id) => setRows((rs) => rs.filter((r) => r.id !== id))}
         />
       )}
     </div>

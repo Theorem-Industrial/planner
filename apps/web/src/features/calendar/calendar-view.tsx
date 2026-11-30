@@ -194,6 +194,7 @@ export function CalendarView({
             setItems((all) => all.map((i) => (i.id === saved.id ? saved : i)));
             setEditing(saved);
           }}
+          onDeleted={(id) => setItems((all) => all.filter((i) => i.id !== id))}
         />
       )}
     </div>
