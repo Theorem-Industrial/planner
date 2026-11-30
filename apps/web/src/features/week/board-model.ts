@@ -92,8 +92,20 @@ export function columnUsage(rows: readonly Item[], column: "A" | "B"): { used: n
 }
 
 /** The C rows in board order (done rows are in the Done column). */
+/**
+ * Everything Else (C), soonest due date first (Nick, 2026-11-29); undated items last.
+ * Items due the same day (or undated) keep their manual order.
+ */
 export function cColumn(rows: readonly Item[]): Item[] {
-  return sortCRows(rows.filter((r) => r.code === null && r.status !== "done" && r.status !== "dropped"));
+  const open = sortCRows(rows.filter((r) => r.code === null && r.status !== "done" && r.status !== "dropped"));
+  return open
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => {
+      const da = a.item.due_date ?? "9999-12-31";
+      const db = b.item.due_date ?? "9999-12-31";
+      return da < db ? -1 : da > db ? 1 : a.i - b.i;
+    })
+    .map((x) => x.item);
 }
 
 /** The Done column: newest completion first. */

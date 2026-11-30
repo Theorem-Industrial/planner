@@ -84,15 +84,13 @@ describe("StatusBoard", () => {
     await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "scheduled", due_date: "2026-11-20" }));
   });
 
-  it("dropping into Delegated asks who has it", async () => {
+  it("dropping into Delegated just changes the status, no questions", async () => {
     const user = userEvent.setup();
     const { onMove } = setup([row("x")]);
     screen.getByRole("button", { name: "Pick up x" }).focus();
     await user.keyboard(" {ArrowDown}{ArrowDown} ");
-    const dialog = await screen.findByRole("dialog", { name: /who has it/ });
-    fireEvent.change(within(dialog).getByLabelText("Delegated to"), { target: { value: "Pat" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
-    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "delegated", delegated_to: "Pat" }));
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "delegated" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("dragging B9 onto B8 in the same column reprioritizes it to B8", async () => {

@@ -611,7 +611,6 @@ function CardShell({
       categories={inline.categories}
       locked={inline.locked || locked}
       onPatch={inline.onPatch}
-      onNeedDelegate={inline.onEdit}
       onMessage={inline.onMessage}
     />
   ) : null;

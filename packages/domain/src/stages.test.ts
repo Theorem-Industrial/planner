@@ -39,9 +39,9 @@ describe("priorityOrder", () => {
 });
 
 describe("setStage", () => {
-  it("refuses Scheduled without a due date and Delegated without a name", () => {
+  it("refuses Scheduled without a due date; Delegated needs no name", () => {
     expect(setStage(item(), { stage: "scheduled" }, ctx)).toMatchObject({ ok: false, error: { code: "needs_due_date" } });
-    expect(setStage(item(), { stage: "delegated", delegated_to: "" }, ctx)).toMatchObject({ ok: false, error: { code: "needs_delegate" } });
+    expect(setStage(item(), { stage: "delegated", delegated_to: "" }, ctx)).toMatchObject({ ok: true, value: { item: { stage: "delegated", delegated_to: null } } });
   });
 
   it("sets the date in the same move and counts a later date as a move", () => {

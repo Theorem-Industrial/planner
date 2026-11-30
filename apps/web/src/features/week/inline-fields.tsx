@@ -23,7 +23,7 @@ const stop = (e: PointerEvent | KeyboardEvent) => e.stopPropagation();
 
 /**
  * Status, due date, category and subcategory, editable right on a card (no Edit panel).
- * Scheduled needs a due date and Delegated needs a name: those open the date field or the Edit panel.
+ * Scheduled needs a due date, so picking it without one opens the date field. Delegated just changes the status.
  */
 export function InlineFields({
   item,
@@ -31,7 +31,6 @@ export function InlineFields({
   locked,
   showStatus = true,
   onPatch,
-  onNeedDelegate,
   onMessage,
 }: {
   item: Item;
@@ -39,8 +38,6 @@ export function InlineFields({
   locked: boolean;
   showStatus?: boolean;
   onPatch: (item: Item, patch: InlinePatch) => void;
-  /** Delegated without a name: open the Edit panel to ask who. */
-  onNeedDelegate: (item: Item) => void;
   onMessage: (message: string) => void;
 }) {
   const dateRef = useRef<HTMLInputElement>(null);
@@ -59,7 +56,6 @@ export function InlineFields({
       dateRef.current?.showPicker?.();
       return;
     }
-    if (next === "delegated" && !item.delegated_to) return onNeedDelegate(item);
     onPatch(item, { status: "open", stage: next });
   }
 

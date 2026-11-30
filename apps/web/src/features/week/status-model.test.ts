@@ -28,14 +28,14 @@ describe("status board model", () => {
     expect(columnCards(rows, "done").map((r) => r.id)).toEqual(["d2", "d1"]);
   });
 
-  it("cross-column drops change the stage; Scheduled and Delegated ask first", () => {
+  it("cross-column drops change the stage; only Scheduled asks first", () => {
     const rows = [row("x", { due_date: "2026-11-13" }), row("y", { status: "done" })];
     expect(planStatusDrop(rows, "x", { kind: "column", column: "in_progress" })).toEqual({ ok: true, move: { stage: "in_progress" } });
     expect(planStatusDrop(rows, "x", { kind: "column", column: "done" })).toEqual({ ok: true, move: { done: true } });
     expect(planStatusDrop(rows, "x", { kind: "column", column: "scheduled" })).toEqual({
       ok: true, move: { stage: "scheduled" }, prompt: { kind: "due_date", current: "2026-11-13" },
     });
-    expect(planStatusDrop(rows, "x", { kind: "column", column: "delegated" })).toMatchObject({ prompt: { kind: "delegate" } });
+    expect(planStatusDrop(rows, "x", { kind: "column", column: "delegated" })).toEqual({ ok: true, move: { stage: "delegated" } });
     expect(planStatusDrop(rows, "y", { kind: "column", column: "todo" })).toEqual({ ok: true, move: { stage: "todo" } });
     expect(planStatusDrop(rows, "x", { kind: "column", column: "todo" })).toEqual({ ok: true, move: null });
   });
