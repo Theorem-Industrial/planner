@@ -126,9 +126,8 @@ describe("planDrop on a position", () => {
     expect(planDrop(rows, "a1", slot("A2"))).toEqual({ ok: true, move: { to: "A2" } });
   });
 
-  it("a full lane blocks an outside item, with the reason", () => {
-    const r = planDrop(rows, "c1", slot("A1")); // A1–A2 hold a1 and a2
-    expect(r).toEqual({ ok: false, message: expect.stringContaining("No room in Professional Top Priorities: all 2 spots are taken") });
+  it("a full Top Priorities lane takes the drop (its last card goes to C); a full B lane blocks, with the reason", () => {
+    expect(planDrop(rows, "c1", slot("A1"))).toEqual({ ok: true, move: { to: "A1" } }); // A1–A2 hold a1 and a2
     const full = [...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("out", null)];
     expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("Focus Areas: all 9 spots are taken") });
     expect(planDrop(full, "g8", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // its own lane can still reorder
@@ -163,9 +162,9 @@ describe("planDrop on a column", () => {
     expect(planDrop(rows, "me", colA)).toEqual({ ok: true, move: { to: "A3" } });
   });
 
-  it("A: blocked when that lane is full, even if the other lane has room", () => {
+  it("A: a full lane gives the card its last spot (that spot's card drops to the top of C), even if the other lane has room", () => {
     const rows = [row("a1", "A1"), row("a2", "A2"), row("x", null)];
-    expect(planDrop(rows, "x", colA)).toEqual({ ok: false, message: expect.stringContaining("No room in Professional Top Priorities") });
+    expect(planDrop(rows, "x", colA)).toEqual({ ok: true, move: { to: "A2" } });
   });
 
   it("B: connections first, then the grid row-major; blocked when all 14 are used", () => {

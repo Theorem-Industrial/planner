@@ -53,7 +53,8 @@ describe("status board model", () => {
   it("within a column, the A rules still hold", () => {
     const rows = [a("a1", "A1"), a("a2", "A2", { org: "theorem" }), a("a3", "A3", { org: "personal" }), row("c")];
     expect(planStatusDrop(rows, "c", { kind: "card", id: "a3" })).toMatchObject({ ok: false });
-    expect(planStatusDrop(rows, "c", { kind: "card", id: "a1" })).toMatchObject({ ok: false, message: expect.stringContaining("No room") });
+    // A full Top Priorities lane takes the card; its last item drops to C (domain rule).
+    expect(planStatusDrop(rows, "c", { kind: "card", id: "a1" })).toEqual({ ok: true, move: { to: "A1" } });
   });
 
   it("within a column, C cards reorder by index", () => {

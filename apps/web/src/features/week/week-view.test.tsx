@@ -321,25 +321,25 @@ describe("WeekView positions", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("a drop on a full lane is blocked with the reason, and nothing is saved", async () => {
+  it("a drop on full Top Priorities takes the spot and pushes the last one to the top of Everything Else", async () => {
     const user = userEvent.setup();
-    const { props, store, onMove, mk } = await setup(async (s) => {
+    const { props, store } = await setup(async (s) => {
       for (const [slot, org] of [["A1", "truda"], ["A2", "theorem"]] as const) {
         const c = await s.createItem({ title: `held ${slot}`, org, sunday: SUNDAY });
         if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: slot });
       }
       await s.createItem({ title: "Loose C", org: "arena", sunday: SUNDAY });
     });
-    void mk;
     render(<WeekView {...await props()} />);
-    const before = JSON.stringify(await store.listItems());
     screen.getByRole("button", { name: "Pick up Loose C from C" }).focus();
     await user.keyboard(" ");
     await user.keyboard("{ArrowUp>18/}"); // back through B14…B1 to A1
     await user.keyboard(" ");
-    expect(await screen.findByRole("alert")).toHaveTextContent("No room in Professional Top Priorities: all 2 spots are taken");
-    expect(onMove).not.toHaveBeenCalled();
-    expect(JSON.stringify(await store.listItems())).toBe(before);
+    expect(await screen.findByText("held A2 moved to the top of Everything Else to make room.")).toBeInTheDocument();
+    const items = await store.listItems();
+    expect(items.find((i) => i.title === "Loose C")!.code).toBe("A1");
+    expect(items.find((i) => i.title === "held A1")!.code).toBe("A2");
+    expect(items.find((i) => i.title === "held A2")).toMatchObject({ code: null, rank: 1 });
   });
 
   it("moves a card to the Done column with the keyboard: marked done, keeps its position", async () => {
@@ -476,7 +476,7 @@ describe("WeekView add and edit", () => {
     expect((await store.listItems()).find((i) => i.title === "Ship v1")).toMatchObject({ code: "A1", priority: "A" });
   });
 
-  it("refuses a third business item with an error and creates nothing", async () => {
+  it("a third business item takes the last Top Priorities spot and pushes that one to Everything Else", async () => {
     const user = userEvent.setup();
     const { props, store } = await setup(async (s) => {
       for (const [slot, org] of [["A1", "truda"], ["A2", "theorem"]] as const) {
@@ -489,8 +489,8 @@ describe("WeekView add and edit", () => {
     await user.type(within(form).getByLabelText("Title"), "One too many");
     await user.selectOptions(within(form).getByLabelText("Where"), "a");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent("No room in Professional Top Priorities: every spot is taken");
-    expect((await store.listItems()).some((i) => i.title === "One too many")).toBe(false);
+    await waitFor(async () => expect((await store.listItems()).find((i) => i.title === "One too many")?.code).toBe("A2"));
+    expect((await store.listItems()).find((i) => i.title === "held A2")!.code).toBeNull();
   });
 
   it("fills the focus grid row-major when items are added to it", async () => {

@@ -65,12 +65,11 @@ describe("week server actions", () => {
     expect(labels).toEqual({
       biz1: "A1", biz2: "A2", me1: "A3", grid1: "B6", grid2: "B7", grid3: "B8", grid4: "B9", Sam: "B1",
     });
-    // A third business item: the business lane is full, so it is refused (and nothing is created).
-    expect(await lane("biz3", "truda", "a")).toEqual({
-      ok: false,
-      message: "No room in Professional Top Priorities: every spot is taken. Move one out first.",
-    });
-    expect((await getStore().listItems()).some((i) => i.title === "biz3")).toBe(false);
+    // A third business item: the business lane is full, so it takes the last spot and biz2 drops to the top of C.
+    const third = await lane("biz3", "truda", "a");
+    if (!third.ok) throw new Error(third.message);
+    const after = Object.fromEntries(third.items!.map((i) => [i.title, i.code]));
+    expect([after.biz1, after.biz3, after.biz2]).toEqual(["A1", "A2", null]);
   });
 
   it("adds an item with a subcategory, and refuses an unknown or retired one", async () => {
@@ -147,7 +146,7 @@ describe("week server actions", () => {
     expect(done.items!.find((i) => i.id === first.id)).toMatchObject({ status: "done" });
   });
 
-  it("refuses a drop on a full lane, and a rule break, with a message", async () => {
+  it("a drop on a full Top Priorities lane pushes the last item to C; a rule break is refused with a message", async () => {
     await addItemAction({ sunday: THIS, title: "held 1", org: "truda", slot: "A1" });
     await addItemAction({ sunday: THIS, title: "held 2", org: "theorem", slot: "A2" });
     const c = await addItemAction({ sunday: THIS, title: "loose", org: "truda" });
@@ -155,15 +154,14 @@ describe("week server actions", () => {
     if (!c.ok || !p.ok) throw new Error("setup");
     const loose = p.items!.find((i) => i.title === "loose")!;
     const personal = p.items!.find((i) => i.title === "personal loose")!;
-    expect(await moveItemAction({ sunday: THIS, id: loose.id, to: "A1" })).toEqual({
-      ok: false,
-      message: "No room in Professional Top Priorities: every spot is taken. Move one out first.",
-    });
+    const moved = await moveItemAction({ sunday: THIS, id: loose.id, to: "A1" });
+    expect(moved.ok).toBe(true);
+    expect((await getStore().getItem(loose.id))!.code).toBe("A1");
+    expect((await getStore().listItems()).find((i) => i.title === "held 2")!.code).toBeNull();
     expect(await moveItemAction({ sunday: THIS, id: personal.id, to: "A2" })).toEqual({
       ok: false,
       message: "Professional Top Priorities only takes business items, and this one is personal.",
     });
-    expect((await getStore().getItem(loose.id))!.code).toBeNull();
     expect((await getStore().getItem(personal.id))!.code).toBeNull();
   });
 

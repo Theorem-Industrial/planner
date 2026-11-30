@@ -578,7 +578,7 @@ function PriorityPicker({
     if (need && orgKind(item.org) !== need) return `${need} only`;
     const { lane } = laneOfSlot(slot);
     const used = rows.filter((r) => r.lane === lane && r.code !== null && r.id !== item.id).length;
-    if (item.lane !== lane && used >= laneCapacity(lane)) return "full";
+    if (!lane.startsWith("a_") && item.lane !== lane && used >= laneCapacity(lane)) return "full";
     return null;
   };
   const areaName = (p: FocusAreaPosition) => focusAreaNames[p - 1]?.trim() || `Focus Area ${p}`;

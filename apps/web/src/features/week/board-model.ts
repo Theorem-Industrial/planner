@@ -118,6 +118,9 @@ const columnName = (c: ColumnId) => (c === "A" ? "A" : c === "B" ? "B" : c === "
  * Turn "card `activeId` dropped on `target`" into a store move, or the reason it
  * is blocked. Blocked drops never reach the store.
  */
+/** Top Priorities lanes overflow into C instead of refusing (domain rule in moveItem). */
+const isTopLane = (lane: Lane) => lane === "a_pro" || lane === "a_personal";
+
 export function planDrop(rows: readonly Item[], activeId: string, target: DropTarget | null): DropPlan {
   const active = rows.find((r) => r.id === activeId);
   if (!active || !target) return { ok: true, move: null };
@@ -131,10 +134,11 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
     if (need && orgKind(active.org) !== need) {
       return { ok: false, message: `${spotName(slot)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
-    if (active.lane !== lane && rowsInLane(rows, lane, active.id).length >= laneCapacity(lane)) {
+    if (!isTopLane(lane) && active.lane !== lane && rowsInLane(rows, lane, active.id).length >= laneCapacity(lane)) {
       return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
     }
-    return { ok: true, move: { to: slot, ...reopen } }; // inserted here; the cards below move down
+    // Inserted here; the cards below move down. A full Top Priorities lane pushes its last card to the top of C.
+    return { ok: true, move: { to: slot, ...reopen } };
   }
 
   if (target.kind === "card") {
@@ -160,11 +164,9 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
     if (free.length > 0) return { ok: true, move: { to: free[0]!, ...reopen } };
   }
   if (column === "A") {
+    // Full: take the last spot; the card there drops to the top of C.
     const lane = lanes[0]!;
-    return {
-      ok: false,
-      message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.`,
-    };
+    return { ok: true, move: { to: LANE_SLOTS[lane][laneCapacity(lane) - 1]!, ...reopen } };
   }
   const { capacity } = columnUsage(rows, "B");
   return { ok: false, message: `${columnName(column)} is full (${capacity} of ${capacity} positions in use). Move something out first.` };
