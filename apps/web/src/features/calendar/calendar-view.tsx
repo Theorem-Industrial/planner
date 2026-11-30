@@ -25,6 +25,8 @@ import { BOARD_SENSOR_OPTIONS } from "@/features/week/board";
 import { nextDropId } from "@/features/week/board-model";
 import { rangeLabel, shortDay } from "@/features/week/format";
 import { ORG_STYLE } from "@/ui/org-style";
+import { toneClass } from "@/features/week/stage-tone";
+import { boardColumnOf } from "@planner/domain/stages";
 import { Button, SegmentedControl } from "@/ui";
 import { calendarItems, itemsOn, monthGrid, planCalendarDrop, shift, type CalendarMode } from "./calendar-model";
 
@@ -221,7 +223,8 @@ function Chip({ item, full, handle, onOpen }: { item: Item; full: boolean; handl
         type="button"
         onClick={() => onOpen(item)}
         aria-label={label}
-        className={`flex min-h-11 min-w-0 flex-1 items-center rounded-md border border-line bg-surface px-2 text-left text-sm hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent ${full ? "py-2" : ""}`}
+        data-tone={boardColumnOf(item) ?? "todo"}
+        className={`flex min-h-11 min-w-0 flex-1 items-center rounded-md border ${toneClass(item)} px-2 text-left text-sm hover:brightness-95 focus-visible:outline-2 focus-visible:outline-accent ${full ? "py-2" : ""}`}
       >
         <ChipLabel item={item} full={full} />
         {full && (

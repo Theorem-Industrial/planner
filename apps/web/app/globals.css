@@ -28,17 +28,18 @@
   --color-warning: #b45309;
 
   /* One colour per org (solid), a soft tint for chips, and a readable ink on the tint */
-  --color-org-truda: #0d9488;
-  --color-org-theorem: #4f46e5;
-  --color-org-arena: #d97706;
+  /* Category colours (Nick, 2026-11-29): Truda orange, Theorem green, Arena blue (Apple system colours); Personal unchanged. */
+  --color-org-truda: #ff9500;
+  --color-org-theorem: #34c759;
+  --color-org-arena: #007aff;
   --color-org-personal: #db2777;
-  --color-org-truda-soft: #ccfbf1;
-  --color-org-theorem-soft: #e0e7ff;
-  --color-org-arena-soft: #fef3c7;
+  --color-org-truda-soft: #ffedd5;
+  --color-org-theorem-soft: #dcfce7;
+  --color-org-arena-soft: #dbeafe;
   --color-org-personal-soft: #fce7f3;
-  --color-org-truda-ink: #115e59;
-  --color-org-theorem-ink: #3730a3;
-  --color-org-arena-ink: #92400e;
+  --color-org-truda-ink: #9a3412;
+  --color-org-theorem-ink: #166534;
+  --color-org-arena-ink: #1e40af;
   --color-org-personal-ink: #9d174d;
 
   /* Type scale */
@@ -89,17 +90,17 @@
     --color-success: #4ade80;
     --color-warning: #fbbf24;
 
-    --color-org-truda: #2dd4bf;
-    --color-org-theorem: #818cf8;
-    --color-org-arena: #fbbf24;
+    --color-org-truda: #ff9f0a;
+    --color-org-theorem: #30d158;
+    --color-org-arena: #0a84ff;
     --color-org-personal: #f472b6;
-    --color-org-truda-soft: #134e4a;
-    --color-org-theorem-soft: #312e81;
-    --color-org-arena-soft: #78350f;
+    --color-org-truda-soft: #7c2d12;
+    --color-org-theorem-soft: #14532d;
+    --color-org-arena-soft: #1e3a8a;
     --color-org-personal-soft: #831843;
-    --color-org-truda-ink: #99f6e4;
-    --color-org-theorem-ink: #c7d2fe;
-    --color-org-arena-ink: #fde68a;
+    --color-org-truda-ink: #fed7aa;
+    --color-org-theorem-ink: #bbf7d0;
+    --color-org-arena-ink: #bfdbfe;
     --color-org-personal-ink: #fbcfe8;
   }
 }

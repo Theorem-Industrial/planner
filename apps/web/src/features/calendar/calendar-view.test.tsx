@@ -67,6 +67,17 @@ describe("CalendarView", () => {
     expect(chips).toEqual(["A1 Deck, Truda", "B8 Focus, Truda", "C Loose, Truda"]); // B8 = top of focus area 3
   });
 
+  it("each chip has the same status colour as its card on Weekly Focus", async () => {
+    const r = await add("Behind one", "2026-11-11");
+    await store.updateItem(r.id, { stage: "behind" });
+    await add("Finished", "2026-11-11", { done: true });
+    await view();
+    const chip = (name: RegExp) => within(day("Wed Nov 11")).getAllByRole("button", { name }).find((b) => b.hasAttribute("data-tone"))!;
+    expect(chip(/Behind one/)).toHaveAttribute("data-tone", "behind");
+    expect(chip(/Behind one/).className).toContain("bg-tone-orange");
+    expect(chip(/Finished/)).toHaveAttribute("data-tone", "done");
+  });
+
   it("done items are marked done in text and struck through; categories are listed as text", async () => {
     await add("Shipped", "2026-11-11", { done: true });
     await view();
