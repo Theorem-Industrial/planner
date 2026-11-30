@@ -118,7 +118,7 @@ describe("StatusBoard", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it("sets priority from the card: full lanes and wrong kinds are disabled", async () => {
+  it("sets priority from the card: wrong kinds are disabled; a full Top Priorities spot can still be taken", async () => {
     const user = userEvent.setup();
     const { onMove } = setup([
       row("one", { code: "A1", lane: "a_pro", rank: 1, priority: "A" }),
@@ -127,7 +127,7 @@ describe("StatusBoard", () => {
     ]);
     await user.click(screen.getByRole("button", { name: "Priority C: change priority of new" }));
     const dialog = screen.getByRole("dialog", { name: "Set priority" });
-    expect(within(dialog).getByRole("button", { name: /^A1, now one \(full\)/ })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: /^A1, now one$/ })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: /^A3, empty \(personal only\)/ })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: /^B6, empty/ }));
     expect(onMove).toHaveBeenCalledWith("new", { to: "B6" });

@@ -430,7 +430,6 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         await inWeek("biz2", "theorem", "A2");
         const third = await inWeek("biz3", "arena");
         const me = await inWeek("me", "personal");
-        expect(errorOf(await store.moveItem(W1, third.id, { to: "A1" })).code).toBe("lane_full");
         expect(errorOf(await store.moveItem(W1, third.id, { to: "A3" })).code).toBe("wrong_org_kind");
         expect(errorOf(await store.moveItem(W1, me.id, { to: "A1" })).code).toBe("wrong_org_kind");
         value(await store.moveItem(W1, me.id, { to: "A4" })); // the personal lane's first place: A3
@@ -809,12 +808,27 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(await store.getItem(a.id)).toMatchObject({ status: "open", completed_at: null, stage: "in_progress" });
       });
 
-      it("a priority change from the status board still enforces the A cap", async () => {
+      it("a move into a full A lane inserts there and pushes the lane's last item to the top of C", async () => {
         await inWeek("a1", "truda", "A1");
         await inWeek("a2", "theorem", "A2");
+        const c1 = await inWeek("old C", "truda");
         const c = await inWeek("third business");
-        expect(errorOf(await store.moveItem(W1, c.id, { to: "A2" })).code).toBe("lane_full");
-        expect((await store.getItem(c.id))!.code).toBeNull();
+        value(await store.moveItem(W1, c.id, { to: "A1" }));
+        const all = await store.listItems();
+        const by = (t: string) => all.find((i) => i.title === t)!;
+        expect([by("third business").code, by("a1").code]).toEqual(["A1", "A2"]);
+        expect(by("a2")).toMatchObject({ code: null, lane: null, priority: "C" });
+        const cOrder = all.filter((i) => i.week_id === by("a2").week_id && i.code === null).sort((x, y) => (x.rank ?? 0) - (y.rank ?? 0));
+        expect(cOrder.map((i) => i.title)).toEqual(["a2", "old C"]);
+        expect(c1.id).toBe(by("old C").id);
+        // The personal lane works the same way; B lanes still refuse when full.
+        await inWeek("p1", "personal", "A3");
+        await inWeek("p2", "personal", "A4");
+        const p3 = await inWeek("p3", "personal");
+        value(await store.moveItem(W1, p3.id, { to: "A4" }));
+        const after = await store.listItems();
+        expect(after.find((i) => i.title === "p3")!.code).toBe("A4");
+        expect(after.find((i) => i.title === "p2")!.code).toBeNull();
       });
 
       it("updateItem changes stage and delegate with the same rules", async () => {

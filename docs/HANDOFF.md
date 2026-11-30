@@ -28,3 +28,8 @@ See the chat for the exact commands: pull dev, `scripts/apply-migrations.sh` (ap
 - A1/B6/C-style position codes are internal only: never shown on the board, cards, calendar, picker or messages. Section names instead: Top Priorities (Professional | Personal), Connections and Focus Areas, Everything Else. Status board and calendar still show the tier letter (A/B/C) where there's no section around the card.
 - Connections is one column on top; Focus Areas below as three columns (one per area, ranked across then down, same order as before).
 - The board check sits right under Top Priorities.
+
+## 2026-11-29 (evening)
+- Focus Areas: three separate boxes; drag jitter fixed (blocked-drop note is overlaid now).
+- Every card edits status, due date, category and subcategory in place (priority plan and status board).
+- Full Top Priorities: the new item takes the spot, the last one drops to the top of Everything Else (toast says which).

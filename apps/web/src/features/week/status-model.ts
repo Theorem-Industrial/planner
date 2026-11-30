@@ -84,7 +84,7 @@ export function planStatusDrop(rows: readonly Item[], activeId: string, target: 
     }
     const { lane } = laneOfSlot(over.code);
     const inLane = rows.filter((r) => r.lane === lane && r.code !== null && r.id !== active.id).length;
-    if (active.lane !== lane && inLane >= laneCapacity(lane)) {
+    if (!lane.startsWith("a_") && active.lane !== lane && inLane >= laneCapacity(lane)) {
       return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
     }
     return { ok: true, move: { to: over.code } };

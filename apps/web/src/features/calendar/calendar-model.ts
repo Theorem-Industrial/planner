@@ -97,7 +97,7 @@ export function planCalendarDrop(
     }
     const { lane } = laneOfSlot(over.code);
     const used = weekRows.filter((r) => r.lane === lane && r.code !== null && r.id !== active.id).length;
-    if (active.lane !== lane && used >= laneCapacity(lane)) {
+    if (!lane.startsWith("a_") && active.lane !== lane && used >= laneCapacity(lane)) {
       return { ok: false, message: `No room in ${spotName(over.code)}: every spot is taken.` };
     }
     return { ok: true, sunday: week.start_date, move: { to: over.code } };

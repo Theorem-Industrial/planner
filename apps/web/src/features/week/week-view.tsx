@@ -9,6 +9,8 @@ import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } f
 import type { ItemMove } from "@planner/domain/week";
 import { Button, Chip, SegmentedControl, Sheet } from "@/ui";
 import { ItemDetail, type KeyResultOption } from "@/features/items/item-detail";
+import { updateItemAction, type ItemUpdateOutcome } from "@/features/items/actions";
+import type { InlinePatch } from "./inline-fields";
 import { AddItemForm, type NewWeekItem } from "./add-item-form";
 import { Board } from "./board";
 import { StatusBoard } from "./status-board";
@@ -69,6 +71,8 @@ export type WeekViewProps = {
   initialView?: "status" | "plan";
   /** One board drag: a move to a position or C, a swap, an order change and/or done. */
   onMove?: (input: { sunday: string; id: string; unlocked?: boolean } & ItemMove) => Promise<WeekActionOutcome>;
+  /** A change made right on a card (status, due date, category, subcategory). */
+  onUpdateItem?: (id: string, patch: InlinePatch) => Promise<ItemUpdateOutcome>;
 };
 
 const FAILED = "Could not save that change.";
@@ -91,6 +95,7 @@ export function WeekView({
   onAddItem = addItemAction,
   onToggleDone = setDoneAction,
   onMove = moveItemAction,
+  onUpdateItem = updateItemAction,
   initialView = "plan",
 }: WeekViewProps) {
   const [week, setWeek] = useState(initialWeek);
@@ -185,7 +190,9 @@ export function WeekView({
         () => onAddItem({ sunday, ...item, ...guard }),
         (message) => resolve(message),
         (outcome) => {
-          if (outcome.displacedId) {
+          const bumped = outcome.items?.find((i) => i.code === null && rows.some((r) => r.id === i.id && r.code?.startsWith("A")));
+          if (bumped) setToast(`${bumped.title} moved to the top of Everything Else to make room.`);
+          else if (outcome.displacedId) {
             setToast(`${nameOf(outcome.displacedId)} lost its spot to the new item and moved to Everything Else.`);
           }
           resolve(null);
@@ -220,8 +227,31 @@ export function WeekView({
       try {
         const outcome = await onMove({ sunday, id, ...move, ...guard });
         if (!outcome.ok) return setPageError(outcome.message);
+        const bumped = outcome.items?.find(
+          (i) => i.id !== id && i.code === null && rows.some((r) => r.id === i.id && r.code?.startsWith("A")),
+        );
         apply(outcome);
+        if (bumped) setToast(`${bumped.title} moved to the top of Everything Else to make room.`);
       } catch {
+        setPageError(FAILED);
+      }
+    });
+  }
+
+  /** Save a change made right on a card; the card shows the saved item. */
+  function patchItem(item: Item, patch: InlinePatch) {
+    setPageError(null);
+    setRows((rs) => rs.map((r) => (r.id === item.id ? { ...r, ...patch } : r))); // shows at once
+    startTransition(async () => {
+      try {
+        const outcome = await onUpdateItem(item.id, patch);
+        if (!outcome.ok) {
+          setRows((rs) => rs.map((r) => (r.id === item.id ? item : r)));
+          return setPageError(outcome.message);
+        }
+        setRows((rs) => rs.map((r) => (r.id === outcome.item.id ? outcome.item : r)));
+      } catch {
+        setRows((rs) => rs.map((r) => (r.id === item.id ? item : r)));
         setPageError(FAILED);
       }
     });
@@ -293,6 +323,7 @@ export function WeekView({
           onToggleDone={toggleDone}
           onEdit={setEditing}
           focusAreaNames={[1, 2, 3].map((p) => week.focus_areas.find((f) => f.position === p)?.name ?? "")}
+          onPatch={patchItem}
         />
       ) : (
         <Board
@@ -309,6 +340,7 @@ export function WeekView({
             setTarget(slot);
           }}
           onRename={rename}
+          onPatch={patchItem}
         />
       )}
 

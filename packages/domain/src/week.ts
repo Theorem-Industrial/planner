@@ -297,13 +297,17 @@ function inLane(items: readonly Item[], weekId: string, lane: Lane, exceptId?: s
  * - Moving to a position in a lane INSERTS the row there: the lane is renumbered in the new order,
  *   so moving the item labelled B9 above the one labelled B8 makes it B8 and the old B8 B9.
  *   The lane it leaves closes up the same way. Gaps in a lane close whenever it is reordered.
- * - A drop on a lane that is full and does not already hold the row is refused (`lane_full`);
- *   a move never pushes an item down to C.
+ * - Top Priorities overflow: a move into a full A lane (A1–A2 or A3–A4) still inserts the row,
+ *   and the row that falls off the bottom of that lane goes to the TOP of C (Nick, 2026-11-29).
+ * - A move into a full B lane is refused (`lane_full`); B never pushes an item down to C.
  * - A lane keeps its rule (business in A1–A2, personal in A3–A4); a break is refused and nothing changes.
  * - "C" frees the position and puts the row at `index` among the C rows (ranks renumbered 1..n).
  * - `done` changes status only; a done item keeps its position, so a done A item still counts for the signal.
  * Rows of other weeks are never touched, and an item of another week is refused.
  */
+/** The A lanes: full ones push their last row down to the top of C instead of refusing. */
+const isTopPriorityLane = (lane: Lane) => lane === "a_pro" || lane === "a_personal";
+
 export function moveItem(
   state: PlannerState,
   sunday: string,
@@ -378,8 +382,16 @@ export function moveItem(
     const { lane, position } = laneOfSlot(slot);
     const bad = checkSlot({ start_date: sunday, assignments: [], items: [x] }, slot, x.id);
     if (bad) return err(bad);
-    const others = inLane(items, week.id, lane, x.id);
-    if (fromLane !== lane && others.length >= laneCapacity(lane)) return err({ code: "lane_full", slot, lane });
+    let others = inLane(items, week.id, lane, x.id);
+    let bumped: Item | null = null;
+    if (fromLane !== lane && others.length >= laneCapacity(lane)) {
+      if (!isTopPriorityLane(lane)) return err({ code: "lane_full", slot, lane });
+      // Insert anyway; whoever ends up below the last position drops to the top of C.
+      const index = Math.min(position, others.length + 1) - 1;
+      const order = [...others.slice(0, index), x, ...others.slice(index)];
+      bumped = order[order.length - 1]!;
+      others = others.filter((o) => o.id !== bumped!.id);
+    }
     const index = Math.min(position, others.length + 1) - 1;
     const priority = priorityFor(slot);
     if (x.priority !== priority) {
@@ -389,6 +401,17 @@ export function moveItem(
     }
     renumber(lane, [...others.slice(0, index), x, ...others.slice(index)]);
     if (fromLane && fromLane !== lane) renumber(fromLane, inLane(items, week.id, fromLane, x.id));
+    if (bumped) {
+      const b = items.find((i) => i.id === bumped!.id)!;
+      if (b.priority !== "C") events.push(itemEvent(ctx, b.id, "priority_changed", b.priority, "C"));
+      put(touch({ ...b, ...placement(null), priority: "C" }));
+      const cRows = sortCRows(items.filter((i) => i.week_id === week.id && i.code === null && i.id !== b.id));
+      const ordered = [items.find((i) => i.id === b.id)!, ...cRows];
+      items = items.map((i) => {
+        const pos = ordered.findIndex((o) => o.id === i.id);
+        return pos < 0 || i.rank === pos + 1 ? i : touch({ ...i, rank: pos + 1 });
+      });
+    }
     x = items.find((i) => i.id === x.id)!;
   }
 

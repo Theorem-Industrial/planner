@@ -114,7 +114,8 @@ const newItemInput = z.object({
 });
 
 /**
- * Server action: add an item to a week, optionally straight into a position. A full lane or a
+ * Server action: add an item to a week, optionally straight into a position. A full Top Priorities
+ * lane takes it in its last spot and pushes that spot's item to the top of C; a full B lane or a
  * rule break (a personal item in A1) refuses it and nothing is created.
  */
 export async function addItemAction(input: unknown): Promise<WeekActionOutcome> {

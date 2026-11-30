@@ -553,10 +553,20 @@ describe("moveItem (the board)", () => {
     expect(codes(ok)).toMatchObject({ loose: "A3", me: "A4" });
   });
 
-  it("A has two lanes of two: a third business item is refused even though A3–A4 are free", () => {
+  it("a third business item into full A1–A2 takes its spot and pushes the last one to the top of C (A3–A4 untouched)", () => {
     const s = lane([["a", "A1"], ["b", "A2"], ["c", "B1"]]);
-    const r = move(s, "c", { to: "A1" });
-    expect(r).toEqual({ ok: false, error: { code: "lane_full", slot: "A1", lane: "a_pro" } });
+    s.items = [...s.items, item("c1", "truda", null, { week_id: `wk-${W1}`, rank: 1 })];
+    const out = unwrap(move(s, "c", { to: "A1" }));
+    expect(codes(out)).toMatchObject({ c: "A1", a: "A2", b: null });
+    const cRows = sortCRows(out.items.filter((i) => i.week_id === `wk-${W1}` && i.code === null));
+    expect(cRows.map((i) => [i.id, i.rank])).toEqual([["b", 1], ["c1", 2]]);
+    expect(out.items.find((i) => i.id === "b")).toMatchObject({ priority: "C", lane: null });
+    expect(out.events.some((e) => e.item_id === "b" && e.kind === "priority_changed")).toBe(true);
+  });
+
+  it("a full B lane still refuses", () => {
+    const s = lane([["a", "B1"], ["b", "B2"], ["c", "B3"], ["d", "B4"], ["e", "B5"], ["x", "B6"]]);
+    expect(move(s, "x", { to: "B1" })).toEqual({ ok: false, error: { code: "lane_full", slot: "B1", lane: "b_conn" } });
   });
 
   it("moves to C: frees the position, closes the lane, ranks it among the C rows", () => {

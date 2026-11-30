@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -37,6 +37,7 @@ import {
   type DropPlan,
 } from "./board-model";
 import { dueLabel } from "./format";
+import { InlineFields, type InlinePatch } from "./inline-fields";
 
 /**
  * Drag activation. Mouse: after 6 px of movement, so clicks still work. Touch:
@@ -67,7 +68,19 @@ export type BoardProps = {
   /** Click an empty position to put an item in it. */
   onAssignEmpty: (slot: Slot) => void;
   onRename: (position: FocusAreaPosition, name: string) => void;
+  /** A change made right on a card (status, due date, category, subcategory); the parent saves it. */
+  onPatch?: (item: Item, patch: InlinePatch) => void;
 };
+
+/** What a card needs to edit itself in place. Absent: cards show read-only text instead. */
+type InlineCtx = {
+  categories: readonly CategoryDef[];
+  locked: boolean;
+  onPatch: (item: Item, patch: InlinePatch) => void;
+  onEdit: (item: Item) => void;
+  onMessage: (message: string) => void;
+};
+const Inline = createContext<InlineCtx | null>(null);
 
 const meta = (item: Item) =>
   [getOrg(item.org).label, item.due_date ? `due ${dueLabel(item.due_date)}` : null, item.key_result_id ? "KR" : null]
@@ -77,7 +90,7 @@ const meta = (item: Item) =>
 const carriedLabel = (item: Item) =>
   item.carried_from !== null ? `Carried · ${item.carried_weeks} ${item.carried_weeks === 1 ? "week" : "weeks"}` : null;
 
-export function Board({ rows, week, categories, locked, onMove, onBlocked, onToggleDone, onEdit, onAssignEmpty, onRename }: BoardProps) {
+export function Board({ rows, week, categories, locked, onMove, onBlocked, onToggleDone, onEdit, onAssignEmpty, onRename, onPatch }: BoardProps) {
   /** "" = every card; "none" = cards without a subcategory; otherwise a subcategory id. Dims the rest, so positions never move. */
   const [filter, setFilter] = useState("");
   const [groupBy, setGroupBy] = useState(false);
@@ -264,6 +277,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
   const a = columnUsage(rows, "A");
 
   return (
+    <Inline.Provider value={onPatch ? { categories, locked, onPatch, onEdit, onMessage: onBlocked } : null}>
     <DndContext
       id="priority-plan"
       sensors={sensors}
@@ -323,28 +337,44 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
           </ul>
         </Column>
 
-        <Column id="B" boxKey="focus" title="Focus Areas" droppable={false} usage={`${tally(FOCUS_SLOTS).total} / ${FOCUS_SLOTS.length} spots used`}>
-          {/* One column per focus area, ranked across then down. */}
-          <div aria-label="Focus Areas" role="list" className="grid min-w-0 grid-cols-3 gap-2">
+        {/* Focus Areas: three separate boxes side by side, one column each, ranked top to bottom. */}
+        <section aria-labelledby="focus-areas" className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-2 px-1">
+            <h3 id="focus-areas" className="text-sm font-semibold">
+              Focus Areas
+            </h3>
+            <span className="text-xs tabular-nums text-ink-muted">
+              {tally(FOCUS_SLOTS).total} / {FOCUS_SLOTS.length} spots used
+            </span>
+          </div>
+          <div className="grid min-w-0 gap-3 md:grid-cols-3">
             {POSITIONS.map((position) => {
               const name = week.focus_areas.find((f) => f.position === position)?.name ?? "";
+              const slots = slotsForFocusArea(position);
               return (
-                <div key={position} role="listitem" className="flex min-w-0 flex-col gap-2">
-                  <FocusAreaName
-                    key={`${position}:${name}`}
-                    position={position}
-                    name={name}
-                    readOnly={locked}
-                    onRename={(n) => onRename(position, n)}
-                  />
-                  <ul aria-label={name ? `Focus Area ${position}: ${name}` : `Focus Area ${position}`} className="flex min-w-0 flex-col gap-2">
-                    {slotsForFocusArea(position).map((slot) => lane(slot, true))}
+                <section
+                  key={position}
+                  aria-label={name ? `Focus Area ${position}: ${name}` : `Focus Area ${position}`}
+                  className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface/60 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <FocusAreaName
+                      key={`${position}:${name}`}
+                      position={position}
+                      name={name}
+                      readOnly={locked}
+                      onRename={(n) => onRename(position, n)}
+                    />
+                    {tallyHead(tally(slots))}
+                  </div>
+                  <ul aria-label={`Focus Area ${position} spots`} className="flex min-w-0 flex-col gap-2">
+                    {slots.map((slot) => lane(slot))}
                   </ul>
-                </div>
+                </section>
               );
             })}
           </div>
-        </Column>
+        </section>
 
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Column id="C" hint={hintFor(columnDropId("C"))} usage={`${cRows.length} ${cRows.length === 1 ? "item" : "items"}`}>
@@ -396,6 +426,7 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
         ) : null}
       </DragOverlay>
     </DndContext>
+    </Inline.Provider>
   );
 }
 
@@ -453,7 +484,7 @@ function Column({
     <section
       ref={setNodeRef}
       aria-labelledby={labelId}
-      className={`flex min-h-40 min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3 ${hint ? HINT[hint] : ""}`}
+      className={`relative flex min-h-40 min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface/60 p-3 ${hint ? HINT[hint] : ""}`}
     >
       <div className="flex items-baseline justify-between gap-2">
         <h3 id={labelId} className="text-sm font-semibold">
@@ -463,7 +494,8 @@ function Column({
       </div>
       {note && <p className="-mt-2 text-[13px] text-ink-muted">{note}</p>}
       {hint === "blocked" && (
-        <p role="note" className="text-xs font-medium text-danger">
+        // Overlaid, not in the flow: a note that pushes the cards down makes them jump under the pointer mid-drag.
+        <p role="note" className="pointer-events-none absolute right-3 top-9 rounded bg-surface px-1.5 text-xs font-medium text-danger shadow-sheet">
           Not allowed here
         </p>
       )}
@@ -528,6 +560,7 @@ function CardShell({
   hint?: "ok" | "blocked";
 }) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging } = drag;
+  const inline = useContext(Inline);
   const done = item.status === "done";
   const carried = carriedLabel(item);
   const def = item.category === null ? null : categories.find((c) => c.id === item.category);
@@ -557,15 +590,29 @@ function CardShell({
     <span className={`flex min-w-0 flex-1 flex-col py-1 text-sm ${done ? "line-through opacity-60" : ""}`}>
       <span className="break-words font-medium">{item.title}</span>
       {item.sub && <span className="break-words text-xs text-ink-muted">{item.sub}</span>}
-      <span className="text-xs text-ink-muted">{meta(item)}</span>
+      {inline ? (
+        item.key_result_id && <span className="text-xs text-ink-muted">KR</span>
+      ) : (
+        <span className="text-xs text-ink-muted">{meta(item)}</span>
+      )}
     </span>
   );
   const chips = (
     <>
-      {subcategory && <Chip className="shrink-0" data-testid="subcategory-chip">{subcategory}</Chip>}
+      {subcategory && !inline && <Chip className="shrink-0" data-testid="subcategory-chip">{subcategory}</Chip>}
       {carried && <Chip className="shrink-0">{carried}</Chip>}
     </>
   );
+  const fields = inline ? (
+    <InlineFields
+      item={item}
+      categories={inline.categories}
+      locked={inline.locked || locked}
+      onPatch={inline.onPatch}
+      onNeedDelegate={inline.onEdit}
+      onMessage={inline.onMessage}
+    />
+  ) : null;
   const edit = locked ? null : (
     <Button variant="ghost" onClick={() => onEdit(item)} aria-label={`Edit: ${item.title}`}>
       Edit
@@ -580,7 +627,7 @@ function CardShell({
       {...listeners}
       aria-label={Tag === "li" ? `${badge}: ${item.title}${done ? " (done)" : ""}` : undefined}
       className={`select-none rounded-lg border border-line bg-surface [-webkit-touch-callout:none] ${
-        compact ? "flex min-h-20 flex-col gap-1 p-1" : "flex items-center gap-1 py-1 pl-1 pr-2"
+        compact ? "flex min-h-20 flex-col gap-1 p-1" : "flex flex-col gap-1 py-1 pl-1 pr-2"
       } ${isDragging ? "opacity-40" : ""} ${dim ? "opacity-40" : ""} ${hint ? HINT[hint] : ""}`}
     >
       {compact ? (
@@ -591,15 +638,19 @@ function CardShell({
           </div>
           {body}
           <div className="flex flex-wrap items-center gap-1">{chips}</div>
+          {fields}
           {edit}
         </>
       ) : (
         <>
-          {handle ?? <span className="w-2 shrink-0" />}
-          {checkbox}
-          {body}
-          {chips}
-          {edit}
+          <div className="flex items-center gap-1">
+            {handle ?? <span className="w-2 shrink-0" />}
+            {checkbox}
+            {body}
+            {chips}
+            {edit}
+          </div>
+          {fields && <div className="pl-11">{fields}</div>}
         </>
       )}
     </Tag>
