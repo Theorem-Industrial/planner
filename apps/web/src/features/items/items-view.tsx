@@ -11,10 +11,11 @@ import { Button, Checkbox, useListKeys } from "@/ui";
 import { addTaskAction, markDoneAction, dropItemAction, type AddTaskOutcome, type ItemActionOutcome } from "./actions";
 import { AddItemForm } from "@/features/week/add-item-form";
 import { GROUPS, groupByCategory, groupItems } from "./group";
-import { STAGE_LABEL } from "@planner/domain/stages";
+import { boardColumnOf, STAGE_LABEL } from "@planner/domain/stages";
 import { dueLabel } from "@/features/week/format";
 import { ChevronRight } from "@/ui/icons";
 import { ORG_STYLE } from "@/ui/org-style";
+import { toneClass } from "@/features/week/stage-tone";
 import { ItemDetail, type KeyResultOption } from "./item-detail";
 
 export type ItemsViewProps = {
@@ -93,7 +94,13 @@ export function ItemsView({
   const row = (item: Item) => {
     const overdue = item.due_date !== null && isOverdue(item.due_date, today);
     return (
-      <li key={item.id} data-nav-row tabIndex={-1} className="flex items-center gap-1 py-1 pl-3 pr-1">
+      <li
+        key={item.id}
+        data-nav-row
+        tabIndex={-1}
+        data-tone={boardColumnOf(item) ?? "todo"}
+        className={`flex items-center gap-1 rounded-xl border py-1 pl-3 pr-1 ${toneClass(item)}`}
+      >
         <Checkbox
           label={null}
           checked={false}
@@ -220,7 +227,7 @@ export function ItemsView({
               <h2 id={`cat-${g.key}`} className="mb-2 text-sm font-semibold text-ink-muted">
                 {g.label}
               </h2>
-              <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">{g.items.map(row)}</ul>
+              <ul className="flex flex-col gap-1.5">{g.items.map(row)}</ul>
             </section>
           ))
         : GROUPS.map((g) =>
@@ -229,7 +236,7 @@ export function ItemsView({
                 <h2 id={`group-${g}`} className="mb-2 text-sm font-semibold text-ink-muted">
                   {GROUP_LABEL[g]}
                 </h2>
-                <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">{groups[g].map(row)}</ul>
+                <ul className="flex flex-col gap-1.5">{groups[g].map(row)}</ul>
               </section>
             ),
           )}

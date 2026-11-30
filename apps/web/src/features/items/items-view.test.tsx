@@ -166,4 +166,12 @@ describe("ItemsView", () => {
     await user.click(screen.getByRole("button", { name: "Add task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nope");
   });
+
+  it("colours each row by status, the same as Weekly Focus", () => {
+    render(<ItemsView items={[item({ id: "s", title: "Stuck one", stage: "blocked" }), item({ id: "d", title: "Handed off", stage: "delegated" })]} today={TODAY} />);
+    const row = (title: string) => screen.getByRole("button", { name: `Details: ${title}` }).closest("li")!;
+    expect(row("Stuck one")).toHaveAttribute("data-tone", "blocked");
+    expect(row("Stuck one").className).toContain("bg-tone-red");
+    expect(row("Handed off").className).toContain("bg-tone-lightblue");
+  });
 });
