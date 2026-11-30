@@ -81,6 +81,8 @@ describe("CalendarView", () => {
     const order = (name: string) =>
       Array.from(day(name).querySelectorAll("ul > li")).map((li) => li.getAttribute("data-testid")?.replace("divider-", "--- under ") ?? li.textContent?.match(/Loose|Deck|Focus|B only|Only C/)?.[0]);
     expect(order("Wed Nov 11")).toEqual(["Deck", "--- under A", "Focus", "--- under B", "Loose"]);
+    expect(within(day("Wed Nov 11")).getByTestId("divider-A").className).toContain("h-1 rounded-full bg-ink");
+    expect(within(day("Wed Nov 11")).getByTestId("divider-B").className).toContain("bg-ink/30");
     expect(order("Thu Nov 12")).toEqual(["B only"]); // nothing follows, so no line
     expect(order("Fri Nov 13")).toEqual(["Only C"]);
   });
