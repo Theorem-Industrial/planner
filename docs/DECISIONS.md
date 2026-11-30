@@ -157,3 +157,8 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 
 ## 2026-11-29 — Calendar: drag a card to another day (Nick)
 - In Month and Week views, dragging a card onto another day (its cell or one of its cards) sets the due date to that day (`plannedNewDate`, saved with updateItem). Dropping on a card of the same day still reorders. The A line is bold ink; the B line stays light.
+
+## 2026-11-30 — Quick add fixed; one Status field; Save closes (Nick)
+- Quick add never had a store (a leftover stub threw "Couldn't save"). It now uses the real store, puts the item straight into this week, and refreshes the page.
+- The Edit panel has one Status field: To do … Blocked, Done, Dropped (the old open/done/dropped field is gone).
+- Edit panel follows the iOS sheet pattern: Cancel discards, Save keeps the change and closes (with nothing changed it just closes).
