@@ -66,7 +66,10 @@ function withDivider(list: readonly Item[], render: (item: Item) => ReactNode): 
     const next = list[i + 1];
     if (next && tier(it) !== "C" && tier(next) !== tier(it)) {
       out.push(
-        <li key={`divider-${tier(it)}`} role="presentation" aria-hidden="true" data-testid={`divider-${tier(it)}`} className="my-1 h-0.5 rounded-full bg-ink/30" />,
+        <li key={`divider-${tier(it)}`} role="presentation" aria-hidden="true" data-testid={`divider-${tier(it)}`}
+          // Under A: bold, full-strength ink (black; white in dark mode). Under B: the light line.
+          className={tier(it) === "A" ? "my-1 h-1 rounded-full bg-ink" : "my-1 h-0.5 rounded-full bg-ink/30"}
+        />,
       );
     }
   });
