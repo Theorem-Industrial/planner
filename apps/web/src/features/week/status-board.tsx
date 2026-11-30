@@ -325,7 +325,7 @@ const HINT = {
 function EmptyHint({ column }: { column: BoardColumn }) {
   const text: Record<BoardColumn, string> = {
     todo: "New items land here.",
-    scheduled: "Drop a card here and pick a date.",
+    scheduled: "Drop what has a time set.",
     delegated: "Drop what someone else is handling.",
     in_progress: "Drop what you are working on now.",
     behind: "Drop what is slipping.",

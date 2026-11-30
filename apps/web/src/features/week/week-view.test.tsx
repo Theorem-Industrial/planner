@@ -246,22 +246,26 @@ describe("WeekView positions", () => {
     const { props, store } = await setup();
     render(<WeekView {...await props()} />);
     await user.click(screen.getByRole("button", { name: /^A1: empty/ }));
-    const dialog = screen.getByRole("dialog", { name: "Move to A1" });
+    const dialog = screen.getByRole("dialog", { name: "Add to Professional Top Priorities" });
     await user.click(within(dialog).getByRole("button", { name: /Board deck/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(card(/^A1: Board deck/)).toBeInTheDocument();
     expect((await store.getWeek(SUNDAY))?.assignments).toEqual([expect.objectContaining({ slot: "A1" })]);
   });
 
-  it("rejects a wrong-kind item inline and keeps the sheet open", async () => {
+  it("only offers tasks that fit the spot, and a search narrows the list", async () => {
     const user = userEvent.setup();
     const { props } = await setup();
     render(<WeekView {...await props()} />);
     await user.click(screen.getByRole("button", { name: /^A1: empty/ }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Dentist/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Professional Top Priorities only takes business items, and this one is personal.");
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^A1: empty/ })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /Dentist/ })).not.toBeInTheDocument(); // personal: not for Professional
+    expect(within(dialog).getByRole("button", { name: /Board deck/ })).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Find a task"), "zzz");
+    expect(within(dialog).queryByRole("button", { name: /Board deck/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByText("No matching tasks.")).toBeInTheDocument();
+    // The category choice for a new task only offers business categories here.
+    expect(within(within(dialog).getByLabelText("Category")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Truda", "Theorem", "Arena"]);
   });
 
   it("adding an item to a lane puts it in the next free position, in order", async () => {
@@ -425,19 +429,18 @@ describe("WeekView positions", () => {
     expect(await within(screen.getByRole("region", { name: "Everything Else" })).findByRole("listitem", { name: "C: finished" })).toBeInTheDocument();
   });
 
-  it("adds a connection as an ordinary item: the person is the title, the ask is the sub line", async () => {
+  it("adds something new straight into an empty connection spot, like any task", async () => {
     const user = userEvent.setup();
     const { props, store } = await setup();
     render(<WeekView {...await props()} />);
     await user.click(screen.getByRole("button", { name: /^B1: empty/ }));
-    const dialog = screen.getByRole("dialog", { name: "Move to B1" });
-    await user.type(within(dialog).getByLabelText("Connection name"), "Sam Lee");
-    await user.type(within(dialog).getByLabelText("Connection ask"), "Intro to the CFO");
-    await user.click(within(dialog).getByRole("button", { name: "Add connection" }));
-    const row = await screen.findByRole("listitem", { name: /^B1: Sam Lee/ });
-    expect(row).toHaveTextContent("Intro to the CFO");
+    const dialog = screen.getByRole("dialog", { name: "Add to Connections" });
+    expect(within(dialog).queryByLabelText("Connection ask")).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("New task"), "Sam Lee");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await screen.findByRole("listitem", { name: /^B1: Sam Lee/ });
     const created = (await store.listItems()).find((i) => i.title === "Sam Lee")!;
-    expect(created).toMatchObject({ sub: "Intro to the CFO", priority: "B" });
+    expect(created).toMatchObject({ priority: "B" });
     expect((await store.getWeek(SUNDAY))?.assignments).toEqual([expect.objectContaining({ slot: "B1", item_id: created.id })]);
   });
 
@@ -773,17 +776,20 @@ describe("WeekView editing right on a card", () => {
     expect(screen.queryByRole("dialog", { name: "Item details" })).not.toBeInTheDocument();
   });
 
-  it("Scheduled without a due date asks for a date instead of saving", async () => {
+  it("Scheduled without a due date just saves the status, like any other", async () => {
     const user = userEvent.setup();
-    const { props } = await setup(async (s) => {
+    const { props, store } = await setup(async (s) => {
       await s.createItem({ title: "undated", org: "truda", sunday: SUNDAY });
     });
-    const onUpdateItem = vi.fn();
+    const onUpdateItem = vi.fn(async (id: string, patch: object) => {
+      const r = await store.updateItem(id, patch);
+      return r.ok ? { ok: true as const, item: r.value, events: [] } : { ok: false as const, message: "nope" };
+    });
     render(<WeekView {...await props()} onUpdateItem={onUpdateItem} />);
-    const card = screen.getByRole("listitem", { name: "C: undated" });
-    await user.selectOptions(within(card).getByLabelText("Status of undated"), "scheduled");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Pick a due date to schedule it.");
-    expect(onUpdateItem).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText("Status of undated"), "scheduled");
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "C: undated" }).className).toContain("bg-tone-purple"));
+    expect((await store.listItems()).find((i) => i.title === "undated")!.stage).toBe("scheduled");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a Top Priorities card only offers categories its spot allows", async () => {

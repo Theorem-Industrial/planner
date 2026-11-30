@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { DEFAULT_CATEGORIES } from "@planner/domain/categories";
@@ -72,16 +72,13 @@ describe("StatusBoard", () => {
     expect(onMove).toHaveBeenCalledWith("x", { stage: "in_progress" });
   });
 
-  it("dropping into Scheduled asks for a due date before saving", async () => {
+  it("dropping into Scheduled just changes the status, no questions", async () => {
     const user = userEvent.setup();
     const { onMove } = setup([row("x")]);
     screen.getByRole("button", { name: "Pick up x" }).focus();
     await user.keyboard(" {ArrowDown} ");
-    expect(onMove).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog", { name: /pick a due date/ });
-    fireEvent.change(within(dialog).getByLabelText("Due date"), { target: { value: "2026-11-20" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Schedule" }));
-    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "scheduled", due_date: "2026-11-20" }));
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith("x", { stage: "scheduled" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("dropping into Delegated just changes the status, no questions", async () => {
