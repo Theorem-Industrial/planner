@@ -23,7 +23,7 @@ const stop = (e: PointerEvent | KeyboardEvent) => e.stopPropagation();
 
 /**
  * Status, due date, category and subcategory, editable right on a card (no Edit panel).
- * Scheduled needs a due date, so picking it without one opens the date field. Delegated just changes the status.
+ * Every status is just a status: picking one saves it (no prompts).
  */
 export function InlineFields({
   item,
@@ -50,12 +50,6 @@ export function InlineFields({
   function setStatus(next: BoardColumn) {
     if (next === status) return;
     if (next === "done") return onPatch(item, { status: "done" });
-    if (next === "scheduled" && !item.due_date) {
-      onMessage("Pick a due date to schedule it.");
-      dateRef.current?.focus();
-      dateRef.current?.showPicker?.();
-      return;
-    }
     onPatch(item, { status: "open", stage: next });
   }
 

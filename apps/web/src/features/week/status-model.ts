@@ -55,7 +55,6 @@ function toColumn(active: Item, column: BoardColumn): StatusPlan {
   const from = boardColumnOf(active);
   if (from === column) return NOTHING;
   if (column === "done") return { ok: true, move: { done: true } };
-  if (column === "scheduled") return { ok: true, move: { stage: "scheduled" }, prompt: { kind: "due_date", current: active.due_date } };
   return { ok: true, move: { stage: column } };
 }
 

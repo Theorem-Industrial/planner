@@ -150,3 +150,7 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 - Opening the current week pulls every open item with no week (All Tasks, quick add, import backlog) into Everything Else (`pullBacklogIntoWeek`). Due date decides where it sorts; undated last.
 - Carry-over now brings every open item, Everything Else included (as C, same order), not just slotted ones. Old rows stay in their week.
 - Edit panel has "Delete task" with a confirm step; it deletes the item and its history for good (`deleteItemAction`).
+
+## 2026-11-29 — Simpler "fill a spot" panel; Scheduled needs no date (Nick)
+- Tapping an empty spot opens one panel for every section: "Add something new" (title + category) or pick a task (search, tasks that fit the spot only, Everything Else first). No connection-specific form; spot names instead of codes.
+- No status needs anything extra any more: Scheduled works without a date (no date prompt, no jump to the date picker).

@@ -2,12 +2,14 @@
 
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import type { CategoryDef } from "@planner/domain/categories";
-import { ORGS, type OrgId } from "@planner/domain/orgs";
+import { ORGS, orgKind, type OrgId } from "@planner/domain/orgs";
 import { weeklySignal } from "@planner/domain/signal";
-import { isConnectionSlot } from "@planner/domain/slots";
+import { requiredOrgKind } from "@planner/domain/slots";
+import { ORG_STYLE } from "@/ui/org-style";
+import { spotName } from "./spot-names";
 import type { FocusAreaPosition, Item, ItemEvent, Slot, SlotAssignment, Week } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
-import { Button, Chip, SegmentedControl, Sheet } from "@/ui";
+import { Button, SegmentedControl, Sheet } from "@/ui";
 import { ItemDetail, type KeyResultOption } from "@/features/items/item-detail";
 import { updateItemAction, type ItemUpdateOutcome } from "@/features/items/actions";
 import type { InlinePatch } from "./inline-fields";
@@ -358,7 +360,7 @@ export function WeekView({
         </div>
       )}
 
-      <Sheet open={target !== null} onClose={() => setTarget(null)} title={target ? `Move to ${target}` : "Move to…"}>
+      <Sheet open={target !== null} onClose={() => setTarget(null)} title={target ? `Add to ${spotName(target)}` : "Add…"}>
         {target && (
           <AssignPanel
             slot={target}
@@ -389,6 +391,10 @@ export function WeekView({
   );
 }
 
+/**
+ * Fill an empty spot (or replace what's in it): type to add something new, or pick an existing task.
+ * Same for every section (Nick, 2026-11-29: no special connection form).
+ */
 function AssignPanel({
   slot,
   items,
@@ -408,15 +414,28 @@ function AssignPanel({
   onClear: () => void;
   onAddItem: (form: { title: string; org: OrgId; sub: string }) => void;
 }) {
-  const forConnection = isConnectionSlot(slot);
+  const need = requiredOrgKind(slot);
+  const orgs = ORGS.filter((o) => !need || o.kind === need);
   const [title, setTitle] = useState("");
-  const [org, setOrg] = useState<OrgId>("truda");
-  const [sub, setSub] = useState("");
-  const candidates = items;
+  const [org, setOrg] = useState<OrgId>(orgs[0]!.id);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  // Tasks that can take this spot: the right kind for Top Priorities, open, matching the search.
+  // Everything Else first (soonest due first), then tasks already in another spot.
+  const candidates = items
+    .filter((c) => c.status === "open" && (!need || orgKind(c.org) === need))
+    .filter((c) => !q || c.title.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const pa = slotOfId(a.id) ? 1 : 0;
+      const pb = slotOfId(b.id) ? 1 : 0;
+      if (pa !== pb) return pa - pb;
+      return (a.due_date ?? "9999-12-31").localeCompare(b.due_date ?? "9999-12-31");
+    });
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    onAddItem({ title, org, sub });
+    if (!title.trim()) return;
+    onAddItem({ title: title.trim(), org, sub: "" });
   }
 
   return (
@@ -426,66 +445,66 @@ function AssignPanel({
           {error}
         </p>
       )}
-      {candidates.length === 0 && (
-        <p className="text-sm text-ink-muted">No open items.</p>
-      )}
-      <ul className="flex flex-col gap-1">
-        {candidates.map((c) => {
-          const where = slotOfId(c.id);
-          return (
-            <li key={c.id}>
-              <button
-                type="button"
-                disabled={c.id === current}
-                onClick={() => onPick(c.id)}
-                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-ink/5 disabled:opacity-50"
-              >
-                <span className="flex-1 font-medium">{c.title}</span>
-                <Chip org={c.org} />
-                {where && <Chip>in {where}</Chip>}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
 
-      {forConnection && (
-        <form onSubmit={submit} className="flex flex-col gap-2 border-t border-line pt-3" aria-label="New connection">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Who to reach out to"
-            aria-label="Connection name"
-            className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
-          />
-          <select
-            value={org}
-            onChange={(e) => setOrg(e.target.value as OrgId)}
-            aria-label="Connection org"
-            className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
-          >
-            {ORGS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <input
-            value={sub}
-            onChange={(e) => setSub(e.target.value)}
-            placeholder="The ask (optional)"
-            aria-label="Connection ask"
-            className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
-          />
-          <Button type="submit" variant="primary">
-            Add connection
-          </Button>
-        </form>
-      )}
+      <form onSubmit={submit} className="flex gap-2" aria-label="Add something new">
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Add something new"
+          aria-label="New task"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm"
+        />
+        <select
+          value={org}
+          onChange={(e) => setOrg(e.target.value as OrgId)}
+          aria-label="Category"
+          className="min-h-11 rounded-lg border border-line bg-surface px-2 text-sm"
+        >
+          {orgs.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <Button type="submit" variant="primary" disabled={!title.trim()}>
+          Add
+        </Button>
+      </form>
+
+      <div className="flex flex-col gap-1 border-t border-line pt-3">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Or pick a task"
+          aria-label="Find a task"
+          className="min-h-11 rounded-lg border border-line bg-surface px-3 text-sm"
+        />
+        {candidates.length === 0 && <p className="px-2 py-3 text-sm text-ink-muted">No matching tasks.</p>}
+        <ul className="flex flex-col">
+          {candidates.map((c) => {
+            const where = slotOfId(c.id);
+            return (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  disabled={c.id === current}
+                  onClick={() => onPick(c.id)}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-ink/5 disabled:opacity-50"
+                >
+                  <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${ORG_STYLE[c.org].dot}`} />
+                  <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                  {where && <span className="shrink-0 text-xs text-ink-muted">{spotName(where)}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       {current && (
         <Button variant="ghost" onClick={onClear}>
-          Clear {slot}
+          Move what&apos;s here to Everything Else
         </Button>
       )}
     </div>

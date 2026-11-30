@@ -786,10 +786,10 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
         expect(events.at(-1)).toMatchObject({ kind: "stage_changed", from: "todo", to: "in_progress" });
       });
 
-      it("Scheduled needs a due date: refused without one, accepted with one in the same move", async () => {
+      it("Scheduled works without a due date; a date can come in the same move", async () => {
         const a = await inWeek("call bank");
-        expect(errorOf(await store.moveItem(W1, a.id, { stage: "scheduled" })).code).toBe("needs_due_date");
-        expect((await store.getItem(a.id))!.stage).toBe("todo");
+        value(await store.moveItem(W1, a.id, { stage: "scheduled" }));
+        expect(await store.getItem(a.id)).toMatchObject({ stage: "scheduled", due_date: null });
         value(await store.moveItem(W1, a.id, { stage: "scheduled", due_date: "2026-11-12" }));
         expect(await store.getItem(a.id)).toMatchObject({ stage: "scheduled", due_date: "2026-11-12" });
       });
