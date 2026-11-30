@@ -297,16 +297,14 @@ function inLane(items: readonly Item[], weekId: string, lane: Lane, exceptId?: s
  * - Moving to a position in a lane INSERTS the row there: the lane is renumbered in the new order,
  *   so moving the item labelled B9 above the one labelled B8 makes it B8 and the old B8 B9.
  *   The lane it leaves closes up the same way. Gaps in a lane close whenever it is reordered.
- * - Top Priorities overflow: a move into a full A lane (A1–A2 or A3–A4) still inserts the row,
- *   and the row that falls off the bottom of that lane goes to the TOP of C (Nick, 2026-11-29).
- * - A move into a full B lane is refused (`lane_full`); B never pushes an item down to C.
+ * - Overflow: a move into a full lane (Top Priorities, Connections or a Focus Area) still inserts
+ *   the row, and the row that falls off the bottom of that lane goes to C (Nick, 2026-11-29).
  * - A lane keeps its rule (business in A1–A2, personal in A3–A4); a break is refused and nothing changes.
  * - "C" frees the position and puts the row at `index` among the C rows (ranks renumbered 1..n).
  * - `done` changes status only; a done item keeps its position, so a done A item still counts for the signal.
  * Rows of other weeks are never touched, and an item of another week is refused.
  */
 /** The A lanes: full ones push their last row down to the top of C instead of refusing. */
-const isTopPriorityLane = (lane: Lane) => lane === "a_pro" || lane === "a_personal";
 
 export function moveItem(
   state: PlannerState,
@@ -385,7 +383,6 @@ export function moveItem(
     let others = inLane(items, week.id, lane, x.id);
     let bumped: Item | null = null;
     if (fromLane !== lane && others.length >= laneCapacity(lane)) {
-      if (!isTopPriorityLane(lane)) return err({ code: "lane_full", slot, lane });
       // Insert anyway; whoever ends up below the last position drops to the top of C.
       const index = Math.min(position, others.length + 1) - 1;
       const order = [...others.slice(0, index), x, ...others.slice(index)];

@@ -514,10 +514,10 @@ describe("moveItem (the board)", () => {
     expect(codes(out)).toEqual({ b: "B6", c: "B9", a: "B12" });
   });
 
-  it("each focus area holds three; a full area refuses an outside item but still reorders its own", () => {
+  it("each focus area holds three; a full area takes an outside card and pushes its last one to C", () => {
     const full = lane([["f1", "B6"], ["f2", "B9"], ["f3", "B12"]]);
     full.items = [...full.items, item("out", "truda", null, { week_id: `wk-${W1}` })];
-    expect(move(full, "out", { to: "B6" })).toEqual({ ok: false, error: { code: "lane_full", slot: "B6", lane: "b_focus1" } });
+    expect(codes(unwrap(move(full, "out", { to: "B6" })))).toMatchObject({ out: "B6", f1: "B9", f2: "B12", f3: null });
     expect(codes(unwrap(move(full, "out", { to: "B7" }))).out).toBe("B7"); // area 2 has room
     const reorder = unwrap(move(full, "f3", { to: "B6" }));
     expect(codes(reorder)).toMatchObject({ f3: "B6", f1: "B9", f2: "B12" });
@@ -557,9 +557,10 @@ describe("moveItem (the board)", () => {
     expect(out.events.some((e) => e.item_id === "b" && e.kind === "priority_changed")).toBe(true);
   });
 
-  it("a full B lane still refuses", () => {
+  it("a full Connections list works the same: the newcomer takes the spot, the last one drops to C", () => {
     const s = lane([["a", "B1"], ["b", "B2"], ["c", "B3"], ["d", "B4"], ["e", "B5"], ["x", "B6"]]);
-    expect(move(s, "x", { to: "B1" })).toEqual({ ok: false, error: { code: "lane_full", slot: "B1", lane: "b_conn" } });
+    const out = unwrap(move(s, "x", { to: "B1" }));
+    expect(codes(out)).toMatchObject({ x: "B1", a: "B2", d: "B5", e: null });
   });
 
   it("moves to C: frees the position, closes the lane, ranks it among the C rows", () => {

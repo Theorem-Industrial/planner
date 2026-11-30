@@ -126,10 +126,10 @@ describe("planDrop on a position", () => {
     expect(planDrop(rows, "a1", slot("A2"))).toEqual({ ok: true, move: { to: "A2" } });
   });
 
-  it("a full Top Priorities lane takes the drop (its last card goes to C); a full B lane blocks, with the reason", () => {
+  it("a full list always takes the drop (its last card goes to C), in every section", () => {
     expect(planDrop(rows, "c1", slot("A1"))).toEqual({ ok: true, move: { to: "A1" } }); // A1–A2 hold a1 and a2
     const full = [...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("out", null)];
-    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: false, message: expect.stringContaining("Focus Area 1: all 3 spots are taken") });
+    expect(planDrop(full, "out", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } });
     expect(planDrop(full, "g6", slot("B6"))).toEqual({ ok: true, move: { to: "B6" } }); // B12 is in focus area 1: its own lane can still reorder
   });
 
@@ -167,14 +167,11 @@ describe("planDrop on a column", () => {
     expect(planDrop(rows, "x", colA)).toEqual({ ok: true, move: { to: "A2" } });
   });
 
-  it("B: connections first, then the grid row-major; blocked when all 14 are used", () => {
+  it("dropping on the Connections box: the next open spot, or the last spot when full (its card drops to C)", () => {
     const rows = [row("b1", "B1"), row("b2", "B2"), row("x", null)];
     expect(planDrop(rows, "x", colB)).toEqual({ ok: true, move: { to: "B3" } });
-    const conn = Array.from({ length: 5 }, (_, i) => row(`c${i}`, `B${i + 1}` as Slot));
-    const grid = [...conn, row("g1", "B6"), row("g2", "B7"), row("x", null)];
-    expect(planDrop(grid, "x", colB)).toEqual({ ok: true, move: { to: "B8" } }); // the next cell of the top row
-    const full = [...conn, ...Array.from({ length: 9 }, (_, i) => row(`g${i}`, `B${i + 6}` as Slot)), row("x", null)];
-    expect(planDrop(full, "x", colB)).toEqual({ ok: false, message: expect.stringContaining("B is full (14 of 14") });
+    const conn = [...Array.from({ length: 5 }, (_, i) => row(`c${i}`, `B${i + 1}` as Slot)), row("x", null)];
+    expect(planDrop(conn, "x", colB)).toEqual({ ok: true, move: { to: "B5" } });
   });
 
   it("dropping on the column it is already in does nothing", () => {

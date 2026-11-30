@@ -18,7 +18,6 @@ import {
 } from "@dnd-kit/core";
 import { categoryLabel, type CategoryDef } from "@planner/domain/categories";
 import { getOrg, orgKind } from "@planner/domain/orgs";
-import { laneCapacity, laneOfSlot } from "@planner/domain/lanes";
 import { BUSINESS_A_SLOTS, CONNECTION_SLOTS, PERSONAL_A_SLOTS, requiredOrgKind, slotsForFocusArea } from "@planner/domain/slots";
 import { BOARD_COLUMNS, STAGE_LABEL, type BoardColumn } from "@planner/domain/stages";
 import type { FocusAreaPosition, Item, Priority, Slot } from "@planner/domain/types";
@@ -601,10 +600,7 @@ function PriorityPicker({
   const reason = (slot: Slot): string | null => {
     const need = requiredOrgKind(slot);
     if (need && orgKind(item.org) !== need) return `${need} only`;
-    const { lane } = laneOfSlot(slot);
-    const used = rows.filter((r) => r.lane === lane && r.code !== null && r.id !== item.id).length;
-    if (!lane.startsWith("a_") && item.lane !== lane && used >= laneCapacity(lane)) return "full";
-    return null;
+    return null; // full lanes overflow into C, so a taken spot can always be picked
   };
   const areaName = (p: FocusAreaPosition) => focusAreaNames[p - 1]?.trim() || `Focus Area ${p}`;
   const sections: { title: string; slots: readonly Slot[] }[] = [

@@ -244,17 +244,6 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
     </span>
   );
 
-  const group = (id: string, label: string, title: ReactNode, slots: readonly Slot[]) => (
-    <div key={id} className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</div>
-        {tallyHead(tally(slots))}
-      </div>
-      <ul aria-label={label} className="flex flex-col gap-2">
-        {slots.map((slot) => lane(slot))}
-      </ul>
-    </div>
-  );
 
   /** A list of cards, with a heading between groups when grouping is on. */
   const cardList = (list: Item[], render: (item: Item) => ReactNode, label: string) => (
@@ -316,17 +305,36 @@ export function Board({ rows, week, categories, locked, onMove, onBlocked, onTog
       </div>
       {/* Top to bottom: A (professional | personal), then B, then C beside Done. */}
       <div className="flex flex-col gap-4" data-testid="board">
-        <Column
-          id="A"
-          hint={hintFor(columnDropId("A"))}
-          usage={`${a.used} / ${a.capacity} spots used`}
-          note="Would I be embarrassed to share the top 2 business A's with my board?"
-        >
-          <div className="grid min-w-0 grid-cols-2 gap-3 md:gap-4">
-            {group("a-business", "Professional", "Professional", BUSINESS_A_SLOTS)}
-            {group("a-personal", "Personal", "Personal", PERSONAL_A_SLOTS)}
+        {/* Top Priorities: two separate boxes side by side, like Focus Areas. */}
+        <section aria-labelledby="col-A" className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-2 px-1">
+            <h3 id="col-A" className="text-sm font-semibold">
+              Top Priorities
+            </h3>
+            <span className="text-xs tabular-nums text-ink-muted">
+              {a.used} / {a.capacity} spots used
+            </span>
           </div>
-        </Column>
+          <p className="px-1 text-[13px] text-ink-muted">Would I be embarrassed to share the top 2 business A&apos;s with my board?</p>
+          <div className="grid min-w-0 gap-3 md:grid-cols-2">
+            {(
+              [
+                ["a-business", "Professional", BUSINESS_A_SLOTS],
+                ["a-personal", "Personal", PERSONAL_A_SLOTS],
+              ] as const
+            ).map(([id, name, slots]) => (
+              <section key={id} aria-label={`${name} Top Priorities`} className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{name}</span>
+                  {tallyHead(tally(slots))}
+                </div>
+                <ul aria-label={name} className="flex min-w-0 flex-col gap-2">
+                  {slots.map((slot) => lane(slot))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </section>
 
         <Column
           id="B"

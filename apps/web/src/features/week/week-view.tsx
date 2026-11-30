@@ -190,8 +190,8 @@ export function WeekView({
         () => onAddItem({ sunday, ...item, ...guard }),
         (message) => resolve(message),
         (outcome) => {
-          const bumped = outcome.items?.find((i) => i.code === null && rows.some((r) => r.id === i.id && r.code?.startsWith("A")));
-          if (bumped) setToast(`${bumped.title} moved to the top of Everything Else to make room.`);
+          const bumped = outcome.items?.find((i) => i.code === null && rows.some((r) => r.id === i.id && r.code !== null));
+          if (bumped) setToast(`${bumped.title} moved down to Everything Else to make room.`);
           else if (outcome.displacedId) {
             setToast(`${nameOf(outcome.displacedId)} lost its spot to the new item and moved to Everything Else.`);
           }
@@ -228,10 +228,10 @@ export function WeekView({
         const outcome = await onMove({ sunday, id, ...move, ...guard });
         if (!outcome.ok) return setPageError(outcome.message);
         const bumped = outcome.items?.find(
-          (i) => i.id !== id && i.code === null && rows.some((r) => r.id === i.id && r.code?.startsWith("A")),
+          (i) => i.id !== id && i.code === null && rows.some((r) => r.id === i.id && r.code !== null),
         );
         apply(outcome);
-        if (bumped) setToast(`${bumped.title} moved to the top of Everything Else to make room.`);
+        if (bumped) setToast(`${bumped.title} moved down to Everything Else to make room.`);
       } catch {
         setPageError(FAILED);
       }

@@ -141,3 +141,7 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 ## 2026-11-29 — Delegated needs no name; Everything Else by due date (Nick)
 - Delegated is just a status now: no name prompt anywhere (card dropdown, status board drag). `delegated_to` stays optional in the Edit panel.
 - Everything Else (C) lists soonest due date first, undated last; same-day items keep their manual order. A card pushed out of Top Priorities lands by its date, not at the very top.
+
+## 2026-11-29 — Every full list overflows; Top Priorities as two boxes (Nick)
+- A move into ANY full list (Top Priorities, Most Important Connections, each Focus Area) inserts the card and drops that list's last card to Everything Else (C). `lane_full` is no longer returned by `moveItem`. Dropping on the Connections box when full takes its last spot.
+- Top Priorities is laid out like Focus Areas: a heading with the board-check line, then Professional and Personal as separate boxes side by side.

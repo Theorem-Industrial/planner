@@ -9,11 +9,10 @@
  *   (A1…A4, B1…B14, C), and dropping a card on another one takes that card's place,
  *   so the labels renumber exactly as on the priority plan (moving B9 above B8 makes it B8).
  */
-import { laneCapacity, laneOfSlot } from "@planner/domain/lanes";
 import { sortCRows } from "@planner/domain/items";
 import { orgKind } from "@planner/domain/orgs";
 import { requiredOrgKind } from "@planner/domain/slots";
-import { LANE_NAME, spotName } from "./spot-names";
+import { spotName } from "./spot-names";
 import { BOARD_COLUMNS, boardColumnOf, priorityOrder, type BoardColumn } from "@planner/domain/stages";
 import type { Item, Priority } from "@planner/domain/types";
 import type { ItemMove } from "@planner/domain/week";
@@ -80,11 +79,6 @@ export function planStatusDrop(rows: readonly Item[], activeId: string, target: 
     const need = requiredOrgKind(over.code);
     if (need && orgKind(active.org) !== need) {
       return { ok: false, message: `${spotName(over.code)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
-    }
-    const { lane } = laneOfSlot(over.code);
-    const inLane = rows.filter((r) => r.lane === lane && r.code !== null && r.id !== active.id).length;
-    if (!lane.startsWith("a_") && active.lane !== lane && inLane >= laneCapacity(lane)) {
-      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
     }
     return { ok: true, move: { to: over.code } };
   }
