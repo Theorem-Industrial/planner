@@ -127,3 +127,8 @@ Reviewed against Apple's Human Interface Guidelines from screenshots at 390 pt (
 - **System font** (-apple-system / SF Pro first) and `prefers-reduced-motion` respected. Wide pages (Weekly Focus, Calendar) use the full desktop width.
 - **Bugs fixed:** nested `<li>` on the Priority plan (hydration error); dnd-kit accessibility id mismatch (stable `DndContext` ids); plan columns overflowing on iPhone.
 - Not changed: the floating + button (quick add) stays; it is not an iOS idiom, but it is the fastest capture path and is already keyboard-shortcut backed.
+
+## 2026-11-29 — Top Priorities overflow, inline card edits (Nick)
+- A move into a full Top Priorities lane (A1–A2 or A3–A4) no longer refuses: the item takes the spot and the lane's last item drops to the TOP of C. Applies to drag, the priority picker, and Add item. Full B lanes still refuse. Rule lives in `moveItem` (packages/domain/src/week.ts).
+- Cards edit status, due date, category (org) and subcategory in place (InlineFields). Scheduled without a date asks for one; Delegated without a name opens Edit. A Top Priorities card only offers categories its spot allows.
+- Focus Areas are three separate boxes (one column each); the "Not allowed here" drag note no longer pushes cards down (that shifting caused the jumping).

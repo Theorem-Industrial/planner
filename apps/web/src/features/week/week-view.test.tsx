@@ -149,6 +149,10 @@ async function setup(seed: (store: PlannerStore) => Promise<void> = async () => 
   return { store, items, props, onAssign, onAddItem, onToggleDone, onMove, mk };
 }
 
+/** The subcategory shown on a card's own Subcategory field. */
+const subOf = (card: HTMLElement) =>
+  (within(card).getByLabelText(/^Subcategory of/) as HTMLSelectElement).selectedOptions[0]?.textContent;
+
 describe("WeekView board layout", () => {
   it("shows five boxes in order: Top Priorities, Most Important Connections, Focus Areas, Everything Else, Done", async () => {
     const { props } = await setup();
@@ -449,7 +453,9 @@ describe("WeekView add and edit", () => {
     await user.click(within(form).getByRole("button", { name: "Add item" }));
     const c = screen.getByRole("region", { name: "Everything Else" });
     expect(await within(c).findByText("Call the bank")).toBeInTheDocument();
-    expect(c).toHaveTextContent("Arena · due Thu Nov 12");
+    const card = within(c).getByRole("listitem", { name: "C: Call the bank" });
+    expect(within(card).getByLabelText("Category of Call the bank")).toHaveValue("arena");
+    expect(within(card).getByLabelText("Due date of Call the bank")).toHaveValue("2026-11-12");
     expect(within(form).getByLabelText("Title")).toHaveValue("");
     expect((await store.listItems()).find((i) => i.title === "Call the bank")).toMatchObject({
       org: "arena",
@@ -538,7 +544,7 @@ describe("WeekView add and edit", () => {
     const c = screen.getByRole("region", { name: "Everything Else" });
     await waitFor(() => expect(within(c).getByText("new title")).toBeInTheDocument());
     expect(c).toHaveTextContent("the ask");
-    expect(c).toHaveTextContent("due Fri Nov 13");
+    expect(within(c).getByLabelText("Due date of new title")).toHaveValue("2026-11-13");
     expect((await store.listItems()).find((i) => i.title === "new title")).toMatchObject({ sub: "the ask", due_date: "2026-11-13" });
   });
 });
@@ -623,13 +629,13 @@ describe("WeekView subcategories", () => {
     }
   }
 
-  it("shows the subcategory as a chip on each card, and none when there is none", async () => {
+  it("shows each card's subcategory in its own Subcategory field", async () => {
     const { props } = await setup(seedCats);
     render(<WeekView {...await props()} />);
     const c = screen.getByRole("region", { name: "Everything Else" });
-    expect(within(within(c).getByRole("listitem", { name: "C: pitch deck" })).getByTestId("subcategory-chip")).toHaveTextContent("Fundraising");
-    expect(within(within(c).getByRole("listitem", { name: "C: call mum" })).getByTestId("subcategory-chip")).toHaveTextContent("Family");
-    expect(within(within(c).getByRole("listitem", { name: "C: no label" })).queryByTestId("subcategory-chip")).not.toBeInTheDocument();
+    expect(subOf(within(c).getByRole("listitem", { name: "C: pitch deck" }))).toBe("Fundraising");
+    expect(subOf(within(c).getByRole("listitem", { name: "C: call mum" }))).toBe("Family");
+    expect(subOf(within(c).getByRole("listitem", { name: "C: no label" }))).toBe("No subcategory");
   });
 
   it("marks a retired subcategory on cards that still have it", async () => {
@@ -676,7 +682,7 @@ describe("WeekView subcategories", () => {
     const { props } = await setup(seedCats);
     render(<WeekView {...await props()} />);
     const c = screen.getByRole("region", { name: "Everything Else" });
-    expect(within(c).queryByText("No subcategory")).not.toBeInTheDocument();
+    expect(c.querySelector("li[role='presentation']")).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Group Everything Else and Done by subcategory" }));
     const order = Array.from(c.querySelectorAll("ul[aria-label='C items'] > li")).map((li) =>
       li.getAttribute("role") === "presentation" ? `# ${li.textContent}` : li.getAttribute("aria-label"),
@@ -696,7 +702,7 @@ describe("WeekView subcategories", () => {
     await user.selectOptions(within(form).getByLabelText("Subcategory (optional)"), "fundraising");
     await user.click(within(form).getByRole("button", { name: "Add item" }));
     const card = await screen.findByRole("listitem", { name: "C: Close the round" });
-    expect(within(card).getByTestId("subcategory-chip")).toHaveTextContent("Fundraising");
+    expect(subOf(card)).toBe("Fundraising");
     expect((await store.listItems()).find((i) => i.title === "Close the round")!.category).toBe("fundraising");
   });
 
@@ -708,7 +714,7 @@ describe("WeekView subcategories", () => {
     const panel = screen.getByRole("dialog", { name: "Item details" });
     await user.selectOptions(within(panel).getByLabelText("Subcategory"), "sales");
     await user.click(within(panel).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "C: no label" })).getByTestId("subcategory-chip")).toHaveTextContent("Sales"));
+    await waitFor(() => expect(subOf(screen.getByRole("listitem", { name: "C: no label" }))).toBe("Sales"));
     expect((await store.listItems()).find((i) => i.title === "no label")!.category).toBe("sales");
   });
 
@@ -724,5 +730,56 @@ describe("WeekView subcategories", () => {
     expect(options).toContain("Finance (retired)");
     expect(options).not.toContain("Sales");
     expect(select).toHaveValue("finance");
+  });
+});
+
+describe("WeekView editing right on a card", () => {
+  it("changes status, due date, category and subcategory without opening Edit", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      await s.createItem({ title: "inline me", org: "truda", sunday: SUNDAY });
+    });
+    const onUpdateItem = vi.fn(async (id: string, patch: object) => {
+      const r = await store.updateItem(id, patch);
+      return r.ok ? { ok: true as const, item: r.value, events: [] } : { ok: false as const, message: "nope" };
+    });
+    render(<WeekView {...await props()} onUpdateItem={onUpdateItem} />);
+    const card = screen.getByRole("listitem", { name: "C: inline me" });
+    await user.type(within(card).getByLabelText("Due date of inline me"), "2026-11-12");
+    await waitFor(async () => expect((await store.listItems()).find((i) => i.title === "inline me")!.due_date).toBe("2026-11-12"));
+    await user.selectOptions(within(card).getByLabelText("Category of inline me"), "theorem");
+    await user.selectOptions(within(card).getByLabelText("Subcategory of inline me"), "finance");
+    await user.selectOptions(within(card).getByLabelText("Status of inline me"), "in_progress");
+    await waitFor(async () =>
+      expect((await store.listItems()).find((i) => i.title === "inline me")).toMatchObject({
+        org: "theorem",
+        category: "finance",
+        stage: "in_progress",
+      }),
+    );
+    expect(screen.queryByRole("dialog", { name: "Item details" })).not.toBeInTheDocument();
+  });
+
+  it("Scheduled without a due date asks for a date instead of saving", async () => {
+    const user = userEvent.setup();
+    const { props } = await setup(async (s) => {
+      await s.createItem({ title: "undated", org: "truda", sunday: SUNDAY });
+    });
+    const onUpdateItem = vi.fn();
+    render(<WeekView {...await props()} onUpdateItem={onUpdateItem} />);
+    const card = screen.getByRole("listitem", { name: "C: undated" });
+    await user.selectOptions(within(card).getByLabelText("Status of undated"), "scheduled");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pick a due date to schedule it.");
+    expect(onUpdateItem).not.toHaveBeenCalled();
+  });
+
+  it("a Top Priorities card only offers categories its spot allows", async () => {
+    const { props } = await setup(async (s) => {
+      const c = await s.createItem({ title: "biz", org: "truda", sunday: SUNDAY });
+      if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: "A1" });
+    });
+    render(<WeekView {...await props()} />);
+    const options = within(screen.getByLabelText("Category of biz")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Truda", "Theorem", "Arena"]);
   });
 });

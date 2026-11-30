@@ -26,6 +26,7 @@ import type { ItemMove } from "@planner/domain/week";
 import { Button, Checkbox, Chip, Sheet } from "@/ui";
 import { BOARD_SENSOR_OPTIONS } from "./board";
 import { dueLabel } from "./format";
+import { InlineFields, type InlinePatch } from "./inline-fields";
 import {
   columnCards,
   parseStatusId,
@@ -53,6 +54,8 @@ export type StatusBoardProps = {
   onEdit: (item: Item) => void;
   /** Focus area names by position (1–3); blank names show as "Focus Area n". */
   focusAreaNames?: readonly string[];
+  /** A change made right on a card (due date, category, subcategory); the parent saves it. */
+  onPatch?: (item: Item, patch: InlinePatch) => void;
 };
 
 const TIERS: Priority[] = ["A", "B", "C"];
@@ -65,7 +68,7 @@ type Pending = { id: string; move: ItemMove; prompt: Prompt };
  * A/B/C label on each card is derived from its rank, so it renumbers). Long-press on
  * touch, mouse, or keyboard (Space on the handle, arrows, Space).
  */
-export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onToggleDone, onEdit, focusAreaNames = [] }: StatusBoardProps) {
+export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onToggleDone, onEdit, focusAreaNames = [], onPatch }: StatusBoardProps) {
   const [tiers, setTiers] = useState<Set<Priority>>(new Set(TIERS));
   const [subcategory, setSubcategory] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -251,6 +254,8 @@ export function StatusBoard({ rows, categories, locked, onMove, onBlocked, onTog
                       onEdit={onEdit}
                       onPriority={() => setPrioritizing(item)}
                       onStatus={(c) => applyPlan(item.id, planStatusDrop(rows, item.id, { kind: "column", column: c }))}
+                      onPatch={onPatch}
+                      onMessage={onBlocked}
                     />
                   ))}
                 </ul>
@@ -406,6 +411,8 @@ function StatusCard({
   onEdit,
   onPriority,
   onStatus,
+  onPatch,
+  onMessage,
 }: {
   item: Item;
   categories: CategoryDef[];
@@ -415,6 +422,8 @@ function StatusCard({
   onEdit: (item: Item) => void;
   onPriority: () => void;
   onStatus: (column: BoardColumn) => void;
+  onPatch?: (item: Item, patch: InlinePatch) => void;
+  onMessage: (message: string) => void;
 }) {
   const drag = useDraggable({ id: item.id, disabled: locked });
   const { setNodeRef: setDropRef } = useDroppable({ id: statusCardId(item.id) });
@@ -484,8 +493,21 @@ function StatusCard({
           </button>
         )}
       </div>
+      {onPatch && (
+        <div className="pl-11">
+          <InlineFields
+            item={item}
+            categories={categories}
+            locked={locked}
+            showStatus={false}
+            onPatch={onPatch}
+            onNeedDelegate={onEdit}
+            onMessage={onMessage}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1 pl-11">
-        {sub && <Chip data-testid="subcategory-chip">{sub}</Chip>}
+        {sub && !onPatch && <Chip data-testid="subcategory-chip">{sub}</Chip>}
         {item.key_result_id && <Chip>KR</Chip>}
         {item.carried_from !== null && (
           <Chip>
