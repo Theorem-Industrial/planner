@@ -1,4 +1,4 @@
-import { LANE_NAME, spotName } from "./spot-names";
+import { spotName } from "./spot-names";
 /**
  * The Weekly Focus board as plain data: which column a row is in, what a drop
  * means, and why a drop is blocked. Pure, so every rule is unit-tested; the
@@ -11,7 +11,7 @@ import { LANE_NAME, spotName } from "./spot-names";
  * of every card that shifts changes). A done row keeps its place in its lane (it
  * still counts as an A item for the weekly signal).
  */
-import { laneCapacity, laneOfSlot, LANE_SLOTS, aLaneFor, nextFocusLane } from "@planner/domain/lanes";
+import { laneCapacity, LANE_SLOTS, aLaneFor } from "@planner/domain/lanes";
 import { orgKind } from "@planner/domain/orgs";
 import { sortCRows } from "@planner/domain/items";
 import { requiredOrgKind } from "@planner/domain/slots";
@@ -123,15 +123,12 @@ export type DropPlan =
   | { ok: true; move: null }
   | { ok: false; message: string };
 
-const columnName = (c: ColumnId) => (c === "A" ? "A" : c === "B" ? "B" : c === "C" ? "C" : "Done");
 
 
 /**
  * Turn "card `activeId` dropped on `target`" into a store move, or the reason it
  * is blocked. Blocked drops never reach the store.
  */
-/** Top Priorities lanes overflow into C instead of refusing (domain rule in moveItem). */
-const isTopLane = (lane: Lane) => lane === "a_pro" || lane === "a_personal";
 
 export function planDrop(rows: readonly Item[], activeId: string, target: DropTarget | null): DropPlan {
   const active = rows.find((r) => r.id === activeId);
@@ -140,16 +137,12 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
 
   if (target.kind === "slot") {
     const slot = target.slot;
-    const { lane } = laneOfSlot(slot);
     if (slot === active.code) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
     const need = requiredOrgKind(slot);
     if (need && orgKind(active.org) !== need) {
       return { ok: false, message: `${spotName(slot)} only takes ${need} items, and this one is ${orgKind(active.org)}.` };
     }
-    if (!isTopLane(lane) && active.lane !== lane && rowsInLane(rows, lane, active.id).length >= laneCapacity(lane)) {
-      return { ok: false, message: `No room in ${LANE_NAME[lane]}: all ${laneCapacity(lane)} spots are taken. Move one out first.` };
-    }
-    // Inserted here; the cards below move down. A full Top Priorities lane pushes its last card to the top of C.
+    // Inserted here; the cards below move down. A full lane pushes its last card down to C.
     return { ok: true, move: { to: slot, ...reopen } };
   }
 
@@ -170,18 +163,9 @@ export function planDrop(rows: readonly Item[], activeId: string, target: DropTa
   // Dropped on the A or B column itself: the first free position of a lane that suits the card.
   const inColumn = active.lane !== null && COLUMN_LANE_LIST[column].includes(active.lane);
   if (inColumn) return active.status === "done" ? { ok: true, move: { done: false } } : { ok: true, move: null };
-  // B: connections first, then the focus area with the fewest cards (fills across: B6, B7, B8, B9 …).
-  const focus = nextFocusLane(rows, active.id);
-  const lanes: readonly Lane[] = column === "A" ? [aLaneFor(orgKind(active.org))] : focus ? ["b_conn", focus] : ["b_conn"];
-  for (const lane of lanes) {
-    const free = freeSlots(rows, lane, active.id);
-    if (free.length > 0) return { ok: true, move: { to: free[0]!, ...reopen } };
-  }
-  if (column === "A") {
-    // Full: take the last spot; the card there drops to the top of C.
-    const lane = lanes[0]!;
-    return { ok: true, move: { to: LANE_SLOTS[lane][laneCapacity(lane) - 1]!, ...reopen } };
-  }
-  const { capacity } = columnUsage(rows, "B");
-  return { ok: false, message: `${columnName(column)} is full (${capacity} of ${capacity} positions in use). Move something out first.` };
+  // Dropped on a box (not a spot): its next open spot, or its last spot when full — the card
+  // there drops to C. B's box is Most Important Connections (each Focus Area box has its own spots).
+  const lane: Lane = column === "A" ? aLaneFor(orgKind(active.org)) : "b_conn";
+  const free = freeSlots(rows, lane, active.id);
+  return { ok: true, move: { to: free[0] ?? LANE_SLOTS[lane][laneCapacity(lane) - 1]!, ...reopen } };
 }

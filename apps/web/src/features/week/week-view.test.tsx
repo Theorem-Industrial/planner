@@ -348,7 +348,7 @@ describe("WeekView positions", () => {
     await user.keyboard(" ");
     await user.keyboard("{ArrowUp>18/}"); // back through B14…B1 to A1
     await user.keyboard(" ");
-    expect(await screen.findByText("held A2 moved to the top of Everything Else to make room.")).toBeInTheDocument();
+    expect(await screen.findByText("held A2 moved down to Everything Else to make room.")).toBeInTheDocument();
     const items = await store.listItems();
     expect(items.find((i) => i.title === "Loose C")!.code).toBe("A1");
     expect(items.find((i) => i.title === "held A1")!.code).toBe("A2");
@@ -842,5 +842,34 @@ describe("WeekView Everything Else order", () => {
     const c = screen.getByRole("region", { name: "Everything Else" });
     const order = within(c).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
     expect(order).toEqual(["C: soon", "C: also soon", "C: middle", "C: later", "C: undated"]);
+  });
+
+  it("Top Priorities is two separate boxes, Professional and Personal", async () => {
+    const { props } = await setup();
+    render(<WeekView {...await props()} />);
+    const pro = screen.getByRole("region", { name: "Professional Top Priorities" });
+    const me = screen.getByRole("region", { name: "Personal Top Priorities" });
+    expect(within(pro).getAllByRole("button", { name: /^A[12]: empty/ })).toHaveLength(2);
+    expect(within(me).getAllByRole("button", { name: /^A[34]: empty/ })).toHaveLength(2);
+  });
+
+  it("a drop on a full Connections list pushes its last card down to Everything Else, with a note", async () => {
+    const user = userEvent.setup();
+    const { props, store } = await setup(async (s) => {
+      for (const n of [1, 2, 3, 4, 5]) {
+        const c = await s.createItem({ title: `conn ${n}`, org: "truda", sunday: SUNDAY });
+        if (c.ok) await s.moveItem(SUNDAY, c.value.id, { to: `B${n}` as Slot });
+      }
+      await s.createItem({ title: "newcomer", org: "truda", sunday: SUNDAY });
+    });
+    render(<WeekView {...await props()} />);
+    screen.getByRole("button", { name: "Pick up newcomer from C" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowUp>14/}"); // back through B14…B1
+    await user.keyboard(" ");
+    expect(await screen.findByText("conn 5 moved down to Everything Else to make room.")).toBeInTheDocument();
+    const items = await store.listItems();
+    expect(items.find((i) => i.title === "newcomer")!.code).toBe("B1");
+    expect(items.find((i) => i.title === "conn 5")!.code).toBeNull();
   });
 });

@@ -136,11 +136,8 @@ export async function addItemAction(input: unknown): Promise<WeekActionOutcome> 
   let target = p.data.slot ?? (p.data.lane && p.data.lane !== "b_focus" ? appendSlot(p.data.lane, p.data.org) : null);
   if (!target && p.data.lane === "b_focus") {
     // Any focus area: the one with the fewest cards (fills across B6, B7, B8, then B9 …).
-    const lane = nextFocusLane(await store.listItems({ week_id: created.value.week_id ?? "" }));
-    if (!lane) {
-      await store.deleteItem(created.value.id);
-      return fail("No room in Focus Areas: every spot is taken. Move one out first.");
-    }
+    // All three full: the last spot of Focus Area 1, whose card drops to Everything Else.
+    const lane = nextFocusLane(await store.listItems({ week_id: created.value.week_id ?? "" })) ?? "b_focus1";
     target = LANE_SLOTS[lane].at(-1)!;
   }
   if (target) {
