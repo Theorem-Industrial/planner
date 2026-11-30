@@ -42,13 +42,13 @@ describe("PWA icons (P8)", () => {
     for (const icon of manifest().icons ?? []) {
       expect(size(icon.src.replace("/icons/", ""))).toBe(icon.sizes);
     }
-    expect(size("apple-touch-icon.png")).toBe("180x180");
+    expect(size("apple-touch-icon-v2.png")).toBe("180x180");
   });
 
   it("has a separate maskable icon, and the layout metadata declares the favicon and touch icon", async () => {
     const icons = manifest().icons ?? [];
-    expect(icons.find((i) => i.purpose === "maskable")?.src).toBe("/icons/icon-maskable-512.png");
+    expect(icons.find((i) => i.purpose === "maskable")?.src).toBe("/icons/icon-maskable-512-v2.png");
     const { metadata } = await import("../../app/layout");
-    expect(metadata.icons).toEqual({ icon: "/icons/icon-64.png", apple: "/icons/apple-touch-icon.png" });
+    expect(metadata.icons).toEqual({ icon: "/icons/icon-64-v2.png", apple: "/icons/apple-touch-icon-v2.png" });
   });
 });
