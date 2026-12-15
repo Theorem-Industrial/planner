@@ -98,3 +98,7 @@ Architecture notes are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the
 ## Make it better
 
 Rip it, trash it, improve it, and let me know what you changed. Open an issue or reach out on LinkedIn.
+
+## License
+
+MIT. Use it, change it, ship your own version. See [LICENSE](LICENSE).
