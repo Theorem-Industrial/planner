@@ -2,7 +2,7 @@
 # Unattended task runner.
 # Works through docs/TASKS.md one task at a time on the Mac Mini:
 #   branch from dev → Claude Code builds → verify → PR → merge into dev → next task.
-# Nothing touches main. Nick reviews dev → main when he's back.
+# Nothing touches test or production. Nick promotes dev → test → production; merging into production deploys.
 #
 # A task only counts as done when ALL of these hold:
 #   1. claude exited 0 and its JSON result has no is_error;
@@ -214,4 +214,4 @@ Fix the failures without widening scope, rerun the checks, update docs/HANDOFF.m
   fi
 done
 
-notify "Runner stopped. $done_count task(s) merged into dev. Review: dev → main PR."
+notify "Runner stopped. $done_count task(s) merged into dev. Review: dev → test PR."

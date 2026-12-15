@@ -1,11 +1,12 @@
-# Deploy the planner whenever dev changes: checks, then D1 migrations, then the Worker.
+# Deploy the planner whenever production changes: checks, then D1 migrations, then the Worker.
+# Branches: dev (work lands here) → test (check it) → production (live). Promote with pull requests.
 # Needs one repo secret: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit + D1: Edit on the
 # Theorem Industrial account). The account id is pinned in apps/web/wrangler.jsonc.
 name: Deploy planner
 
 on:
   push:
-    branches: [dev]
+    branches: [production]
   workflow_dispatch:
 
 concurrency:
