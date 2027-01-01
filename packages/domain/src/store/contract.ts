@@ -942,6 +942,40 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       });
     });
 
+    describe("orgs, checklist steps and KPIs", () => {
+      it("gives an objective an org (Truda by default) and moves it", async () => {
+        const a = value(await store.createObjective({ level: "annual", period: "2027", title: "Default" }));
+        const p = value(await store.createObjective({ org: "personal", level: "annual", period: "2027", title: "Mine" }));
+        expect([a.org, p.org]).toEqual(["truda", "personal"]);
+        value(await store.updateObjective(a.id, { org: "arena" }));
+        expect((await store.listObjectives()).map((o) => o.org)).toEqual(["arena", "personal"]);
+        expect(errorOf(await store.createObjective({ org: "nope" as never, level: "annual", period: "2027", title: "x" })).code).toBe("invalid");
+      });
+
+      it("keeps a key result's steps, drops blank ones and leaves the score alone", async () => {
+        const o = value(await store.createObjective({ level: "annual", period: "2027", title: "o" }));
+        const k = value(await store.createKeyResult({ objective_id: o.id, label: "k", target: 1, steps: [{ text: " One ", done: false }, { text: " ", done: false }] }));
+        expect(k.steps).toEqual([{ text: "One", done: false }]);
+        value(await store.updateKeyResult(k.id, { steps: [{ text: "One", done: true }] }));
+        const [stored] = await store.listKeyResults();
+        expect(stored).toMatchObject({ steps: [{ text: "One", done: true }], current: 0 });
+      });
+
+      it("creates, reads, edits and deletes KPIs", async () => {
+        const k = value(await store.createKpi({ org: "arena", label: "Active founders", target: 12 }));
+        expect(await store.listKpis()).toEqual([k]);
+        const e = value(await store.updateKpi(k.id, { current: 0, unit: "percent", better: "lower" }));
+        expect(e).toMatchObject({ current: 0, unit: "percent", better: "lower", target: 12 });
+        expect(await store.listKpis()).toEqual([e]);
+        expect(value(await store.updateKpi(k.id, { current: null })).current).toBeNull();
+        expect(errorOf(await store.createKpi({ org: "arena", label: " " })).code).toBe("invalid");
+        expect(errorOf(await store.updateKpi("missing", {})).code).toBe("not_found");
+        value(await store.deleteKpi(k.id));
+        expect(await store.listKpis()).toEqual([]);
+        expect(errorOf(await store.deleteKpi(k.id)).code).toBe("not_found");
+      });
+    });
+
     // ---------- snapshots (P6) ----------
 
     describe("snapshots (P6)", () => {

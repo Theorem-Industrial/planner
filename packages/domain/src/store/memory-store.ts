@@ -31,6 +31,7 @@ import {
   type NewObjective,
   type ObjectivePatch,
 } from "../okrs";
+import { editKpi, newKpi, type KpiPatch, type NewKpi } from "../kpis";
 import { recalculateSnapshot, snapshotsDue } from "../signal";
 import { orgKind } from "../orgs";
 import { err, ok, type Result } from "../result";
@@ -46,6 +47,7 @@ import {
   type Item,
   type ItemEvent,
   type KeyResult,
+  type Kpi,
   type Objective,
   type Slot,
   type Week,
@@ -88,6 +90,7 @@ export type MemorySnapshot = {
   categories: CategoryDef[] | null;
   objectives?: Objective[];
   key_results?: KeyResult[];
+  kpis?: Kpi[];
   snapshots?: WeekSnapshot[];
 };
 
@@ -102,6 +105,7 @@ export class MemoryStore implements PlannerStore {
   private categories: CategoryDef[] | null = null;
   private objectives: Objective[] = [];
   private keyResults: KeyResult[] = [];
+  private kpis: Kpi[] = [];
   private snapshots: WeekSnapshot[] = [];
   private counter = 0;
   private readonly clock: () => string;
@@ -122,6 +126,7 @@ export class MemoryStore implements PlannerStore {
       categories: this.categories,
       objectives: this.objectives,
       key_results: this.keyResults,
+      kpis: this.kpis,
       snapshots: this.snapshots,
     });
   }
@@ -136,6 +141,7 @@ export class MemoryStore implements PlannerStore {
     this.categories = s.categories ?? null;
     this.objectives = s.objectives ?? [];
     this.keyResults = s.key_results ?? [];
+    this.kpis = s.kpis ?? [];
     this.snapshots = s.snapshots ?? [];
   }
 
@@ -446,6 +452,34 @@ export class MemoryStore implements PlannerStore {
     this.items = this.items.map((i) =>
       i.key_result_id !== null && keyResultIds.has(i.key_result_id) ? { ...i, key_result_id: null, updated_at: now } : i,
     );
+  }
+
+  // ---------- KPIs ----------
+
+  async listKpis(): Promise<Kpi[]> {
+    return copy(this.kpis);
+  }
+
+  async createKpi(input: NewKpi): Promise<StoreResult<Kpi>> {
+    const r = newKpi(input, this.ctx());
+    if (!r.ok) return r;
+    this.kpis.push(r.value);
+    return ok(copy(r.value));
+  }
+
+  async updateKpi(id: string, patch: KpiPatch): Promise<StoreResult<Kpi>> {
+    const current = this.kpis.find((k) => k.id === id);
+    if (!current) return err({ code: "not_found" as const, id });
+    const r = editKpi(current, patch, this.ctx());
+    if (!r.ok) return r;
+    this.kpis = this.kpis.map((k) => (k.id === id ? r.value : k));
+    return ok(copy(r.value));
+  }
+
+  async deleteKpi(id: string): Promise<StoreResult<void>> {
+    if (!this.kpis.some((k) => k.id === id)) return err({ code: "not_found" as const, id });
+    this.kpis = this.kpis.filter((k) => k.id !== id);
+    return ok(undefined);
   }
 
   // ---------- snapshots ----------

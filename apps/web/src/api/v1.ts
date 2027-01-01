@@ -76,8 +76,9 @@ export async function getSignal(store: PlannerStore, today: string): Promise<Api
 }
 
 export async function getOkrs(store: PlannerStore): Promise<ApiResult> {
-  const [objectives, keyResults] = await Promise.all([store.listObjectives(), store.listKeyResults()]);
+  const [objectives, keyResults, kpis] = await Promise.all([store.listObjectives(), store.listKeyResults(), store.listKpis()]);
   return ok({
+    kpis,
     objectives: objectives.map((o) => ({
       ...o,
       progress: objectiveProgress(o, keyResults),
@@ -100,12 +101,13 @@ export async function getWeek(store: PlannerStore, idOrSunday: string): Promise<
 }
 
 export async function getExport(store: PlannerStore, now: string): Promise<ApiResult> {
-  const [weeks, items, events, objectives, key_results, snapshots, categories] = await Promise.all([
+  const [weeks, items, events, objectives, key_results, kpis, snapshots, categories] = await Promise.all([
     store.listWeeks(),
     store.listItems(),
     store.listItemEvents(),
     store.listObjectives(),
     store.listKeyResults(),
+    store.listKpis(),
     store.listSnapshots(),
     store.listCategories(),
   ]);
@@ -116,6 +118,7 @@ export async function getExport(store: PlannerStore, now: string): Promise<ApiRe
     item_events: events,
     objectives,
     key_results,
+    kpis,
     week_snapshots: snapshots,
     settings: { categories },
   });

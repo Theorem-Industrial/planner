@@ -28,6 +28,7 @@ describe("D1 schema (migrations/)", () => {
       "item_events",
       "items",
       "key_results",
+      "kpis",
       "objectives",
       "settings",
       "week_snapshots",

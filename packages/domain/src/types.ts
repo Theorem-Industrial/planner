@@ -168,6 +168,8 @@ export type ObjectiveKind = z.infer<typeof objectiveKindSchema>;
 
 export const objectiveSchema = z.object({
   id: idSchema,
+  /** The company or area it belongs to; rows from before 2027 are Truda's. */
+  org: orgIdSchema.default("truda"),
   level: objectiveLevelSchema,
   kind: objectiveKindSchema.default("committed"),
   /** A quarterly objective's supporting annual objective, or null. */
@@ -179,15 +181,44 @@ export const objectiveSchema = z.object({
 });
 export type Objective = z.infer<typeof objectiveSchema>;
 
+/** One line of a key result's checklist. A reminder only: it never changes the score. */
+export const keyResultStepSchema = z.object({ text: z.string().trim().min(1).max(160), done: z.boolean().default(false) });
+export type KeyResultStep = z.infer<typeof keyResultStepSchema>;
+
 export const keyResultSchema = z.object({
   id: idSchema,
   objective_id: idSchema,
   label: z.string().trim().min(1),
   current: z.number().finite(),
   target: z.number().finite(),
+  steps: z.array(keyResultStepSchema).default([]),
   updated_at: timestampSchema,
 });
 export type KeyResult = z.infer<typeof keyResultSchema>;
+
+// ---------- KPIs ----------
+
+export const KPI_UNITS = ["number", "usd", "percent"] as const;
+export const kpiUnitSchema = z.enum(KPI_UNITS);
+export type KpiUnit = z.infer<typeof kpiUnitSchema>;
+
+export const KPI_BETTER = ["higher", "lower"] as const;
+export const kpiBetterSchema = z.enum(KPI_BETTER);
+export type KpiBetter = z.infer<typeof kpiBetterSchema>;
+
+export const kpiSchema = z.object({
+  id: idSchema,
+  org: orgIdSchema,
+  label: z.string().trim().min(1),
+  unit: kpiUnitSchema,
+  better: kpiBetterSchema,
+  /** Null until the first reading. */
+  current: z.number().finite().nullable(),
+  /** Null when the number is only watched. */
+  target: z.number().finite().nullable(),
+  updated_at: timestampSchema,
+});
+export type Kpi = z.infer<typeof kpiSchema>;
 
 // ---------- WeekSnapshot (DIRECTIVES §4) ----------
 

@@ -72,7 +72,7 @@ describe("API v1", () => {
   it("export has every table and is versioned", async () => {
     const r = body(await handleV1(store, ["export"], clock));
     expect(Object.keys(r).sort()).toEqual(
-      ["api_version", "exported_at", "item_events", "items", "key_results", "objectives", "settings", "week_snapshots", "weeks"].sort(),
+      ["api_version", "exported_at", "item_events", "items", "key_results", "kpis", "objectives", "settings", "week_snapshots", "weeks"].sort(),
     );
     expect(r.items.length).toBe(3); // two W1 rows and the carried A3 in W2
     expect(r.settings.categories.length).toBeGreaterThan(0);

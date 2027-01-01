@@ -17,6 +17,7 @@ import {
   itemEventSchema,
   itemSchema,
   keyResultSchema,
+  kpiSchema,
   objectiveSchema,
   slotSchema,
   weekSchema,
@@ -74,6 +75,7 @@ const fileSchema = z.object({
   // Added with P5/P6; older version 4 files have none and read as empty.
   objectives: z.array(objectiveSchema).default([]),
   key_results: z.array(keyResultSchema).default([]),
+  kpis: z.array(kpiSchema).default([]),
   snapshots: z.array(weekSnapshotSchema).default([]),
 });
 
@@ -100,6 +102,7 @@ const EMPTY: MemorySnapshot = {
   categories: null,
   objectives: [],
   key_results: [],
+  kpis: [],
   snapshots: [],
 };
 

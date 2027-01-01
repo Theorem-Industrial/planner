@@ -38,6 +38,7 @@ import {
   type NewObjective,
   type ObjectivePatch,
 } from "@planner/domain/okrs";
+import { editKpi, newKpi, type KpiPatch, type NewKpi } from "@planner/domain/kpis";
 import { recalculateSnapshot, snapshotsDue } from "@planner/domain/signal";
 import { orgKind } from "@planner/domain/orgs";
 import { err, ok, type Result } from "@planner/domain/result";
@@ -63,6 +64,7 @@ import {
   type Item,
   type ItemEvent,
   type KeyResult,
+  type Kpi,
   type Objective,
   type Slot,
   type Week,
@@ -161,8 +163,11 @@ const snapshotFromRow = (r: SnapshotRow): WeekSnapshot => ({
   corrected_at: r.corrected_at,
 });
 
-const OBJECTIVE_COLUMNS = "id, level, kind, parent_id, period, title, updated_at";
-const KEY_RESULT_COLUMNS = "id, objective_id, label, current, target, updated_at";
+const OBJECTIVE_COLUMNS = "id, org, level, kind, parent_id, period, title, updated_at";
+const KEY_RESULT_COLUMNS = "id, objective_id, label, current, target, steps, updated_at";
+const KPI_COLUMNS = "id, org, label, unit, better, current, target, updated_at";
+
+type KeyResultRow = Omit<KeyResult, "steps"> & { steps: string };
 
 const invalid = (message: string) => err({ code: "invalid" as const, message });
 
@@ -513,17 +518,17 @@ export class D1Store implements PlannerStore {
   private upsertObjective(o: Objective) {
     return this.db
       .prepare(
-        `INSERT INTO objectives (${OBJECTIVE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, parent_id = excluded.parent_id, title = excluded.title, updated_at = excluded.updated_at`,
+        `INSERT INTO objectives (${OBJECTIVE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET org = excluded.org, kind = excluded.kind, parent_id = excluded.parent_id, title = excluded.title, updated_at = excluded.updated_at`,
       )
-      .bind(o.id, o.level, o.kind, o.parent_id, o.period, o.title, o.updated_at);
+      .bind(o.id, o.org, o.level, o.kind, o.parent_id, o.period, o.title, o.updated_at);
   }
 
   private upsertKeyResult(k: KeyResult) {
     return this.db
       .prepare(
-        `INSERT INTO key_results (${KEY_RESULT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, current = excluded.current, target = excluded.target, updated_at = excluded.updated_at`,
+        `INSERT INTO key_results (${KEY_RESULT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, current = excluded.current, target = excluded.target, steps = excluded.steps, updated_at = excluded.updated_at`,
       )
-      .bind(k.id, k.objective_id, k.label, k.current, k.target, k.updated_at);
+      .bind(k.id, k.objective_id, k.label, k.current, k.target, JSON.stringify(k.steps), k.updated_at);
   }
 
   async createObjective(input: NewObjective): Promise<StoreResult<Objective>> {
@@ -560,8 +565,8 @@ export class D1Store implements PlannerStore {
   }
 
   async listKeyResults(): Promise<KeyResult[]> {
-    const { results } = await this.db.prepare(`SELECT ${KEY_RESULT_COLUMNS} FROM key_results ORDER BY rowid`).all<KeyResult>();
-    return results;
+    const { results } = await this.db.prepare(`SELECT ${KEY_RESULT_COLUMNS} FROM key_results ORDER BY rowid`).all<KeyResultRow>();
+    return results.map((r) => ({ ...r, steps: JSON.parse(r.steps) as KeyResult["steps"] }));
   }
 
   async createKeyResult(input: NewKeyResult): Promise<StoreResult<KeyResult>> {
@@ -587,6 +592,44 @@ export class D1Store implements PlannerStore {
       this.db.prepare("UPDATE items SET key_result_id = NULL, updated_at = ? WHERE key_result_id = ?").bind(this.clock(), id),
       this.db.prepare("DELETE FROM key_results WHERE id = ?").bind(id),
     ]);
+    return ok(undefined);
+  }
+
+  // ---------- KPIs ----------
+
+  async listKpis(): Promise<Kpi[]> {
+    const { results } = await this.db.prepare(`SELECT ${KPI_COLUMNS} FROM kpis ORDER BY rowid`).all<Kpi>();
+    return results;
+  }
+
+  private upsertKpi(k: Kpi) {
+    return this.db
+      .prepare(
+        `INSERT INTO kpis (${KPI_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, unit = excluded.unit, better = excluded.better, current = excluded.current, target = excluded.target, updated_at = excluded.updated_at`,
+      )
+      .bind(k.id, k.org, k.label, k.unit, k.better, k.current, k.target, k.updated_at);
+  }
+
+  async createKpi(input: NewKpi): Promise<StoreResult<Kpi>> {
+    const r = newKpi(input, this.ctx());
+    if (!r.ok) return r;
+    await this.db.batch([this.upsertKpi(r.value)]);
+    return ok(r.value);
+  }
+
+  async updateKpi(id: string, patch: KpiPatch): Promise<StoreResult<Kpi>> {
+    const current = (await this.listKpis()).find((k) => k.id === id);
+    if (!current) return err({ code: "not_found" as const, id });
+    const r = editKpi(current, patch, this.ctx());
+    if (!r.ok) return r;
+    await this.db.batch([this.upsertKpi(r.value)]);
+    return ok(r.value);
+  }
+
+  async deleteKpi(id: string): Promise<StoreResult<void>> {
+    const found = await this.db.prepare("SELECT id FROM kpis WHERE id = ?").bind(id).first();
+    if (!found) return err({ code: "not_found" as const, id });
+    await this.db.batch([this.db.prepare("DELETE FROM kpis WHERE id = ?").bind(id)]);
     return ok(undefined);
   }
 

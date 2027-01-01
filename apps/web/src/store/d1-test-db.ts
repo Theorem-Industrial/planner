@@ -30,7 +30,7 @@ export type TestD1 = {
   dispose(): Promise<void>;
 };
 
-const TABLES_CHILD_FIRST = ["week_snapshots", "item_events", "items", "key_results", "objectives", "weeks", "settings"];
+const TABLES_CHILD_FIRST = ["week_snapshots", "item_events", "items", "key_results", "objectives", "kpis", "weeks", "settings"];
 
 /**
  * A local D1 from wrangler's `getPlatformProxy` (Miniflare under the hood):
