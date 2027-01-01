@@ -23,6 +23,10 @@ export type OkrOutcome =
   | { ok: true; objectives: Objective[]; keyResults: KeyResult[]; kpis: Kpi[] }
   | { ok: false; message: string };
 
+export type LayoutOutcome = { ok: true } | { ok: false; message: string };
+
+const layoutInput = z.object({ order: z.array(orgIdSchema).max(10), minimized: z.array(orgIdSchema).max(10) });
+
 const fail = (message: string): OkrOutcome => ({ ok: false, message });
 
 /** Validate the input, run the store call, then return the fresh lists. */
@@ -70,6 +74,16 @@ const kpiPatch = z.object({
   current: reading.optional(),
   target: target.nullable().optional(),
 });
+
+/** Save the column order and which columns are minimized. */
+export async function saveLayoutAction(input: unknown): Promise<LayoutOutcome> {
+  const p = layoutInput.safeParse(input);
+  if (!p.success) return { ok: false, message: z.prettifyError(p.error) };
+  const r = await getStore().saveSummaryLayout(p.data);
+  if (!r.ok) return { ok: false, message: describeError(r.error) };
+  revalidatePath("/summary");
+  return { ok: true };
+}
 
 const anchor = z.object({ id: idSchema, side: z.enum(["before", "after"]) }).nullable();
 const orgMove = z.object({ id: idSchema, org: orgIdSchema, anchor });

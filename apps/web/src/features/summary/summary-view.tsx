@@ -3,9 +3,10 @@
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { kpiBand } from "@planner/domain/kpis";
 import { keyResultScore, KIND_EXPECTATION, objectiveScore, SCORE_BAND_LABEL, scoreBand, type ScoreBand } from "@planner/domain/okrs";
-import { ORGS, type OrgId } from "@planner/domain/orgs";
+import { getOrg, ORGS, type OrgId } from "@planner/domain/orgs";
 import { OFF_FOCUS_THRESHOLD, type WeeklySignal } from "@planner/domain/signal";
 import type { Bar, SummarySection } from "@planner/domain/summary";
+import { DEFAULT_SUMMARY_LAYOUT, moveColumn, toggleColumn, type SummaryLayout } from "@planner/domain/summary-layout";
 import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "@planner/domain/okr-order";
 import type { KeyResult, KeyResultStep, Kpi, KpiBetter, KpiUnit, Objective, ObjectiveKind, ObjectiveLevel } from "@planner/domain/types";
 import { Button, Card, SegmentedControl } from "@/ui";
@@ -20,13 +21,15 @@ import {
   moveKeyResultAction,
   moveKpiAction,
   moveObjectiveAction,
+  saveLayoutAction,
   updateKeyResultAction,
   updateKpiAction,
   updateObjectiveAction,
+  type LayoutOutcome,
   type OkrOutcome,
 } from "./actions";
 import type { SummaryMove } from "./drop-model";
-import { SummaryDnd, useColumnDrop, useMovable } from "./summary-dnd";
+import { SummaryDnd, useColumn, useMovable } from "./summary-dnd";
 
 type KpiFields = { label: string; unit: KpiUnit; better: KpiBetter; current: number | null; target: number | null };
 type KrFields = { label: string; target: number; current: number; steps: KeyResultStep[] };
@@ -44,6 +47,7 @@ export type SummaryActions = {
   moveObjective: (input: { id: string } & ObjectiveMove) => Promise<OkrOutcome>;
   moveKeyResult: (input: { id: string } & KeyResultMove) => Promise<OkrOutcome>;
   moveKpi: (input: { id: string } & KpiMove) => Promise<OkrOutcome>;
+  saveLayout: (layout: SummaryLayout) => Promise<LayoutOutcome>;
 };
 
 const DEFAULT_ACTIONS: SummaryActions = {
@@ -59,6 +63,7 @@ const DEFAULT_ACTIONS: SummaryActions = {
   moveObjective: moveObjectiveAction,
   moveKeyResult: moveKeyResultAction,
   moveKpi: moveKpiAction,
+  saveLayout: saveLayoutAction,
 };
 
 export type SummaryViewProps = {
@@ -69,6 +74,8 @@ export type SummaryViewProps = {
   objectives: Objective[];
   keyResults: KeyResult[];
   kpis: Kpi[];
+  /** Column order and which columns are minimized. */
+  layout?: SummaryLayout;
   /** "2026" */
   year: string;
   /** "2026-Q4" */
@@ -89,8 +96,6 @@ const GRAB = "select-none [-webkit-touch-callout:none]";
 const ADD = `${ROW} self-start rounded-md px-1.5 text-xs font-medium text-ink-muted hover:bg-ink/5 hover:text-ink`;
 const BAND_TEXT: Record<ScoreBand, string> = { green: "text-success", yellow: "text-warning", red: "text-danger" };
 const BAND_BG: Record<ScoreBand, string> = { green: "bg-success", yellow: "bg-warning", red: "bg-danger" };
-/** Theorem only takes a column once it has something in it. */
-const ALWAYS_SHOWN: readonly OrgId[] = ["truda", "arena", "personal"];
 
 const score = (n: number | null) => (n === null ? "–" : n.toFixed(1));
 const fmt = (pct: number | null) => (pct === null ? "–" : `${Math.round(pct)}%`);
@@ -115,6 +120,7 @@ export function SummaryView({
   objectives: initialObjectives,
   keyResults: initialKeyResults,
   kpis: initialKpis,
+  layout: initialLayout = DEFAULT_SUMMARY_LAYOUT,
   year,
   quarterLabel,
   actions,
@@ -124,7 +130,7 @@ export function SummaryView({
   const [keyResults, setKeyResults] = useState(initialKeyResults);
   const [kpis, setKpis] = useState(initialKpis);
   const [period, setPeriod] = useState(year);
-  const [extraOrgs, setExtraOrgs] = useState<OrgId[]>([]);
+  const [layout, setLayout] = useState(initialLayout);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -151,8 +157,22 @@ export function SummaryView({
     });
   }
 
+  /** Show the new column layout at once, then save it; put it back if it does not save. */
+  function arrange(next: SummaryLayout) {
+    const before = layout;
+    setError(null);
+    setLayout(next);
+    startTransition(async () => {
+      const r = await act.saveLayout(next).catch(() => ({ ok: false as const, message: "Could not save that change." }));
+      if (r.ok) return;
+      setLayout(before);
+      setError(r.message);
+    });
+  }
+
   /** Show the move at once, then save it; put everything back if it does not save. */
   async function move(m: SummaryMove) {
+    if (m.kind === "org") return arrange(moveColumn(layout, m.id, m.anchor));
     const before = { objectives, keyResults, kpis };
     const now = { now: new Date().toISOString() };
     let save: () => Promise<OkrOutcome>;
@@ -184,8 +204,6 @@ export function SummaryView({
 
   const ctx: Ctx = { run, act, objectives, keyResults };
   const periods = [year, ...[1, 2, 3, 4].map((q) => `${year}-Q${q}`)];
-  const shown = (o: OrgId) =>
-    ALWAYS_SHOWN.includes(o) || extraOrgs.includes(o) || kpis.some((k) => k.org === o) || objectives.some((x) => x.org === o && x.period.startsWith(year));
   const others = objectives.filter((o) => !periods.includes(o.period));
 
   return (
@@ -209,31 +227,26 @@ export function SummaryView({
       </div>
 
       <SummaryDnd
-        lists={{ objectives, keyResults, kpis }}
-        orgs={ORGS.filter((o) => shown(o.id)).map((o) => o.id)}
+        lists={{ objectives, keyResults, kpis, layout }}
         period={period}
         onMove={(m) => void move(m)}
         onBlocked={setError}
       >
-      <div className="grid items-start gap-4 lg:grid-cols-[repeat(auto-fit,minmax(19rem,1fr))]">
-        {ORGS.filter((o) => shown(o.id)).map((o) => (
+      <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start">
+        {layout.order.map((org) => (
           <OrgColumn
-            key={`${o.id}:${period}`}
-            org={o.id}
-            label={o.label}
+            key={`${org}:${period}`}
+            org={org}
+            label={getOrg(org).label}
+            minimized={layout.minimized.includes(org)}
+            onToggle={() => arrange(toggleColumn(layout, org))}
             period={period}
-            objectives={objectives.filter((x) => x.org === o.id && x.period === period)}
-            kpis={kpis.filter((k) => k.org === o.id)}
+            objectives={objectives.filter((x) => x.org === org && x.period === period)}
+            kpis={kpis.filter((k) => k.org === org)}
             ctx={ctx}
           />
         ))}
       </div>
-
-      {ORGS.filter((o) => !shown(o.id)).map((o) => (
-        <button key={o.id} type="button" className={ADD} onClick={() => setExtraOrgs((x) => [...x, o.id])}>
-          + {o.label} column
-        </button>
-      ))}
 
       {others.length > 0 && (
         <details className="rounded-lg border border-line bg-surface px-4">
@@ -319,19 +332,57 @@ function ScoreLegend() {
 
 // ---------- org column ----------
 
-function OrgColumn({ org, label, period, objectives, kpis, ctx }: { org: OrgId; label: string; period: string; objectives: Objective[]; kpis: Kpi[]; ctx: Ctx }) {
+function OrgColumn({ org, label, minimized, onToggle, period, objectives, kpis, ctx }: { org: OrgId; label: string; minimized: boolean; onToggle: () => void; period: string; objectives: Objective[]; kpis: Kpi[]; ctx: Ctx }) {
   const [adding, setAdding] = useState<"objective" | "kpi" | null>(null);
-  const { setNode, dropClass } = useColumnDrop(org);
+  const { setNode, listeners, columnClass, line, handle } = useColumn(org);
+
+  if (minimized) {
+    return (
+      <div ref={setNode} {...listeners} className={`relative lg:w-11 lg:self-stretch ${GRAB} ${columnClass}`}>
+        {line}
+        <Card role="region" aria-label={label} className="flex items-center !p-0 lg:h-full lg:min-h-48 lg:flex-col">
+          {handle("h-11 w-6 shrink-0 lg:h-7 lg:w-full")}
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={false}
+            aria-label={`Expand ${label}`}
+            title={`Expand ${label}`}
+            className="flex min-h-11 flex-1 items-center gap-2 rounded-lg pr-3 text-[15px] font-semibold hover:bg-ink/5 lg:w-full lg:flex-col lg:pr-0 lg:pt-1"
+          >
+            <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${ORG_STYLE[org].dot}`} />
+            <span className="lg:[writing-mode:vertical-rl]">{label}</span>
+            <span aria-hidden="true" className="ml-auto text-ink-muted lg:mb-3 lg:ml-0 lg:mt-auto">
+              +
+            </span>
+          </button>
+        </Card>
+      </div>
+    );
+  }
+
   return (
-    <div ref={setNode} className={`min-w-0 ${dropClass}`}>
+    <div ref={setNode} className={`relative min-w-0 lg:flex-[1_1_17rem] ${columnClass}`}>
+    {line}
     <Card role="region" aria-label={label} className="flex min-w-0 flex-col gap-3 !p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-[15px] font-semibold">
+      <div {...listeners} className={`relative flex items-center gap-1 ${GRAB}`}>
+        {handle("absolute -left-3 top-0 h-full w-3")}
+        <h3 className="mr-auto flex cursor-grab items-center gap-2 text-[15px] font-semibold">
           <span aria-hidden="true" className={`size-2.5 rounded-full ${ORG_STYLE[org].dot}`} />
           {label}
         </h3>
         <button type="button" className={ADD} onClick={() => setAdding("objective")} aria-label={`Add ${label} objective`}>
           + Objective
+        </button>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded
+          aria-label={`Minimize ${label}`}
+          title={`Minimize ${label}`}
+          className={`${ROW} min-w-11 rounded-md text-base text-ink-muted hover:bg-ink/5 hover:text-ink md:min-w-7`}
+        >
+          –
         </button>
       </div>
 

@@ -1,9 +1,12 @@
 /** Where a drag on Summary may land, and what it does. Pure, so the page and the tests share it. */
 import type { Anchor, KeyResultMove, KpiMove, ObjectiveMove } from "@planner/domain/okr-order";
 import type { OrgId } from "@planner/domain/orgs";
+import type { SummaryLayout } from "@planner/domain/summary-layout";
 import type { KeyResult, Kpi, Objective } from "@planner/domain/types";
 
-export type DragKind = "obj" | "kr" | "kpi";
+/** A row, or `org`: a whole column. */
+export type RowKind = "obj" | "kr" | "kpi";
+export type DragKind = RowKind | "org";
 export const dropId = (kind: DragKind | "col", id: string) => `${kind}:${id}`;
 export function parseDrop(dropId: string): { kind: DragKind | "col"; id: string } {
   const i = dropId.indexOf(":");
@@ -11,12 +14,13 @@ export function parseDrop(dropId: string): { kind: DragKind | "col"; id: string 
 }
 
 /** What each kind can be dropped on. */
-const TARGETS: Record<DragKind, readonly string[]> = { obj: ["obj", "col"], kr: ["kr", "obj", "col"], kpi: ["kpi", "col"] };
+const TARGETS: Record<DragKind, readonly string[]> = { obj: ["obj", "col"], kr: ["kr", "obj", "col"], kpi: ["kpi", "col"], org: ["col"] };
 export const canTarget = (activeId: string, overId: string) =>
   TARGETS[parseDrop(activeId).kind as DragKind].includes(parseDrop(overId).kind);
 
-export type Lists = { objectives: readonly Objective[]; keyResults: readonly KeyResult[]; kpis: readonly Kpi[] };
+export type Lists = { objectives: readonly Objective[]; keyResults: readonly KeyResult[]; kpis: readonly Kpi[]; layout: SummaryLayout };
 export type SummaryMove =
+  | { kind: "org"; id: OrgId; anchor: Anchor }
   | ({ kind: "obj"; id: string } & ObjectiveMove)
   | ({ kind: "kr"; id: string } & KeyResultMove)
   | ({ kind: "kpi"; id: string } & KpiMove);
@@ -29,11 +33,15 @@ function beside(list: readonly { id: string }[], id: string, target: string, sam
 }
 
 /** The move a drop makes, a reason it can't, or null when nothing would change. */
-export function planDrop({ objectives, keyResults, kpis }: Lists, activeId: string, overId: string | null): DropPlan {
+export function planDrop({ objectives, keyResults, kpis, layout }: Lists, activeId: string, overId: string | null): DropPlan {
   if (!overId || overId === activeId || !canTarget(activeId, overId)) return null;
   const { kind, id } = parseDrop(activeId);
   const over = parseDrop(overId);
 
+  if (kind === "org") {
+    if (id === over.id) return null;
+    return { ok: true, move: { kind, id: id as OrgId, anchor: beside(layout.order.map((o) => ({ id: o })), id, over.id, true) } };
+  }
   if (kind === "obj") {
     const o = objectives.find((x) => x.id === id);
     if (!o) return null;
@@ -62,10 +70,12 @@ export function planDrop({ objectives, keyResults, kpis }: Lists, activeId: stri
 }
 
 /** The stops the arrow keys visit, column by column. */
-export function keyboardOrder({ objectives, keyResults, kpis }: Lists, activeId: string, orgs: readonly OrgId[], period: string): string[] {
+export function keyboardOrder({ objectives, keyResults, kpis, layout }: Lists, activeId: string, period: string): string[] {
   const { kind } = parseDrop(activeId);
-  return orgs.flatMap((org) => {
+  return layout.order.flatMap((org) => {
     const col = dropId("col", org);
+    if (kind === "org") return [col];
+    if (layout.minimized.includes(org)) return kind === "kr" ? [] : [col];
     if (kind === "kpi") return [...kpis.filter((k) => k.org === org).map((k) => dropId("kpi", k.id)), col];
     const own = objectives.filter((o) => o.org === org && o.period === period);
     if (kind === "obj") return [...own.map((o) => dropId("obj", o.id)), col];

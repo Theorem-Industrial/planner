@@ -1,9 +1,8 @@
 # Handoff
 
-## 2027-01-01: drag and drop on Summary
-- Objectives, key results and KPIs can be dragged to reorder them or move them: objectives and KPIs between columns, key results between objectives. Same gestures as Weekly Focus: mouse, long-press on touch, or Space and arrows on the ⠿ handle.
-- A move shows at once and goes back if it can't be saved. A moved key result keeps its progress, steps and linked items; a moved objective takes its key results along.
-- New data (migration 0008): a `sort` column on `objectives`, `key_results` and `kpis`. Empty means never dragged, which sorts last in creation order.
-- Rules are in `packages/domain/src/okr-order.ts`; where a drop can land is in `features/summary/drop-model.ts`.
-- Not included: dragging an objective to another quarter or year, and dragging steps (reorder those as text lines in the key result's form).
-- A quarterly objective moved to another column keeps its link to the annual objective it supports.
+## 2027-01-01: move and minimize Summary columns
+- Drag a column by its header (long-press on touch, or Space and arrows on its ⠿ handle) to reorder the org columns.
+- "–" minimizes a column to a narrow strip (a one-line bar on a phone); click the strip to open it. A minimized column can still be dragged and still takes dropped objectives and KPIs.
+- The order and minimized columns are one setting (`summary_layout` in the existing `settings` table), so every device shows the same layout. No migration.
+- Decision: all four orgs always have a column and Theorem starts minimized. This replaces the "+ Theorem column" button, which forgot the column on reload.
+- Rules are in `packages/domain/src/summary-layout.ts`.
