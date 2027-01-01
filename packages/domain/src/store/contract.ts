@@ -976,6 +976,47 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       });
     });
 
+    describe("moving objectives, key results and KPIs", () => {
+      const objective = async (title: string) => value(await store.createObjective({ level: "annual", period: "2027", title }));
+
+      it("keeps a dragged order of objectives, with new ones last", async () => {
+        const a = await objective("a");
+        await objective("b");
+        const c = await objective("c");
+        value(await store.moveObjective(c.id, { org: "truda", anchor: { id: a.id, side: "before" } }));
+        await objective("d");
+        expect((await store.listObjectives()).map((o) => o.title)).toEqual(["c", "a", "b", "d"]);
+        value(await store.moveObjective(a.id, { org: "arena", anchor: null }));
+        const after = await store.listObjectives();
+        expect(after.map((o) => `${o.title}:${o.org}`)).toEqual(["c:truda", "b:truda", "d:truda", "a:arena"]);
+        value(await store.updateObjective(c.id, { title: "c2" }));
+        expect((await store.listObjectives())[0]!.title).toBe("c2");
+        expect(errorOf(await store.moveObjective("missing", { org: "truda", anchor: null })).code).toBe("not_found");
+      });
+
+      it("moves a key result to another objective and keeps its progress and linked items", async () => {
+        const a = await objective("a");
+        const b = await objective("b");
+        const k1 = value(await store.createKeyResult({ objective_id: a.id, label: "k1", target: 4, current: 2 }));
+        const k2 = value(await store.createKeyResult({ objective_id: b.id, label: "k2", target: 1 }));
+        const item = value(await store.createItem({ title: "i", org: "truda" }));
+        value(await store.updateItem(item.id, { key_result_id: k1.id }));
+        value(await store.moveKeyResult(k1.id, { objective_id: b.id, anchor: { id: k2.id, side: "after" } }));
+        expect((await store.listKeyResults()).map((k) => [k.label, k.objective_id, k.current])).toEqual([["k2", b.id, 0], ["k1", b.id, 2]]);
+        expect((await store.listItems()).find((i) => i.id === item.id)!.key_result_id).toBe(k1.id);
+        expect(errorOf(await store.moveKeyResult(k1.id, { objective_id: a.id, anchor: { id: k2.id, side: "before" } })).code).toBe("invalid");
+      });
+
+      it("moves KPIs within and between orgs", async () => {
+        const a = value(await store.createKpi({ org: "truda", label: "a" }));
+        const b = value(await store.createKpi({ org: "truda", label: "b" }));
+        value(await store.moveKpi(b.id, { org: "truda", anchor: { id: a.id, side: "before" } }));
+        expect((await store.listKpis()).map((k) => k.label)).toEqual(["b", "a"]);
+        value(await store.moveKpi(b.id, { org: "personal", anchor: null }));
+        expect((await store.listKpis()).map((k) => `${k.label}:${k.org}`)).toEqual(["a:truda", "b:personal"]);
+      });
+    });
+
     // ---------- snapshots (P6) ----------
 
     describe("snapshots (P6)", () => {

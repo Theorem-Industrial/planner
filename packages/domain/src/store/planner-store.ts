@@ -14,6 +14,7 @@ import type { SlotError } from "../slots";
 import type { StageError } from "../items";
 import type { KeyResultPatch, NewKeyResult, NewObjective, ObjectivePatch, OkrError } from "../okrs";
 import type { KpiPatch, NewKpi } from "../kpis";
+import type { KeyResultMove, KpiMove, ObjectiveMove } from "../okr-order";
 import type { ItemMove, MoveError, StartWeekError } from "../week";
 import type {
   FocusAreaPosition,
@@ -153,10 +154,12 @@ export interface PlannerStore {
 
   // ---------- objectives and key results (DIRECTIVES §3a) ----------
 
-  /** Every objective, in creation order. */
+  /** Every objective, in the order Nick dragged them into; new ones last. */
   listObjectives(): Promise<Objective[]>;
   createObjective(input: NewObjective): Promise<StoreResult<Objective>>;
   updateObjective(id: string, patch: ObjectivePatch): Promise<StoreResult<Objective>>;
+  /** Reorder it, or move it to another org's column with its key results. */
+  moveObjective(id: string, to: ObjectiveMove): Promise<StoreResult<void>>;
   /** Deletes the objective and its key results; items linked to them are unlinked, child objectives lose their parent. */
   deleteObjective(id: string): Promise<StoreResult<void>>;
   /** Every key result, in creation order. */
@@ -166,14 +169,18 @@ export interface PlannerStore {
   updateKeyResult(id: string, patch: KeyResultPatch): Promise<StoreResult<KeyResult>>;
   /** Deletes the key result; items linked to it are unlinked. */
   deleteKeyResult(id: string): Promise<StoreResult<void>>;
+  /** Reorder it, or move it to another objective; linked items stay linked. */
+  moveKeyResult(id: string, to: KeyResultMove): Promise<StoreResult<void>>;
 
   // ---------- KPIs ----------
 
-  /** Every KPI, in creation order. */
+  /** Every KPI, in dragged order; new ones last. */
   listKpis(): Promise<Kpi[]>;
   createKpi(input: NewKpi): Promise<StoreResult<Kpi>>;
   updateKpi(id: string, patch: KpiPatch): Promise<StoreResult<Kpi>>;
   deleteKpi(id: string): Promise<StoreResult<void>>;
+  /** Reorder it, or move it to another org. */
+  moveKpi(id: string, to: KpiMove): Promise<StoreResult<void>>;
 
   // ---------- snapshots (DIRECTIVES §4) ----------
 

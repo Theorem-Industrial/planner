@@ -17,6 +17,9 @@ vi.mock("./actions", () => ({
   createKpiAction: vi.fn(),
   updateKpiAction: vi.fn(),
   deleteKpiAction: vi.fn(),
+  moveObjectiveAction: vi.fn(),
+  moveKeyResultAction: vi.fn(),
+  moveKpiAction: vi.fn(),
 }));
 
 const TODAY = "2026-11-12";
@@ -38,6 +41,9 @@ function actions(): SummaryActions {
     createKpi: wrap((i) => store.createKpi(i)),
     updateKpi: wrap(({ id, ...p }) => store.updateKpi(id, p)),
     deleteKpi: wrap((id) => store.deleteKpi(id)),
+    moveObjective: wrap(({ id, ...to }) => store.moveObjective(id, to)),
+    moveKeyResult: wrap(({ id, ...to }) => store.moveKeyResult(id, to)),
+    moveKpi: wrap(({ id, ...to }) => store.moveKpi(id, to)),
   };
 }
 
@@ -214,5 +220,66 @@ describe("SummaryView", () => {
     await store.createObjective({ level: "annual", period: "2025", title: "Old goal" });
     await view();
     expect(screen.getByText("Other years (1)")).toBeInTheDocument();
+  });
+});
+
+describe("Summary drag and drop", () => {
+  async function seed() {
+    const ids: string[] = [];
+    for (const [org, title] of [["truda", "First"], ["truda", "Second"], ["arena", "Third"]] as const) {
+      const o = await store.createObjective({ org, level: "annual", period: "2026", title });
+      if (!o.ok) throw new Error("seed");
+      ids.push(o.value.id);
+    }
+    for (const label of ["One", "Two"]) await store.createKeyResult({ objective_id: ids[0]!, label, target: 2, current: 1 });
+    await store.createKpi({ org: "truda", label: "Alpha" });
+    await store.createKpi({ org: "truda", label: "Beta" });
+  }
+  const pick = async (user: ReturnType<typeof userEvent.setup>, name: string, keys: string) => {
+    screen.getByRole("button", { name: `Pick up ${name}` }).focus();
+    await user.keyboard(" ");
+    await user.keyboard(keys);
+    await user.keyboard(" ");
+  };
+  const order = (region: string) => within(screen.getByRole("region", { name: region })).getAllByRole("article").map((a) => a.getAttribute("aria-label"));
+
+  it("reorders objectives and moves one to another column", async () => {
+    const user = userEvent.setup();
+    await seed();
+    await view();
+    await pick(user, "First", "{ArrowDown}");
+    await waitFor(() => expect(order("Truda")).toEqual(["Second", "First"]));
+    await pick(user, "First", "{ArrowDown}{ArrowDown}"); // past the Truda column, onto Third
+    await waitFor(() => expect(order("Arena")).toEqual(["First", "Third"]));
+    await waitFor(async () => expect((await store.listObjectives()).map((o) => `${o.title}:${o.org}`)).toEqual(["Second:truda", "First:arena", "Third:arena"]));
+  });
+
+  it("reorders key results and moves one to another objective with its progress", async () => {
+    const user = userEvent.setup();
+    await seed();
+    await view();
+    await pick(user, "Two", "{ArrowUp}");
+    await waitFor(async () => expect((await store.listKeyResults()).map((k) => k.label)).toEqual(["Two", "One"]));
+    await pick(user, "One", "{ArrowDown}{ArrowDown}"); // First itself, then Second
+    await waitFor(() => expect(within(screen.getByRole("article", { name: "Second" })).getByText("One")).toBeInTheDocument());
+    await waitFor(async () => expect((await store.listKeyResults()).find((k) => k.label === "One")).toMatchObject({ current: 1, target: 2 }));
+  });
+
+  it("moves a KPI to an empty column", async () => {
+    const user = userEvent.setup();
+    await seed();
+    await view();
+    await pick(user, "Alpha", "{ArrowDown}{ArrowDown}{ArrowDown}"); // Beta, Truda, Arena
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Arena KPIs" })).getByText("Alpha")).toBeInTheDocument());
+  });
+
+  it("puts things back when the move does not save", async () => {
+    const user = userEvent.setup();
+    await seed();
+    await view();
+    vi.spyOn(store, "moveObjective").mockResolvedValue({ ok: false, error: { code: "invalid", message: "no" } });
+    await pick(user, "First", "{ArrowDown}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+    expect(order("Truda")).toEqual(["First", "Second"]);
   });
 });
