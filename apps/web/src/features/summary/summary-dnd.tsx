@@ -13,10 +13,10 @@ import {
   useSensors,
   type CollisionDetection,
 } from "@dnd-kit/core";
-import type { OrgId } from "@planner/domain/orgs";
+import { getOrg, type OrgId } from "@planner/domain/orgs";
 import { BOARD_SENSOR_OPTIONS } from "@/features/week/board";
 import { nextDropId } from "@/features/week/board-model";
-import { canTarget, dropId, keyboardOrder, parseDrop, planDrop, type DragKind, type Lists, type SummaryMove } from "./drop-model";
+import { canTarget, dropId, keyboardOrder, parseDrop, planDrop, type Lists, type RowKind, type SummaryMove } from "./drop-model";
 
 type Hint = "before" | "after" | "into" | "blocked";
 const HintContext = createContext<{ over: string | null; hint: Hint | null }>({ over: null, hint: null });
@@ -24,15 +24,12 @@ const HintContext = createContext<{ over: string | null; hint: Hint | null }>({ 
 /** Drag and drop for Summary, with the same sensors as Weekly Focus: mouse, long-press, or Space and arrows on the handle. */
 export function SummaryDnd({
   lists,
-  orgs,
   period,
   onMove,
   onBlocked,
   children,
 }: {
   lists: Lists;
-  /** The columns on screen, left to right. */
-  orgs: readonly OrgId[];
   period: string;
   onMove: (move: SummaryMove) => void;
   onBlocked: (message: string) => void;
@@ -48,7 +45,7 @@ export function SummaryDnd({
     useSensor(TouchSensor, BOARD_SENSOR_OPTIONS.touch),
     useSensor(KeyboardSensor, {
       coordinateGetter: (event, { active, context: { droppableRects, droppableContainers } }) => {
-        const next = nextDropId(keyboardOrder(lists, String(active), orgs, period), kbTarget.current, event.key);
+        const next = nextDropId(keyboardOrder(lists, String(active), period), kbTarget.current, event.key);
         if (!next) return undefined;
         event.preventDefault();
         kbTarget.current = next;
@@ -95,7 +92,7 @@ export function SummaryDnd({
       onDragStart={(e) => {
         const id = String(e.active.id);
         keyboardDrag.current = typeof KeyboardEvent !== "undefined" && e.activatorEvent instanceof KeyboardEvent;
-        kbTarget.current = id;
+        kbTarget.current = id.startsWith("org:") ? dropId("col", id.slice(4)) : id;
         setActiveId(id);
         setOverId(null);
       }}
@@ -120,6 +117,7 @@ export function SummaryDnd({
 
 function labelOf({ objectives, keyResults, kpis }: Lists, activeId: string) {
   const { kind, id } = parseDrop(activeId);
+  if (kind === "org") return getOrg(id as OrgId).label;
   if (kind === "obj") return objectives.find((o) => o.id === id)?.title;
   return (kind === "kr" ? keyResults : kpis).find((k) => k.id === id)?.label;
 }
@@ -128,6 +126,7 @@ function useHint(id: string) {
   const { over, hint } = useContext(HintContext);
   const mine = over === id ? hint : null;
   return {
+    side: mine === "before" || mine === "after" ? mine : null,
     className: mine === "into" ? "rounded-md bg-accent/5 outline-2 outline-accent" : mine === "blocked" ? "rounded-md bg-danger/5 outline-2 outline-danger" : "",
     line:
       mine === "before" || mine === "after" ? (
@@ -136,18 +135,41 @@ function useHint(id: string) {
   };
 }
 
-/** An org column: takes objectives and KPIs from other columns. */
-export function useColumnDrop(org: OrgId) {
+const HANDLE =
+  "z-10 flex cursor-grab select-none items-center justify-center rounded text-[11px] text-ink-muted/50 hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-accent";
+
+/** An org column: takes objectives and KPIs from other columns, and can be dragged by its header. */
+export function useColumn(org: OrgId) {
   const id = dropId("col", org);
-  const { setNodeRef } = useDroppable({ id });
-  return { setNode: setNodeRef, dropClass: useHint(id).className };
+  const label = getOrg(org).label;
+  const { setNodeRef: setDrop } = useDroppable({ id });
+  const { setNodeRef: setDrag, setActivatorNodeRef, listeners, attributes, isDragging } = useDraggable({ id: dropId("org", org) });
+  const hint = useHint(id);
+  // Between columns: a vertical line beside them, or a horizontal one where they stack.
+  const edge = hint.side === "before" ? "-top-2 lg:-left-[9px] lg:top-0" : "-bottom-2 lg:-right-[9px] lg:bottom-0";
+  return {
+    setNode: (el: HTMLElement | null) => {
+      setDrop(el);
+      setDrag(el);
+    },
+    listeners,
+    columnClass: `${isDragging ? "opacity-40" : ""} ${hint.className}`,
+    line: hint.side && (
+      <span aria-hidden="true" className={`pointer-events-none absolute z-10 rounded-full bg-accent max-lg:inset-x-0 max-lg:h-0.5 lg:inset-y-0 lg:w-0.5 ${edge}`} />
+    ),
+    handle: (className: string) => (
+      <button type="button" ref={setActivatorNodeRef} {...listeners} {...attributes} aria-label={`Pick up ${label} column`} title="Drag to move the column" className={`${HANDLE} ${className}`}>
+        ⠿
+      </button>
+    ),
+  };
 }
 
 /**
  * A row that can be picked up and dropped on. Put `setNode` and `dragClass` on a `relative` element,
  * `listeners` on the part that starts a drag, and render `handle` and `line` inside it.
  */
-export function useMovable(kind: DragKind, rowId: string, name: string, disabled = false) {
+export function useMovable(kind: RowKind, rowId: string, name: string, disabled = false) {
   const id = dropId(kind, rowId);
   const { setNodeRef: setDrag, setActivatorNodeRef, listeners, attributes, isDragging } = useDraggable({ id, disabled });
   const { setNodeRef: setDrop } = useDroppable({ id });
@@ -168,7 +190,7 @@ export function useMovable(kind: DragKind, rowId: string, name: string, disabled
         {...attributes}
         aria-label={`Pick up ${name}`}
         title="Drag to move"
-        className="absolute -left-3 top-0 z-10 flex h-7 w-3 cursor-grab select-none items-center justify-center rounded text-[11px] text-ink-muted/50 hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+        className={`${HANDLE} absolute -left-3 top-0 h-7 w-3`}
       >
         ⠿
       </button>

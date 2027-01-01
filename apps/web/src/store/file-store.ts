@@ -11,6 +11,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { normalizeLayout, summaryLayoutSchema } from "@planner/domain/summary-layout";
 import { categoryListSchema } from "@planner/domain/categories";
 import { deriveCode, placement } from "@planner/domain/lanes";
 import {
@@ -77,6 +78,7 @@ const fileSchema = z.object({
   key_results: z.array(keyResultSchema).default([]),
   kpis: z.array(kpiSchema).default([]),
   snapshots: z.array(weekSnapshotSchema).default([]),
+  summary_layout: summaryLayoutSchema.transform(normalizeLayout).nullable().default(null),
 });
 
 type FileItem = z.infer<typeof fileItemSchema>;
@@ -104,6 +106,7 @@ const EMPTY: MemorySnapshot = {
   key_results: [],
   kpis: [],
   snapshots: [],
+  summary_layout: null,
 };
 
 function load(file: string): MemorySnapshot | null {

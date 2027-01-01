@@ -9,6 +9,7 @@ const lists: Lists = {
   objectives: [obj("a", "truda"), obj("b", "truda"), obj("c", "arena"), obj("old", "truda", "2026")],
   keyResults: [kr("1", "a"), kr("2", "a"), kr("3", "b")],
   kpis: [kpi("x", "truda"), kpi("y", "arena")],
+  layout: { order: ["truda", "arena", "personal", "theorem"], minimized: ["theorem"] },
 };
 
 describe("planDrop", () => {
@@ -23,6 +24,12 @@ describe("planDrop", () => {
     expect(planDrop(lists, "kpi:x", "col:arena")).toMatchObject({ move: { org: "arena", anchor: null } });
     for (const [from, to] of [["kr:1", "obj:a"], ["obj:a", "col:truda"], ["kpi:x", "col:truda"], ["kr:1", "col:truda"], ["obj:a", "obj:a"]] as const)
       expect(planDrop(lists, from, to)).toBeNull();
+  });
+  it("moves a whole column beside another", () => {
+    expect(planDrop(lists, "org:truda", "col:personal")).toMatchObject({ move: { kind: "org", id: "truda", anchor: { id: "personal", side: "after" } } });
+    expect(planDrop(lists, "org:personal", "col:truda")).toMatchObject({ move: { anchor: { id: "truda", side: "before" } } });
+    expect(planDrop(lists, "org:truda", "col:truda")).toBeNull();
+    expect(planDrop(lists, "org:truda", "obj:a")).toBeNull();
   });
   it("explains what it blocks and ignores targets of another kind", () => {
     expect(planDrop(lists, "kr:1", "col:arena")).toMatchObject({ ok: false });

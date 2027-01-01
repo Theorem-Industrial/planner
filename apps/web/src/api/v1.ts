@@ -101,7 +101,7 @@ export async function getWeek(store: PlannerStore, idOrSunday: string): Promise<
 }
 
 export async function getExport(store: PlannerStore, now: string): Promise<ApiResult> {
-  const [weeks, items, events, objectives, key_results, kpis, snapshots, categories] = await Promise.all([
+  const [weeks, items, events, objectives, key_results, kpis, snapshots, categories, summary_layout] = await Promise.all([
     store.listWeeks(),
     store.listItems(),
     store.listItemEvents(),
@@ -110,6 +110,7 @@ export async function getExport(store: PlannerStore, now: string): Promise<ApiRe
     store.listKpis(),
     store.listSnapshots(),
     store.listCategories(),
+    store.getSummaryLayout(),
   ]);
   return ok({
     exported_at: now,
@@ -120,7 +121,7 @@ export async function getExport(store: PlannerStore, now: string): Promise<ApiRe
     key_results,
     kpis,
     week_snapshots: snapshots,
-    settings: { categories },
+    settings: { categories, summary_layout },
   });
 }
 

@@ -20,6 +20,7 @@ vi.mock("./actions", () => ({
   moveObjectiveAction: vi.fn(),
   moveKeyResultAction: vi.fn(),
   moveKpiAction: vi.fn(),
+  saveLayoutAction: vi.fn(),
 }));
 
 const TODAY = "2026-11-12";
@@ -43,6 +44,10 @@ function actions(): SummaryActions {
     deleteKpi: wrap((id) => store.deleteKpi(id)),
     moveObjective: wrap(({ id, ...to }) => store.moveObjective(id, to)),
     moveKeyResult: wrap(({ id, ...to }) => store.moveKeyResult(id, to)),
+    saveLayout: async (l) => {
+      const r = await store.saveSummaryLayout(l);
+      return r.ok ? { ok: true } : { ok: false, message: "Could not save that change." };
+    },
     moveKpi: wrap(({ id, ...to }) => store.moveKpi(id, to)),
   };
 }
@@ -58,6 +63,7 @@ async function view() {
       objectives={objectives}
       keyResults={keyResults}
       kpis={kpis}
+      layout={await store.getSummaryLayout()}
       week={{ done: 1, total: 3, pct: 100 / 3, offFocus: true }}
       year="2026"
       quarterLabel="2026-Q4"
@@ -98,7 +104,7 @@ describe("SummaryView", () => {
     expect(screen.getByRole("listitem", { name: "Nov 8: 33%, off focus" })).toBeInTheDocument();
   });
 
-  it("puts each org's objectives in its own column; Theorem appears only when added", async () => {
+  it("puts each org's objectives in its own column; Theorem starts minimized", async () => {
     const user = userEvent.setup();
     await seedObjective();
     await store.createObjective({ org: "personal", level: "annual", period: "2026", title: "Feel strong" });
@@ -106,9 +112,9 @@ describe("SummaryView", () => {
     expect(within(screen.getByRole("region", { name: "Truda" })).getByRole("article", { name: "Ship it" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Personal" })).getByRole("article", { name: "Feel strong" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Arena" })).toHaveTextContent("No objectives for 2026 yet.");
-    expect(screen.queryByRole("region", { name: "Theorem" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "+ Theorem column" }));
-    expect(screen.getByRole("region", { name: "Theorem" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Theorem objective" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Theorem" }));
+    expect(screen.getByRole("button", { name: "Add Theorem objective" })).toBeInTheDocument();
   });
 
   it("adds an annual objective, then a quarterly one that supports it, in the period on screen", async () => {
@@ -249,7 +255,7 @@ describe("Summary drag and drop", () => {
     await view();
     await pick(user, "First", "{ArrowDown}");
     await waitFor(() => expect(order("Truda")).toEqual(["Second", "First"]));
-    await pick(user, "First", "{ArrowDown}{ArrowDown}"); // past the Truda column, onto Third
+    await pick(user, "First", "{ArrowDown}{ArrowDown}{ArrowDown}"); // past the Truda and Theorem columns, onto Third
     await waitFor(() => expect(order("Arena")).toEqual(["First", "Third"]));
     await waitFor(async () => expect((await store.listObjectives()).map((o) => `${o.title}:${o.org}`)).toEqual(["Second:truda", "First:arena", "Third:arena"]));
   });
@@ -269,7 +275,7 @@ describe("Summary drag and drop", () => {
     const user = userEvent.setup();
     await seed();
     await view();
-    await pick(user, "Alpha", "{ArrowDown}{ArrowDown}{ArrowDown}"); // Beta, Truda, Arena
+    await pick(user, "Alpha", "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}"); // Beta, Truda, Theorem, Arena
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Arena KPIs" })).getByText("Alpha")).toBeInTheDocument());
   });
 
@@ -281,5 +287,43 @@ describe("Summary drag and drop", () => {
     await pick(user, "First", "{ArrowDown}");
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
     expect(order("Truda")).toEqual(["First", "Second"]);
+  });
+});
+
+describe("Summary columns", () => {
+  const columns = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")).filter((l) => l !== "Focus signal");
+
+  it("reorders columns and remembers it", async () => {
+    const user = userEvent.setup();
+    const { unmount } = await view();
+    expect(columns()).toEqual(["Truda", "Theorem", "Arena", "Personal"]);
+    screen.getByRole("button", { name: "Pick up Personal column" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await user.keyboard(" ");
+    await waitFor(() => expect(columns()).toEqual(["Personal", "Truda", "Theorem", "Arena"]));
+    unmount();
+    await view();
+    expect(columns()).toEqual(["Personal", "Truda", "Theorem", "Arena"]);
+  });
+
+  it("minimizes and expands a column and remembers it", async () => {
+    const user = userEvent.setup();
+    const { unmount } = await view();
+    await user.click(screen.getByRole("button", { name: "Minimize Arena" }));
+    expect(screen.queryByRole("button", { name: "Add Arena objective" })).not.toBeInTheDocument();
+    unmount();
+    await view();
+    await user.click(screen.getByRole("button", { name: "Expand Arena" }));
+    expect(screen.getByRole("button", { name: "Add Arena objective" })).toBeInTheDocument();
+  });
+
+  it("puts the layout back when it does not save", async () => {
+    const user = userEvent.setup();
+    await view();
+    vi.spyOn(store, "saveSummaryLayout").mockResolvedValue({ ok: false, error: { code: "invalid", message: "no" } });
+    await user.click(screen.getByRole("button", { name: "Minimize Truda" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+    expect(screen.getByRole("button", { name: "Minimize Truda" })).toBeInTheDocument();
   });
 });

@@ -11,13 +11,14 @@ export const dynamic = "force-dynamic";
 export default async function SummaryPage() {
   const store = await openStore();
   const today = isoDate();
-  const [weeks, items, snapshots, objectives, keyResults, kpis] = await Promise.all([
+  const [weeks, items, snapshots, objectives, keyResults, kpis, layout] = await Promise.all([
     store.listWeeks(),
     store.listItems(),
     store.listSnapshots(),
     store.listObjectives(),
     store.listKeyResults(),
     store.listKpis(),
+    store.getSummaryLayout(),
   ]);
   const thisWeek = weeks.find((w) => w.start_date === sundayOf(today));
   return (
@@ -30,6 +31,7 @@ export default async function SummaryPage() {
         objectives={objectives}
         keyResults={keyResults}
         kpis={kpis}
+        layout={layout}
         year={yearOf(today).label}
         quarterLabel={quarterOf(today).label}
       />
