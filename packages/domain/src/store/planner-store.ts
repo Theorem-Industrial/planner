@@ -14,6 +14,7 @@ import type { SlotError } from "../slots";
 import type { StageError } from "../items";
 import type { KeyResultPatch, NewKeyResult, NewObjective, ObjectivePatch, OkrError } from "../okrs";
 import type { KpiPatch, NewKpi } from "../kpis";
+import type { SummaryLayout } from "../summary-layout";
 import type { KeyResultMove, KpiMove, ObjectiveMove } from "../okr-order";
 import type { ItemMove, MoveError, StartWeekError } from "../week";
 import type {
@@ -151,6 +152,11 @@ export interface PlannerStore {
     position: FocusAreaPosition,
     name: string | null,
   ): Promise<StoreResult<WeekView>>;
+
+  /** Summary's column order and minimized columns; the default until someone changes it. */
+  getSummaryLayout(): Promise<SummaryLayout>;
+  /** Saves it cleaned up: unknown orgs dropped, missing ones added. */
+  saveSummaryLayout(layout: SummaryLayout): Promise<StoreResult<SummaryLayout>>;
 
   // ---------- objectives and key results (DIRECTIVES §3a) ----------
 

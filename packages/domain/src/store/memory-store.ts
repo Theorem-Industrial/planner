@@ -31,6 +31,7 @@ import {
   type NewObjective,
   type ObjectivePatch,
 } from "../okrs";
+import { DEFAULT_SUMMARY_LAYOUT, normalizeLayout, type SummaryLayout } from "../summary-layout";
 import { editKpi, newKpi, type KpiPatch, type NewKpi } from "../kpis";
 import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "../okr-order";
 import { recalculateSnapshot, snapshotsDue } from "../signal";
@@ -93,6 +94,8 @@ export type MemorySnapshot = {
   key_results?: KeyResult[];
   kpis?: Kpi[];
   snapshots?: WeekSnapshot[];
+  /** Null while it is still the default. */
+  summary_layout?: SummaryLayout | null;
 };
 
 const copy = <T>(value: T): T => structuredClone(value);
@@ -108,6 +111,7 @@ export class MemoryStore implements PlannerStore {
   private keyResults: KeyResult[] = [];
   private kpis: Kpi[] = [];
   private snapshots: WeekSnapshot[] = [];
+  private summaryLayout: SummaryLayout | null = null;
   private counter = 0;
   private readonly clock: () => string;
   private readonly idGen: () => string;
@@ -129,6 +133,7 @@ export class MemoryStore implements PlannerStore {
       key_results: this.keyResults,
       kpis: this.kpis,
       snapshots: this.snapshots,
+      summary_layout: this.summaryLayout,
     });
   }
 
@@ -144,6 +149,7 @@ export class MemoryStore implements PlannerStore {
     this.keyResults = s.key_results ?? [];
     this.kpis = s.kpis ?? [];
     this.snapshots = s.snapshots ?? [];
+    this.summaryLayout = s.summary_layout ?? null;
   }
 
   private ctx(): DomainContext {
@@ -386,6 +392,15 @@ export class MemoryStore implements PlannerStore {
     if (!week) return err({ code: "week_not_found", start_date: sunday });
     this.weeks = this.weeks.map((w) => (w === week ? renameFocusArea(w, position, name) : w));
     return ok(this.view(sunday));
+  }
+
+  async getSummaryLayout(): Promise<SummaryLayout> {
+    return copy(this.summaryLayout ?? DEFAULT_SUMMARY_LAYOUT);
+  }
+
+  async saveSummaryLayout(layout: SummaryLayout): Promise<StoreResult<SummaryLayout>> {
+    this.summaryLayout = normalizeLayout(layout);
+    return ok(copy(this.summaryLayout));
   }
 
   // ---------- objectives and key results ----------

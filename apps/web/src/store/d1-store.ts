@@ -40,6 +40,7 @@ import {
 } from "@planner/domain/okrs";
 import { editKpi, newKpi, type KpiPatch, type NewKpi } from "@planner/domain/kpis";
 import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "@planner/domain/okr-order";
+import { DEFAULT_SUMMARY_LAYOUT, normalizeLayout, summaryLayoutSchema, type SummaryLayout } from "@planner/domain/summary-layout";
 import { recalculateSnapshot, snapshotsDue } from "@planner/domain/signal";
 import { orgKind } from "@planner/domain/orgs";
 import { err, ok, type Result } from "@planner/domain/result";
@@ -507,6 +508,23 @@ export class D1Store implements PlannerStore {
         .bind(JSON.stringify(next.focus_areas), this.clock(), week.id),
     ]);
     return ok(await this.view(next));
+  }
+
+  async getSummaryLayout(): Promise<SummaryLayout> {
+    const row = await this.db.prepare("SELECT value FROM settings WHERE key = 'summary_layout'").first<{ value: string }>();
+    return normalizeLayout(row ? summaryLayoutSchema.parse(JSON.parse(row.value)) : DEFAULT_SUMMARY_LAYOUT);
+  }
+
+  async saveSummaryLayout(layout: SummaryLayout): Promise<StoreResult<SummaryLayout>> {
+    const value = normalizeLayout(layout);
+    await this.db.batch([
+      this.db
+        .prepare(
+          "INSERT INTO settings (key, value, updated_at) VALUES ('summary_layout', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(JSON.stringify(value), this.clock()),
+    ]);
+    return ok(value);
   }
 
   // ---------- objectives and key results ----------

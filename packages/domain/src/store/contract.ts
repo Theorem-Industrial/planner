@@ -976,6 +976,17 @@ export function runStoreContract(name: string, factory: StoreFactory): void {
       });
     });
 
+    describe("Summary layout", () => {
+      it("starts with the default, then keeps the saved order and minimized columns", async () => {
+        expect((await store.getSummaryLayout()).order).toEqual(["truda", "theorem", "arena", "personal"]);
+        const saved = value(await store.saveSummaryLayout({ order: ["personal", "truda"], minimized: ["arena"] }));
+        expect(saved).toEqual({ order: ["personal", "truda", "theorem", "arena"], minimized: ["arena"] });
+        expect(await store.getSummaryLayout()).toEqual(saved);
+        value(await store.saveSummaryLayout({ ...saved, minimized: [] }));
+        expect((await store.getSummaryLayout()).minimized).toEqual([]);
+      });
+    });
+
     describe("moving objectives, key results and KPIs", () => {
       const objective = async (title: string) => value(await store.createObjective({ level: "annual", period: "2027", title }));
 
