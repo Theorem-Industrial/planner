@@ -12,8 +12,9 @@
  *   parent of any quarterly objective that pointed at it.
  */
 import type { DomainContext } from "./events";
+import { isOrgId, type OrgId } from "./orgs";
 import { err, ok, type Result } from "./result";
-import { OBJECTIVE_KINDS, type KeyResult, type Objective, type ObjectiveKind, type ObjectiveLevel } from "./types";
+import { OBJECTIVE_KINDS, type KeyResult, type KeyResultStep, type Objective, type ObjectiveKind, type ObjectiveLevel } from "./types";
 
 export type OkrError = { code: "invalid"; message: string } | { code: "not_found"; id: string };
 
@@ -48,7 +49,7 @@ function checkParent(
   return null;
 }
 
-export type NewObjective = { level: ObjectiveLevel; period: string; title: string; parent_id?: string | null; kind?: ObjectiveKind };
+export type NewObjective = { org?: OrgId; level: ObjectiveLevel; period: string; title: string; parent_id?: string | null; kind?: ObjectiveKind };
 
 const badKind = (kind: unknown) => kind !== undefined && !OBJECTIVE_KINDS.includes(kind as ObjectiveKind);
 
@@ -61,10 +62,12 @@ export function newObjective(
   if (!title) return err(invalid("Title is required"));
   if (input.level !== "annual" && input.level !== "quarterly") return err(invalid("Level is annual or quarterly"));
   if (badKind(input.kind)) return err(invalid("Kind is committed or aspirational"));
+  if (input.org !== undefined && !isOrgId(input.org)) return err(invalid("Unknown org"));
   const bad = checkPeriod(input.level, input.period) ?? checkParent(input.level, input.period, input.parent_id ?? null, objectives);
   if (bad) return err(bad);
   return ok({
     id: ctx.newId(),
+    org: input.org ?? "truda",
     level: input.level,
     kind: input.kind ?? "committed",
     parent_id: input.parent_id ?? null,
@@ -74,7 +77,7 @@ export function newObjective(
   });
 }
 
-export type ObjectivePatch = { title?: string; parent_id?: string | null; kind?: ObjectiveKind };
+export type ObjectivePatch = { org?: OrgId; title?: string; parent_id?: string | null; kind?: ObjectiveKind };
 
 export function editObjective(
   current: Objective,
@@ -87,10 +90,12 @@ export function editObjective(
   const parent_id = patch.parent_id === undefined ? current.parent_id : patch.parent_id;
   if (badKind(patch.kind)) return err(invalid("Kind is committed or aspirational"));
   const kind = patch.kind ?? current.kind;
+  const org = patch.org ?? current.org;
+  if (!isOrgId(org)) return err(invalid("Unknown org"));
   const bad = checkParent(current.level, current.period, parent_id, objectives, current.id);
   if (bad) return err(bad);
-  if (title === current.title && parent_id === current.parent_id && kind === current.kind) return ok(current);
-  return ok({ ...current, title, parent_id, kind, updated_at: ctx.now });
+  if (title === current.title && parent_id === current.parent_id && kind === current.kind && org === current.org) return ok(current);
+  return ok({ ...current, org, title, parent_id, kind, updated_at: ctx.now });
 }
 
 function checkNumbers(current: number, target: number): OkrError | null {
@@ -99,7 +104,11 @@ function checkNumbers(current: number, target: number): OkrError | null {
   return null;
 }
 
-export type NewKeyResult = { objective_id: string; label: string; target: number; current?: number };
+/** Trimmed steps with the blank lines dropped. */
+const cleanSteps = (steps: readonly KeyResultStep[]): KeyResultStep[] =>
+  steps.map((s) => ({ text: s.text.trim(), done: s.done })).filter((s) => s.text !== "");
+
+export type NewKeyResult = { objective_id: string; label: string; target: number; current?: number; steps?: KeyResultStep[] };
 
 export function newKeyResult(
   input: NewKeyResult,
@@ -112,10 +121,10 @@ export function newKeyResult(
   const current = input.current ?? 0;
   const bad = checkNumbers(current, input.target);
   if (bad) return err(bad);
-  return ok({ id: ctx.newId(), objective_id: input.objective_id, label, current, target: input.target, updated_at: ctx.now });
+  return ok({ id: ctx.newId(), objective_id: input.objective_id, label, current, target: input.target, steps: cleanSteps(input.steps ?? []), updated_at: ctx.now });
 }
 
-export type KeyResultPatch = { label?: string; current?: number; target?: number };
+export type KeyResultPatch = { label?: string; current?: number; target?: number; steps?: KeyResultStep[] };
 
 export function editKeyResult(current: KeyResult, patch: KeyResultPatch, ctx: DomainContext): Result<KeyResult, OkrError> {
   const label = patch.label === undefined ? current.label : patch.label.trim();
@@ -124,8 +133,10 @@ export function editKeyResult(current: KeyResult, patch: KeyResultPatch, ctx: Do
   const target = patch.target ?? current.target;
   const bad = checkNumbers(cur, target);
   if (bad) return err(bad);
-  if (label === current.label && cur === current.current && target === current.target) return ok(current);
-  return ok({ ...current, label, current: cur, target, updated_at: ctx.now });
+  const steps = patch.steps === undefined ? current.steps : cleanSteps(patch.steps);
+  const sameSteps = JSON.stringify(steps) === JSON.stringify(current.steps);
+  if (label === current.label && cur === current.current && target === current.target && sameSteps) return ok(current);
+  return ok({ ...current, label, current: cur, target, steps, updated_at: ctx.now });
 }
 
 /** What deleting an objective removes: its key results, and the parent links pointing at it. */

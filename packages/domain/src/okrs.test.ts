@@ -3,7 +3,7 @@ import { checkPeriod, countHint, editKeyResult, editObjective, keyResultScore, m
 import type { KeyResult, Objective } from "./types";
 
 const ctx = { now: "2026-11-12T15:00:00.000Z", newId: (() => { let n = 0; return () => `o${++n}`; })() };
-const year: Objective = { id: "y", level: "annual", kind: "committed", parent_id: null, period: "2026", title: "Raise", updated_at: ctx.now };
+const year: Objective = { id: "y", org: "truda", level: "annual", kind: "committed", parent_id: null, period: "2026", title: "Raise", updated_at: ctx.now };
 
 describe("okrs", () => {
   it("checks periods by level", () => {
@@ -36,13 +36,13 @@ describe("okrs", () => {
   });
 
   it("cascade lists key results to delete and children to orphan", () => {
-    const krs: KeyResult[] = [{ id: "k1", objective_id: "y", label: "a", current: 0, target: 1, updated_at: ctx.now }];
+    const krs: KeyResult[] = [{ id: "k1", objective_id: "y", label: "a", current: 0, target: 1, steps: [], updated_at: ctx.now }];
     const q: Objective = { ...year, id: "q", level: "quarterly", period: "2026-Q1", parent_id: "y" };
     expect(objectiveCascade("y", [year, q], krs)).toEqual({ keyResultIds: ["k1"], orphanIds: ["q"] });
   });
 
   describe("Measure What Matters scoring", () => {
-    const kr = (current: number, target: number, objective_id = "y"): KeyResult => ({ id: `k${current}-${target}`, objective_id, label: "x", current, target, updated_at: ctx.now });
+    const kr = (current: number, target: number, objective_id = "y"): KeyResult => ({ id: `k${current}-${target}`, objective_id, label: "x", current, target, steps: [], updated_at: ctx.now });
 
     it("scores a key result 0.0–1.0 in tenths, capped", () => {
       expect(keyResultScore(kr(0, 10))).toBe(0);

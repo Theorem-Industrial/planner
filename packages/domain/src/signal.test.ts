@@ -307,6 +307,7 @@ describe("objective progress", () => {
     label: id,
     current,
     target,
+    steps: [],
     updated_at: NOW,
   });
 

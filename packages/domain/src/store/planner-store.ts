@@ -13,12 +13,14 @@ import type { Result } from "../result";
 import type { SlotError } from "../slots";
 import type { StageError } from "../items";
 import type { KeyResultPatch, NewKeyResult, NewObjective, ObjectivePatch, OkrError } from "../okrs";
+import type { KpiPatch, NewKpi } from "../kpis";
 import type { ItemMove, MoveError, StartWeekError } from "../week";
 import type {
   FocusAreaPosition,
   Item,
   ItemEvent,
   KeyResult,
+  Kpi,
   Objective,
   WeekSnapshot,
   ItemStage,
@@ -164,6 +166,14 @@ export interface PlannerStore {
   updateKeyResult(id: string, patch: KeyResultPatch): Promise<StoreResult<KeyResult>>;
   /** Deletes the key result; items linked to it are unlinked. */
   deleteKeyResult(id: string): Promise<StoreResult<void>>;
+
+  // ---------- KPIs ----------
+
+  /** Every KPI, in creation order. */
+  listKpis(): Promise<Kpi[]>;
+  createKpi(input: NewKpi): Promise<StoreResult<Kpi>>;
+  updateKpi(id: string, patch: KpiPatch): Promise<StoreResult<Kpi>>;
+  deleteKpi(id: string): Promise<StoreResult<void>>;
 
   // ---------- snapshots (DIRECTIVES §4) ----------
 

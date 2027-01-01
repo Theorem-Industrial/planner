@@ -2,94 +2,99 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { idSchema, objectiveKindSchema, objectiveLevelSchema, type KeyResult, type Objective } from "@planner/domain/types";
-import { getStore } from "@/store";
+import {
+  idSchema,
+  keyResultStepSchema,
+  kpiBetterSchema,
+  kpiUnitSchema,
+  objectiveKindSchema,
+  objectiveLevelSchema,
+  orgIdSchema,
+  type KeyResult,
+  type Kpi,
+  type Objective,
+} from "@planner/domain/types";
+import type { StoreResult } from "@planner/domain/store/planner-store";
 import { describeError } from "@/features/week/messages";
+import { getStore } from "@/store";
 
-/** Every OKR action returns the full lists, so the page re-renders from one source. */
+/** Every Summary action returns the full lists, so the page re-renders from one source. */
 export type OkrOutcome =
-  | { ok: true; objectives: Objective[]; keyResults: KeyResult[] }
+  | { ok: true; objectives: Objective[]; keyResults: KeyResult[]; kpis: Kpi[] }
   | { ok: false; message: string };
-
-async function done(): Promise<OkrOutcome> {
-  const store = getStore();
-  const [objectives, keyResults] = await Promise.all([store.listObjectives(), store.listKeyResults()]);
-  revalidatePath("/summary");
-  revalidatePath("/week", "layout");
-  return { ok: true, objectives, keyResults };
-}
 
 const fail = (message: string): OkrOutcome => ({ ok: false, message });
 
+/** Validate the input, run the store call, then return the fresh lists. */
+async function act<T>(schema: z.ZodType<T>, input: unknown, call: (data: T) => Promise<StoreResult<unknown>>): Promise<OkrOutcome> {
+  const p = schema.safeParse(input);
+  if (!p.success) return fail(z.prettifyError(p.error));
+  const r = await call(p.data);
+  if (!r.ok) return fail(describeError(r.error));
+  const store = getStore();
+  const [objectives, keyResults, kpis] = await Promise.all([store.listObjectives(), store.listKeyResults(), store.listKpis()]);
+  revalidatePath("/summary");
+  revalidatePath("/week", "layout");
+  return { ok: true, objectives, keyResults, kpis };
+}
+
+const title = z.string().trim().min(1, "Title is required").max(160);
+const label = z.string().trim().min(1, "Label is required").max(160);
+const target = z.number().finite().positive("Target must be above 0");
+const steps = z.array(keyResultStepSchema).max(12, "At most 12 steps");
+const reading = z.number().finite().nullable();
+
 const newObjective = z.object({
+  org: orgIdSchema,
   level: objectiveLevelSchema,
   period: z.string().trim().min(4).max(7),
-  title: z.string().trim().min(1, "Title is required").max(160),
+  title,
   parent_id: idSchema.nullable().default(null),
   kind: objectiveKindSchema.default("committed"),
 });
-
-export async function createObjectiveAction(input: unknown): Promise<OkrOutcome> {
-  const p = newObjective.safeParse(input);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().createObjective(p.data);
-  return r.ok ? done() : fail(describeError(r.error));
-}
-
 const objectivePatch = z.object({
   id: idSchema,
-  title: z.string().trim().min(1, "Title is required").max(160).optional(),
+  org: orgIdSchema.optional(),
+  title: title.optional(),
   parent_id: idSchema.nullable().optional(),
   kind: objectiveKindSchema.optional(),
 });
-
-export async function updateObjectiveAction(input: unknown): Promise<OkrOutcome> {
-  const p = objectivePatch.safeParse(input);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const { id, ...patch } = p.data;
-  const r = await getStore().updateObjective(id, patch);
-  return r.ok ? done() : fail(describeError(r.error));
-}
-
-export async function deleteObjectiveAction(id: unknown): Promise<OkrOutcome> {
-  const p = idSchema.safeParse(id);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().deleteObjective(p.data);
-  return r.ok ? done() : fail(describeError(r.error));
-}
-
-const newKr = z.object({
-  objective_id: idSchema,
-  label: z.string().trim().min(1, "Label is required").max(160),
-  target: z.number().finite().positive("Target must be above 0"),
-  current: z.number().finite().default(0),
-});
-
-export async function createKeyResultAction(input: unknown): Promise<OkrOutcome> {
-  const p = newKr.safeParse(input);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().createKeyResult(p.data);
-  return r.ok ? done() : fail(describeError(r.error));
-}
-
-const krPatch = z.object({
+const newKr = z.object({ objective_id: idSchema, label, target, current: z.number().finite().default(0), steps: steps.default([]) });
+const krPatch = z.object({ id: idSchema, label: label.optional(), current: z.number().finite().optional(), target: target.optional(), steps: steps.optional() });
+const newKpi = z.object({ org: orgIdSchema, label, unit: kpiUnitSchema, better: kpiBetterSchema, current: reading, target: target.nullable() });
+const kpiPatch = z.object({
   id: idSchema,
-  label: z.string().trim().min(1).max(160).optional(),
-  current: z.number().finite().optional(),
-  target: z.number().finite().positive("Target must be above 0").optional(),
+  label: label.optional(),
+  unit: kpiUnitSchema.optional(),
+  better: kpiBetterSchema.optional(),
+  current: reading.optional(),
+  target: target.nullable().optional(),
 });
 
-export async function updateKeyResultAction(input: unknown): Promise<OkrOutcome> {
-  const p = krPatch.safeParse(input);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const { id, ...patch } = p.data;
-  const r = await getStore().updateKeyResult(id, patch);
-  return r.ok ? done() : fail(describeError(r.error));
+export async function createObjectiveAction(input: unknown): Promise<OkrOutcome> {
+  return act(newObjective, input, (d) => getStore().createObjective(d));
 }
-
+export async function updateObjectiveAction(input: unknown): Promise<OkrOutcome> {
+  return act(objectivePatch, input, ({ id, ...patch }) => getStore().updateObjective(id, patch));
+}
+export async function deleteObjectiveAction(id: unknown): Promise<OkrOutcome> {
+  return act(idSchema, id, (d) => getStore().deleteObjective(d));
+}
+export async function createKeyResultAction(input: unknown): Promise<OkrOutcome> {
+  return act(newKr, input, (d) => getStore().createKeyResult(d));
+}
+export async function updateKeyResultAction(input: unknown): Promise<OkrOutcome> {
+  return act(krPatch, input, ({ id, ...patch }) => getStore().updateKeyResult(id, patch));
+}
 export async function deleteKeyResultAction(id: unknown): Promise<OkrOutcome> {
-  const p = idSchema.safeParse(id);
-  if (!p.success) return fail(z.prettifyError(p.error));
-  const r = await getStore().deleteKeyResult(p.data);
-  return r.ok ? done() : fail(describeError(r.error));
+  return act(idSchema, id, (d) => getStore().deleteKeyResult(d));
+}
+export async function createKpiAction(input: unknown): Promise<OkrOutcome> {
+  return act(newKpi, input, (d) => getStore().createKpi(d));
+}
+export async function updateKpiAction(input: unknown): Promise<OkrOutcome> {
+  return act(kpiPatch, input, ({ id, ...patch }) => getStore().updateKpi(id, patch));
+}
+export async function deleteKpiAction(id: unknown): Promise<OkrOutcome> {
+  return act(idSchema, id, (d) => getStore().deleteKpi(d));
 }
