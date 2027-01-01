@@ -1,37 +1,40 @@
 "use client";
 
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { kpiBand } from "@planner/domain/kpis";
+import { keyResultScore, KIND_EXPECTATION, objectiveScore, SCORE_BAND_LABEL, scoreBand, type ScoreBand } from "@planner/domain/okrs";
+import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { OFF_FOCUS_THRESHOLD, type WeeklySignal } from "@planner/domain/signal";
-import {
-  countHint,
-  KIND_EXPECTATION,
-  keyResultScore,
-  meetsExpectation,
-  objectiveScore,
-  SCORE_BAND_LABEL,
-  scoreBand,
-  type ScoreBand,
-} from "@planner/domain/okrs";
 import type { Bar, SummarySection } from "@planner/domain/summary";
-import type { KeyResult, Objective, ObjectiveKind, ObjectiveLevel } from "@planner/domain/types";
-import { Button, Card } from "@/ui";
+import type { KeyResult, KeyResultStep, Kpi, KpiBetter, KpiUnit, Objective, ObjectiveKind, ObjectiveLevel } from "@planner/domain/types";
+import { Button, Card, SegmentedControl } from "@/ui";
+import { ORG_STYLE } from "@/ui/org-style";
 import {
   createKeyResultAction,
+  createKpiAction,
   createObjectiveAction,
   deleteKeyResultAction,
+  deleteKpiAction,
   deleteObjectiveAction,
   updateKeyResultAction,
+  updateKpiAction,
   updateObjectiveAction,
   type OkrOutcome,
 } from "./actions";
 
+type KpiFields = { label: string; unit: KpiUnit; better: KpiBetter; current: number | null; target: number | null };
+type KrFields = { label: string; target: number; current: number; steps: KeyResultStep[] };
+
 export type SummaryActions = {
-  createObjective: (input: { level: ObjectiveLevel; period: string; title: string; parent_id: string | null; kind: ObjectiveKind }) => Promise<OkrOutcome>;
-  updateObjective: (input: { id: string; title?: string; parent_id?: string | null; kind?: ObjectiveKind }) => Promise<OkrOutcome>;
+  createObjective: (input: { org: OrgId; level: ObjectiveLevel; period: string; title: string; parent_id: string | null; kind: ObjectiveKind }) => Promise<OkrOutcome>;
+  updateObjective: (input: { id: string; org?: OrgId; title?: string; parent_id?: string | null; kind?: ObjectiveKind }) => Promise<OkrOutcome>;
   deleteObjective: (id: string) => Promise<OkrOutcome>;
-  createKeyResult: (input: { objective_id: string; label: string; target: number; current: number }) => Promise<OkrOutcome>;
-  updateKeyResult: (input: { id: string; label?: string; current?: number; target?: number }) => Promise<OkrOutcome>;
+  createKeyResult: (input: { objective_id: string } & KrFields) => Promise<OkrOutcome>;
+  updateKeyResult: (input: { id: string } & Partial<KrFields>) => Promise<OkrOutcome>;
   deleteKeyResult: (id: string) => Promise<OkrOutcome>;
+  createKpi: (input: { org: OrgId } & KpiFields) => Promise<OkrOutcome>;
+  updateKpi: (input: { id: string } & Partial<KpiFields>) => Promise<OkrOutcome>;
+  deleteKpi: (id: string) => Promise<OkrOutcome>;
 };
 
 const DEFAULT_ACTIONS: SummaryActions = {
@@ -41,6 +44,9 @@ const DEFAULT_ACTIONS: SummaryActions = {
   createKeyResult: createKeyResultAction,
   updateKeyResult: updateKeyResultAction,
   deleteKeyResult: deleteKeyResultAction,
+  createKpi: createKpiAction,
+  updateKpi: updateKpiAction,
+  deleteKpi: deleteKpiAction,
 };
 
 export type SummaryViewProps = {
@@ -50,6 +56,7 @@ export type SummaryViewProps = {
   week?: WeeklySignal | null;
   objectives: Objective[];
   keyResults: KeyResult[];
+  kpis: Kpi[];
   /** "2026" */
   year: string;
   /** "2026-Q4" */
@@ -57,26 +64,56 @@ export type SummaryViewProps = {
   actions?: Partial<SummaryActions>;
 };
 
-const FIELD = "min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink";
-const score = (n: number | null) => (n === null ? "–" : n.toFixed(1));
-const KIND_LABEL: Record<ObjectiveKind, string> = { committed: "Committed", aspirational: "Aspirational" };
+type Run = (call: () => Promise<OkrOutcome>) => Promise<boolean>;
+type Ctx = { run: Run; act: SummaryActions; objectives: Objective[]; keyResults: KeyResult[] };
+
+const FIELD = "min-h-11 w-full min-w-0 rounded-md border border-line bg-surface px-2.5 text-sm text-ink md:min-h-9";
+const LABEL = "flex min-w-0 flex-col gap-1 text-xs text-ink-muted";
+const SMALL = "!px-3 md:!min-h-9";
+/** Full-height rows for touch, tight rows on a desktop. */
+const ROW = "min-h-11 md:min-h-7";
+const ADD = `${ROW} self-start rounded-md px-1.5 text-xs font-medium text-ink-muted hover:bg-ink/5 hover:text-ink`;
 const BAND_TEXT: Record<ScoreBand, string> = { green: "text-success", yellow: "text-warning", red: "text-danger" };
 const BAND_BG: Record<ScoreBand, string> = { green: "bg-success", yellow: "bg-warning", red: "bg-danger" };
+/** Theorem only takes a column once it has something in it. */
+const ALWAYS_SHOWN: readonly OrgId[] = ["truda", "arena", "personal"];
+
+const score = (n: number | null) => (n === null ? "–" : n.toFixed(1));
 const fmt = (pct: number | null) => (pct === null ? "–" : `${Math.round(pct)}%`);
-const num = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+const weeksText = (n: number) => `${n} ${n === 1 ? "week" : "weeks"}`;
+/** 2M and 60K keep big numbers on one line; anything under 10,000 is written out. */
+const num = (n: number) =>
+  Math.abs(n) >= 10_000
+    ? n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })
+    : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const kpiNum = (n: number | null, unit: KpiUnit) => (n === null ? "–" : unit === "usd" ? `$${num(n)}` : unit === "percent" ? `${num(n)}%` : num(n));
+const toNumber = (s: string): number | null => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 
 /**
- * Summary (first tab), in the Measure What Matters format: KPIs (the focus signal) up top,
- * then this quarter's OKRs and the year's, each objective scored 0.0–1.0 from its key results.
+ * Summary (first tab): the focus signal in one strip, then a column per org with that org's
+ * objectives, key results and KPIs. Rows are one line each; click one to edit it in place.
  */
-export function SummaryView({ annual, quarter, week = null, objectives: initialObjectives, keyResults: initialKeyResults, year, quarterLabel, actions }: SummaryViewProps) {
+export function SummaryView({
+  annual,
+  quarter,
+  week = null,
+  objectives: initialObjectives,
+  keyResults: initialKeyResults,
+  kpis: initialKpis,
+  year,
+  quarterLabel,
+  actions,
+}: SummaryViewProps) {
   const act = { ...DEFAULT_ACTIONS, ...actions };
   const [objectives, setObjectives] = useState(initialObjectives);
   const [keyResults, setKeyResults] = useState(initialKeyResults);
+  const [kpis, setKpis] = useState(initialKpis);
+  const [period, setPeriod] = useState(year);
+  const [extraOrgs, setExtraOrgs] = useState<OrgId[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
-  /** Run an OKR action; resolves true when it saved. */
+  /** Run an action; resolves true when it saved. */
   function run(call: () => Promise<OkrOutcome>): Promise<boolean> {
     setError(null);
     return new Promise((resolve) => {
@@ -89,6 +126,7 @@ export function SummaryView({ annual, quarter, week = null, objectives: initialO
           }
           setObjectives(r.objectives);
           setKeyResults(r.keyResults);
+          setKpis(r.kpis);
           resolve(true);
         } catch {
           setError("Could not save that change.");
@@ -98,549 +136,485 @@ export function SummaryView({ annual, quarter, week = null, objectives: initialO
     });
   }
 
-  const annualObjectives = objectives.filter((o) => o.level === "annual" && o.period === year);
-  const quarterObjectives = objectives.filter((o) => o.level === "quarterly" && o.period === quarterLabel);
-  const otherObjectives = objectives.filter((o) => !annualObjectives.includes(o) && !quarterObjectives.includes(o));
-  const titleOf = (id: string | null) => objectives.find((o) => o.id === id)?.title ?? null;
-
-  const card = (o: Objective) => (
-    <ObjectiveCard
-      key={o.id}
-      objective={o}
-      keyResults={keyResults.filter((k) => k.objective_id === o.id)}
-      parentTitle={titleOf(o.parent_id)}
-      parents={objectives.filter((p) => p.level === "annual" && p.period.slice(0, 4) === o.period.slice(0, 4))}
-      run={run}
-      act={act}
-    />
-  );
+  const ctx: Ctx = { run, act, objectives, keyResults };
+  const periods = [year, ...[1, 2, 3, 4].map((q) => `${year}-Q${q}`)];
+  const shown = (o: OrgId) =>
+    ALWAYS_SHOWN.includes(o) || extraOrgs.includes(o) || kpis.some((k) => k.org === o) || objectives.some((x) => x.org === o && x.period.startsWith(year));
+  const others = objectives.filter((o) => !periods.includes(o.period));
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-4">
       {error && (
         <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
           {error}
         </p>
       )}
 
-      <section aria-labelledby="kpis" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="kpis" className="text-lg font-semibold tracking-tight">
-            KPIs
-          </h2>
-          <p className="text-xs text-ink-muted">Focus signal: done A items ÷ all A items. Under {OFF_FOCUS_THRESHOLD}% is off focus.</p>
-        </div>
-        <div className="grid grid-cols-3 gap-2 md:gap-4">
-          <KpiTile id="week" label="This week" pct={week?.pct ?? null} detail={week && week.total > 0 ? `${week.done} of ${week.total} A done` : "No A items yet"} />
-          <KpiTile id="quarter-kpi" label={quarter.period.replace("-", " ")} pct={quarter.signal.pct} detail={`${quarter.signal.weeks} ${quarter.signal.weeks === 1 ? "week" : "weeks"}`} />
-          <KpiTile id="year-kpi" label={annual.period} pct={annual.signal.pct} detail={`${annual.signal.weeks} ${annual.signal.weeks === 1 ? "week" : "weeks"}`} />
-        </div>
-      </section>
+      <SignalStrip week={week} quarter={quarter} annual={annual} />
 
-      <OkrSection
-        id="quarter-objectives"
-        title={`${quarterLabel.replace("-", " ")} OKRs`}
-        empty="No objectives for this quarter yet. Add 3–5 below."
-        objectives={quarterObjectives}
-        card={card}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <SegmentedControl
+          label="Period"
+          value={period}
+          onChange={setPeriod}
+          segments={periods.map((p) => ({ id: p, label: p === year ? year : p.slice(5), name: p.replace("-", " ") + (p === quarterLabel ? ", this quarter" : "") }))}
+        />
+        <ScoreLegend />
+      </div>
 
-      <OkrSection
-        id="annual-objectives"
-        title={`${year} OKRs`}
-        empty={`No annual objectives for ${year} yet.`}
-        objectives={annualObjectives}
-        card={card}
-      />
+      <div className="grid items-start gap-4 lg:grid-cols-[repeat(auto-fit,minmax(19rem,1fr))]">
+        {ORGS.filter((o) => shown(o.id)).map((o) => (
+          <OrgColumn
+            key={`${o.id}:${period}`}
+            org={o.id}
+            label={o.label}
+            period={period}
+            objectives={objectives.filter((x) => x.org === o.id && x.period === period)}
+            kpis={kpis.filter((k) => k.org === o.id)}
+            ctx={ctx}
+          />
+        ))}
+      </div>
 
-      <ScoreLegend />
+      {ORGS.filter((o) => !shown(o.id)).map((o) => (
+        <button key={o.id} type="button" className={ADD} onClick={() => setExtraOrgs((x) => [...x, o.id])}>
+          + {o.label} column
+        </button>
+      ))}
 
-      <NewObjectiveForm year={year} quarterLabel={quarterLabel} objectives={objectives} run={run} act={act} />
-
-      <section aria-labelledby="signal-trend" className="flex flex-col gap-3">
-        <h2 id="signal-trend" className="text-lg font-semibold tracking-tight">
-          Signal trend
-        </h2>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SignalSection id="quarter" title={`${quarter.period.replace("-", " ")} · quarter to date`} subtitle="By week" section={quarter} />
-          <SignalSection id="annual" title={`${annual.period} · year to date`} subtitle="By quarter" section={annual} />
-        </div>
-      </section>
-
-      {otherObjectives.length > 0 && (
-        <details className="rounded-xl border border-line bg-surface p-4">
-          <summary className="min-h-11 cursor-pointer text-sm font-semibold leading-[2.75rem]">
-            Other periods ({otherObjectives.length})
-          </summary>
-          <div className="mt-3 grid gap-4 md:grid-cols-2">{otherObjectives.map(card)}</div>
+      {others.length > 0 && (
+        <details className="rounded-lg border border-line bg-surface px-4">
+          <summary className="min-h-11 cursor-pointer text-sm font-semibold leading-[2.75rem]">Other years ({others.length})</summary>
+          <div className="grid gap-x-8 pb-3 md:grid-cols-2">
+            {others.map((o) => (
+              <ObjectiveBlock key={o.id} objective={o} ctx={ctx} showPeriod />
+            ))}
+          </div>
         </details>
       )}
     </div>
   );
 }
 
-// ---------- KPIs and OKR sections ----------
+// ---------- focus signal ----------
 
-function KpiTile({ id, label, pct, detail }: { id: string; label: string; pct: number | null; detail: string }) {
-  const off = pct !== null && pct < OFF_FOCUS_THRESHOLD;
+function SignalStrip({ week, quarter, annual }: { week: WeeklySignal | null; quarter: SummarySection; annual: SummarySection }) {
   return (
-    <Card role="group" aria-label={`Signal ${label}`} className="flex min-w-0 flex-col gap-1 !p-3 md:!p-4">
-      <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
-      <p className={`text-2xl font-semibold tabular-nums md:text-3xl ${off ? "text-danger" : ""}`} data-testid={`${id}-signal`}>
-        {fmt(pct)}
-      </p>
-      <p className={`truncate text-xs ${off ? "font-medium text-danger" : "text-ink-muted"}`}>{off ? "Off focus" : detail}</p>
+    <Card role="region" aria-label="Focus signal" className="flex flex-col gap-4 !p-3 md:flex-row md:items-center md:gap-6">
+      <div className="grid flex-1 grid-cols-3 gap-4 md:max-w-md">
+        <Signal id="week" label="This week" pct={week?.pct ?? null} detail={week && week.total > 0 ? `${week.done} of ${week.total} A done` : "No A items yet"} />
+        <Signal id="quarter" label={quarter.period.replace("-", " ")} pct={quarter.signal.pct} detail={weeksText(quarter.signal.weeks)} />
+        <Signal id="annual" label={annual.period} pct={annual.signal.pct} detail={weeksText(annual.signal.weeks)} />
+      </div>
+      <div className="flex min-w-0 flex-1 gap-6 md:border-l md:border-line md:pl-6">
+        <Bars label="Signal by week" bars={quarter.bars} empty="No weeks with A items this quarter yet." />
+        <Bars label="Signal by quarter" bars={annual.bars} />
+      </div>
     </Card>
   );
 }
 
-function OkrSection({
-  id,
-  title,
-  empty,
-  objectives,
-  card,
-}: {
-  id: string;
-  title: string;
-  empty: string;
-  objectives: Objective[];
-  card: (o: Objective) => ReactNode;
-}) {
-  const hint = countHint(objectives.length, "objectives");
+function Signal({ id, label, pct, detail }: { id: string; label: string; pct: number | null; detail: string }) {
+  const off = pct !== null && pct < OFF_FOCUS_THRESHOLD;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-lg font-semibold tracking-tight">
-        {title}
-      </h2>
-      {objectives.length === 0 && <p className="text-sm text-ink-muted">{empty}</p>}
-      {hint && <p className="text-xs text-warning">{hint}</p>}
-      <div className="grid gap-4 md:grid-cols-2">{objectives.map(card)}</div>
-    </section>
+    <div role="group" aria-label={`Signal ${label}`} className="min-w-0">
+      <p className="truncate text-xs font-medium text-ink-muted">{label}</p>
+      <p className={`text-xl font-semibold tabular-nums ${off ? "text-danger" : ""}`} data-testid={`${id}-signal`}>
+        {fmt(pct)}
+      </p>
+      <p className={`truncate text-xs ${off ? "font-medium text-danger" : "text-ink-muted"}`}>{off ? "Off focus" : detail}</p>
+    </div>
+  );
+}
+
+function Bars({ label, bars, empty }: { label: string; bars: Bar[]; empty?: string }) {
+  if (bars.length === 0) return <p className="flex-1 self-center text-xs text-ink-muted">{empty}</p>;
+  return (
+    <ul aria-label={label} className="flex min-w-0 flex-1 items-end gap-1.5">
+      {bars.map((b) => {
+        const text = b.future ? "not started" : b.pct === null ? "no A items" : `${Math.round(b.pct)}%${b.offFocus ? ", off focus" : ""}`;
+        return (
+          <li key={b.key} aria-label={`${b.label}: ${text}`} title={`${b.label}: ${text}`} className="flex min-w-0 flex-1 flex-col items-center gap-0.5">
+            <div className="flex h-9 w-full items-end overflow-hidden rounded-sm bg-ink/5">
+              <div className={`w-full ${b.offFocus ? "bg-danger" : "bg-accent"}`} style={{ height: `${b.pct === null ? 0 : Math.max(b.pct, 4)}%` }} />
+            </div>
+            <span className="w-full truncate text-center text-[10px] text-ink-muted">{b.label}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function ScoreLegend() {
+  const dot = (c: string, t: string) => (
+    <span className="inline-flex items-center gap-1">
+      <span aria-hidden="true" className={`size-2 rounded-full ${c}`} />
+      {t}
+    </span>
+  );
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted" aria-label="How OKRs are scored">
-      <span className="font-semibold">Scoring 0.0–1.0</span>
-      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-success" />0.7–1.0 on track</span>
-      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-warning" />0.4–0.6 progress</span>
-      <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-full bg-danger" />0.0–0.3 off track</span>
-      <span>Committed expects 1.0 · aspirational 0.7 is a win</span>
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted" aria-label="How OKRs are scored">
+      {dot("bg-success", "0.7–1.0 on track")}
+      {dot("bg-warning", "0.4–0.6 progress")}
+      {dot("bg-danger", "0.1–0.3 off track")}
+      {dot("bg-ink/20", "not started")}
     </p>
   );
 }
 
-/** A score with its band shown by colour and words (never colour alone). */
-function ScoreBadge({ value, label, size = "sm" }: { value: number | null; label: string; size?: "sm" | "lg" }) {
-  const band = value === null ? null : scoreBand(value);
-  return (
-    <span className="flex shrink-0 flex-col items-end" aria-label={`${label} score ${score(value)}${band ? `, ${SCORE_BAND_LABEL[band]}` : ""}`}>
-      <span className={`font-semibold tabular-nums ${size === "lg" ? "text-2xl" : "text-sm"} ${band ? BAND_TEXT[band] : "text-ink-muted"}`}>{score(value)}</span>
-      {band && size === "lg" && <span className={`text-[11px] font-medium ${BAND_TEXT[band]}`}>{SCORE_BAND_LABEL[band]}</span>}
-    </span>
-  );
-}
+// ---------- org column ----------
 
-// ---------- signal sections ----------
-
-function SignalSection({ id, title, subtitle, section }: { id: string; title: string; subtitle: string; section: SummarySection }) {
-  const pct = section.signal.pct;
-  const off = section.signal.offFocus;
+function OrgColumn({ org, label, period, objectives, kpis, ctx }: { org: OrgId; label: string; period: string; objectives: Objective[]; kpis: Kpi[]; ctx: Ctx }) {
+  const [adding, setAdding] = useState<"objective" | "kpi" | null>(null);
   return (
-    <Card role="region" aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
-      <h3 id={`${id}-title`} className="text-sm font-semibold text-ink-muted">
-        Signal · {title}
-      </h3>
-      <div className="flex items-baseline gap-3">
-        <p className="text-3xl font-semibold tabular-nums" data-testid={`${id}-signal`}>
-          {fmt(pct)}
-        </p>
-        <p className={`text-sm ${off ? "font-medium text-danger" : "text-ink-muted"}`}>
-          {pct === null
-            ? "No weeks with A items yet."
-            : off
-              ? `Off focus (under ${OFF_FOCUS_THRESHOLD}%) · ${section.signal.weeks} ${section.signal.weeks === 1 ? "week" : "weeks"}`
-              : `On focus · ${section.signal.weeks} ${section.signal.weeks === 1 ? "week" : "weeks"}`}
-        </p>
+    <Card role="region" aria-label={label} className="flex min-w-0 flex-col gap-3 !p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-[15px] font-semibold">
+          <span aria-hidden="true" className={`size-2.5 rounded-full ${ORG_STYLE[org].dot}`} />
+          {label}
+        </h3>
+        <button type="button" className={ADD} onClick={() => setAdding("objective")} aria-label={`Add ${label} objective`}>
+          + Objective
+        </button>
       </div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{subtitle}</p>
-      {section.bars.length === 0 ? (
-        <p className="text-sm text-ink-muted">No weeks yet.</p>
-      ) : (
-        <ul aria-label={`${title} bars`} className="flex items-end gap-2 overflow-x-auto pb-1">
-          {section.bars.map((b) => (
-            <BarItem key={b.key} bar={b} />
-          ))}
-        </ul>
+
+      {objectives.length === 0 && adding !== "objective" && <p className="text-sm text-ink-muted">No objectives for {period.replace("-", " ")} yet.</p>}
+      {objectives.map((o) => (
+        <ObjectiveBlock key={o.id} objective={o} ctx={ctx} />
+      ))}
+      {adding === "objective" && (
+        <ObjectiveForm
+          name={`New ${label} objective`}
+          org={org}
+          period={period}
+          ctx={ctx}
+          onClose={() => setAdding(null)}
+          onSave={({ title, kind, parent_id }) =>
+            ctx.act.createObjective({ org, level: period.length === 4 ? "annual" : "quarterly", period, title, kind, parent_id })
+          }
+        />
       )}
-    </Card>
-  );
-}
 
-function BarItem({ bar }: { bar: Bar }) {
-  const height = bar.pct === null ? 0 : Math.max(bar.pct, 3);
-  const text = bar.future ? "not started" : bar.pct === null ? "no A items" : `${Math.round(bar.pct)}%${bar.offFocus ? ", off focus" : ""}`;
-  return (
-    <li aria-label={`${bar.label}: ${text}`} className="flex min-w-11 flex-1 flex-col items-center gap-1">
-      <span className={`text-xs tabular-nums ${bar.offFocus ? "font-semibold text-danger" : "text-ink-muted"}`}>
-        {bar.pct === null ? "–" : `${Math.round(bar.pct)}%`}
-      </span>
-      <div className="flex h-24 w-full items-end overflow-hidden rounded-md bg-ink/5">
-        <div className={`w-full ${bar.offFocus ? "bg-danger" : "bg-accent"}`} style={{ height: `${height}%` }} />
+      <div className="flex flex-col border-t border-line pt-2">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-semibold text-ink-muted">KPIs</h4>
+          <button type="button" className={ADD} onClick={() => setAdding("kpi")} aria-label={`Add ${label} KPI`}>
+            + KPI
+          </button>
+        </div>
+        {kpis.length > 0 && (
+          <ul aria-label={`${label} KPIs`} className="flex flex-col">
+            {kpis.map((k) => (
+              <KpiRow key={k.id} kpi={k} ctx={ctx} />
+            ))}
+          </ul>
+        )}
+        {adding === "kpi" && <KpiForm name={`New ${label} KPI`} ctx={ctx} onClose={() => setAdding(null)} onSave={(f) => ctx.act.createKpi({ org, ...f })} />}
       </div>
-      <span className="text-xs text-ink-muted">{bar.label}</span>
-      {bar.offFocus && <span className="text-[10px] font-semibold uppercase text-danger">Off focus</span>}
-    </li>
+    </Card>
   );
 }
 
 // ---------- objectives ----------
 
-type Run = (call: () => Promise<OkrOutcome>) => Promise<boolean>;
-
-/** A 0.0–1.0 score as a bar in its band's colour. */
-function ScoreBar({ label, value }: { label: string; value: number | null }) {
-  const band = value === null ? null : scoreBand(value);
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={1}
-      aria-valuenow={value ?? undefined}
-      aria-valuetext={value === null ? "No key results" : `${score(value)}, ${SCORE_BAND_LABEL[band!]}`}
-      className="h-2 overflow-hidden rounded-full bg-ink/10"
-    >
-      <div className={`h-full ${band ? BAND_BG[band] : ""}`} style={{ width: `${(value ?? 0) * 100}%` }} />
-    </div>
-  );
-}
-
-function ObjectiveCard({
-  objective,
-  keyResults,
-  parentTitle,
-  parents,
-  run,
-  act,
-}: {
-  objective: Objective;
-  keyResults: KeyResult[];
-  parentTitle: string | null;
-  parents: Objective[];
-  run: Run;
-  act: SummaryActions;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(objective.title);
-  const [parent, setParent] = useState(objective.parent_id ?? "");
-  const [kind, setKind] = useState<ObjectiveKind>(objective.kind);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const value = objectiveScore(objective, keyResults);
-  const krHint = countHint(keyResults.length, "key results");
-  const met = value !== null && meetsExpectation(objective.kind, value);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    const ok = await run(() => act.updateObjective({ id: objective.id, title, kind, ...(objective.level === "quarterly" ? { parent_id: parent || null } : {}) }));
-    if (ok) setEditing(false);
-  }
+function ObjectiveBlock({ objective, ctx, showPeriod = false }: { objective: Objective; ctx: Ctx; showPeriod?: boolean }) {
+  const [mode, setMode] = useState<"edit" | "add" | null>(null);
+  const own = ctx.keyResults.filter((k) => k.objective_id === objective.id);
+  const value = objectiveScore(objective, own);
+  const started = own.some((k) => k.current !== 0);
+  const parent = ctx.objectives.find((o) => o.id === objective.parent_id)?.title;
+  const meta = [
+    showPeriod && objective.period.replace("-", " "),
+    objective.kind === "aspirational" && `Aspirational, ${KIND_EXPECTATION.aspirational} is a win`,
+    parent && `Supports “${parent}”`,
+  ].filter(Boolean);
 
   return (
-    <Card role="article" aria-label={objective.title} className="flex flex-col gap-3">
-      {editing ? (
-        <form onSubmit={save} className="flex flex-col gap-2" aria-label={`Edit objective ${objective.title}`}>
-          <label className="flex flex-col gap-1 text-sm font-medium text-ink-muted">
-            Objective
-            <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} />
-          </label>
-          <KindSelect value={kind} onChange={setKind} />
-          {objective.level === "quarterly" && (
-            <label className="flex flex-col gap-1 text-sm font-medium text-ink-muted">
-              Supports
-              <select className={FIELD} value={parent} onChange={(e) => setParent(e.target.value)}>
-                <option value="">No annual objective</option>
-                {parents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="flex gap-2">
-            <Button type="submit" variant="primary">
-              Save
-            </Button>
-            <Button variant="ghost" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+    <article aria-label={objective.title} className="flex min-w-0 flex-col">
+      {mode === "edit" ? (
+        <ObjectiveForm
+          name={`Edit objective ${objective.title}`}
+          org={objective.org}
+          period={objective.period}
+          initial={objective}
+          ctx={ctx}
+          onClose={() => setMode(null)}
+          onSave={(f) => ctx.act.updateObjective({ id: objective.id, ...f })}
+          onDelete={() => ctx.act.deleteObjective(objective.id)}
+        />
       ) : (
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-              <span className={objective.kind === "committed" ? "text-accent" : ""}>{KIND_LABEL[objective.kind]}</span>
-              {" · "}
-              {objective.level === "annual" ? `Annual ${objective.period}` : objective.period.replace("-", " ")}
-            </p>
-            <h3 className="break-words font-semibold">{objective.title}</h3>
-            {parentTitle && <p className="text-xs text-ink-muted">Supports “{parentTitle}”</p>}
-          </div>
-          <ScoreBadge value={value} label={objective.title} size="lg" />
-        </div>
-      )}
-      <ScoreBar label={`${objective.title} score`} value={value} />
-      <p className="text-xs text-ink-muted">
-        {value === null
-          ? `${KIND_LABEL[objective.kind]}: add 3–5 measurable key results.`
-          : met
-            ? `${KIND_LABEL[objective.kind]} target of ${KIND_EXPECTATION[objective.kind].toFixed(1)} met.`
-            : `${KIND_LABEL[objective.kind]}: ${KIND_EXPECTATION[objective.kind].toFixed(1)} is the target.`}
-      </p>
-
-      <ul aria-label={`Key results of ${objective.title}`} className="flex flex-col gap-3">
-        {keyResults.map((k, i) => (
-          <KeyResultRow key={`${k.id}:${k.current}:${k.target}:${k.label}`} kr={k} index={i + 1} run={run} act={act} />
-        ))}
-        {keyResults.length === 0 && <li className="text-sm text-ink-muted">No key results yet.</li>}
-      </ul>
-      {krHint && <p className="text-xs text-warning">{krHint}</p>}
-
-      <NewKeyResultForm objective={objective} run={run} act={act} />
-
-      {!editing && (
-        <div className="flex flex-wrap gap-2 border-t border-line pt-2">
-          <Button variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit objective: ${objective.title}`}>
-            Edit
-          </Button>
-          {confirmDelete ? (
-            <>
-              <Button variant="danger" onClick={() => run(() => act.deleteObjective(objective.id))}>
-                Delete it and its key results
-              </Button>
-              <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-                Keep
-              </Button>
-            </>
-          ) : (
-            <Button variant="destructive" onClick={() => setConfirmDelete(true)} aria-label={`Delete objective: ${objective.title}`}>
-              Delete
-            </Button>
-          )}
-        </div>
-      )}
-    </Card>
-  );
-}
-
-function KeyResultRow({ kr, index, run, act }: { kr: KeyResult; index: number; run: Run; act: SummaryActions }) {
-  const [current, setCurrent] = useState(String(kr.current));
-  const [editing, setEditing] = useState(false);
-  const [label, setLabel] = useState(kr.label);
-  const [target, setTarget] = useState(String(kr.target));
-  const value = keyResultScore(kr);
-  const changed = current.trim() !== "" && Number(current) !== kr.current;
-
-  function saveCurrent(e: FormEvent) {
-    e.preventDefault();
-    const n = Number(current);
-    if (current.trim() === "" || !Number.isFinite(n)) return;
-    void run(() => act.updateKeyResult({ id: kr.id, current: n }));
-  }
-
-  async function saveEdit(e: FormEvent) {
-    e.preventDefault();
-    const ok = await run(() => act.updateKeyResult({ id: kr.id, label, target: Number(target) }));
-    if (ok) setEditing(false);
-  }
-
-  return (
-    <li className="flex flex-col gap-1 text-sm" aria-label={`KR${index}: ${kr.label}`}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 break-words">
-          <span className="mr-1 text-xs font-semibold text-ink-muted">KR{index}</span>
-          {kr.label}
-        </span>
-        <span className="flex shrink-0 items-baseline gap-2">
-          <span className="tabular-nums text-ink-muted">
-            {num(kr.current)} of {num(kr.target)}
+        <div className="flex items-start gap-1">
+          <button
+            type="button"
+            onClick={() => setMode("edit")}
+            aria-label={`Edit objective: ${objective.title}`}
+            className={`${ROW} -ml-1.5 min-w-0 flex-1 rounded-md px-1.5 py-1 text-left hover:bg-ink/5`}
+          >
+            <span className="block break-words text-sm font-semibold">{objective.title}</span>
+            {meta.length > 0 && <span className="block text-xs text-ink-muted">{meta.join(" · ")}</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("add")}
+            aria-label={`Add key result to ${objective.title}`}
+            title="Add a key result"
+            className={`${ROW} min-w-11 shrink-0 rounded-md text-base text-ink-muted hover:bg-ink/5 hover:text-ink md:min-w-7`}
+          >
+            +
+          </button>
+          <span className="pt-3 md:pt-[3px]">
+            <Score value={value} started={started} label={objective.title} strong />
           </span>
-          <ScoreBadge value={value} label={`KR${index}`} />
-        </span>
-      </div>
-      <ScoreBar label={`KR${index} score`} value={value} />
+        </div>
+      )}
+
+      <ul aria-label={`Key results of ${objective.title}`} className="flex flex-col">
+        {own.map((k, i) => (
+          <KeyResultRow key={k.id} kr={k} index={i + 1} ctx={ctx} />
+        ))}
+      </ul>
+      {mode === "add" && (
+        <KeyResultForm
+          name={`New key result for ${objective.title}`}
+          ctx={ctx}
+          onClose={() => setMode(null)}
+          onSave={(f) => ctx.act.createKeyResult({ objective_id: objective.id, ...f })}
+        />
+      )}
+    </article>
+  );
+}
+
+/** A 0.0–1.0 score coloured by band and named for screen readers; grey until there is any progress. */
+function Score({ value, started, label, strong = false }: { value: number | null; started: boolean; label: string; strong?: boolean }) {
+  const band = value === null || !started ? null : scoreBand(value);
+  const words = value === null ? "no key results" : band ? SCORE_BAND_LABEL[band] : "Not started";
+  return (
+    <span
+      aria-label={`${label} score ${score(value)}, ${words}`}
+      title={words}
+      className={`inline-block w-7 shrink-0 text-right tabular-nums ${strong ? "text-[15px] font-semibold" : "text-[13px] font-medium"} ${band ? BAND_TEXT[band] : "text-ink-muted"}`}
+    >
+      {score(value)}
+    </span>
+  );
+}
+
+function KeyResultRow({ kr, index, ctx }: { kr: KeyResult; index: number; ctx: Ctx }) {
+  const [editing, setEditing] = useState(false);
+  const value = keyResultScore(kr);
+  const started = kr.current !== 0;
+  const band = scoreBand(value);
+
+  const toggle = (i: number) =>
+    void ctx.run(() => ctx.act.updateKeyResult({ id: kr.id, steps: kr.steps.map((s, j) => (j === i ? { ...s, done: !s.done } : s)) }));
+
+  return (
+    <li aria-label={`KR${index}: ${kr.label}`} className="flex flex-col">
       {editing ? (
-        <form onSubmit={saveEdit} className="flex flex-wrap items-end gap-2" aria-label={`Edit KR${index}`}>
-          <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
-            Label
-            <input className={FIELD} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={160} />
-          </label>
-          <label className="flex w-28 flex-col gap-1 text-xs text-ink-muted">
-            Target
-            <input className={FIELD} type="number" step="any" min="0" value={target} onChange={(e) => setTarget(e.target.value)} />
-          </label>
-          <Button type="submit" variant="primary">
-            Save
-          </Button>
-          <Button variant="ghost" onClick={() => setEditing(false)}>
-            Cancel
-          </Button>
-        </form>
+        <KeyResultForm
+          name={`Edit KR${index}`}
+          initial={kr}
+          ctx={ctx}
+          onClose={() => setEditing(false)}
+          onSave={(f) => ctx.act.updateKeyResult({ id: kr.id, ...f })}
+          onDelete={() => ctx.act.deleteKeyResult(kr.id)}
+        />
       ) : (
-        <form onSubmit={saveCurrent} className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-xs text-ink-muted">
-            Current
-            <input
-              className={`${FIELD} w-28`}
-              type="number"
-              step="any"
-              inputMode="decimal"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-              aria-label={`Current value for KR${index}: ${kr.label}`}
-            />
-          </label>
-          <Button type="submit" variant={changed ? "primary" : "secondary"} disabled={!changed}>
-            Update
-          </Button>
-          <Button variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit KR${index}`}>
-            Edit
-          </Button>
-          <Button variant="destructive" onClick={() => run(() => act.deleteKeyResult(kr.id))} aria-label={`Delete KR${index}`}>
-            Delete
-          </Button>
-        </form>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={`Edit KR${index}: ${kr.label}`}
+          className={`${ROW} -mx-1.5 flex flex-col justify-center gap-1 rounded-md px-1.5 py-1 text-left hover:bg-ink/5`}
+        >
+          <span className="flex items-baseline gap-2 text-[13px] leading-[1.15rem]">
+            <span className="min-w-0 flex-1 break-words">{kr.label}</span>
+            <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+              {num(kr.current)} / {num(kr.target)}
+            </span>
+            <Score value={value} started={started} label={`KR${index}`} />
+          </span>
+          <span aria-hidden="true" className="block h-[3px] overflow-hidden rounded-full bg-ink/10">
+            <span className={`block h-full ${BAND_BG[band]}`} style={{ width: `${value * 100}%` }} />
+          </span>
+        </button>
+      )}
+      {!editing && kr.steps.length > 0 && (
+        <ul aria-label={`Steps of KR${index}`} className="mb-1 flex flex-col pl-1">
+          {kr.steps.map((s, i) => (
+            <li key={`${i}:${s.text}`}>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs md:min-h-6">
+                <input type="checkbox" checked={s.done} onChange={() => toggle(i)} className="size-3.5 shrink-0 accent-accent" />
+                <span className={s.done ? "text-ink-muted line-through" : "text-ink-muted"}>{s.text}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
       )}
     </li>
   );
 }
 
-function NewKeyResultForm({ objective, run, act }: { objective: Objective; run: Run; act: SummaryActions }) {
-  const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState("");
-  const [target, setTarget] = useState("");
-  const [current, setCurrent] = useState("0");
+// ---------- KPIs ----------
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const ok = await run(() =>
-      act.createKeyResult({ objective_id: objective.id, label, target: Number(target), current: Number(current || 0) }),
-    );
-    if (ok) {
-      setLabel("");
-      setTarget("");
-      setCurrent("0");
-      setOpen(false);
-    }
-  }
-
-  if (!open) {
+function KpiRow({ kpi, ctx }: { kpi: Kpi; ctx: Ctx }) {
+  const [editing, setEditing] = useState(false);
+  const band = kpiBand(kpi);
+  if (editing) {
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)} aria-label={`Add key result to ${objective.title}`}>
-        + Key result
-      </Button>
+      <li>
+        <KpiForm
+          name={`Edit ${kpi.label}`}
+          initial={kpi}
+          ctx={ctx}
+          onClose={() => setEditing(false)}
+          onSave={(f) => ctx.act.updateKpi({ id: kpi.id, ...f })}
+          onDelete={() => ctx.act.deleteKpi(kpi.id)}
+        />
+      </li>
     );
   }
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 rounded-lg border border-line p-2" aria-label={`New key result for ${objective.title}`}>
-      <label className="flex flex-col gap-1 text-xs text-ink-muted">
-        Key result
-        <input className={FIELD} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Signed pilots" maxLength={160} required />
-      </label>
-      <div className="flex gap-2">
-        <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
-          Current
-          <input className={FIELD} type="number" step="any" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </label>
-        <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
-          Target
-          <input className={FIELD} type="number" step="any" min="0" value={target} onChange={(e) => setTarget(e.target.value)} required />
-        </label>
-      </div>
-      <div className="flex gap-2">
-        <Button type="submit" variant="primary">
-          Add key result
+    <li>
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        aria-label={`Edit KPI ${kpi.label}: ${kpiNum(kpi.current, kpi.unit)}${kpi.target === null ? "" : ` against ${kpi.better === "lower" ? "at most " : ""}${kpiNum(kpi.target, kpi.unit)}`}${band ? `, ${SCORE_BAND_LABEL[band]}` : ""}`}
+        className={`${ROW} -mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 text-left text-[13px] hover:bg-ink/5`}
+      >
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${band ? BAND_BG[band] : "bg-ink/20"}`} />
+        <span className="min-w-0 flex-1 truncate">{kpi.label}</span>
+        <span className="shrink-0 font-medium tabular-nums">{kpiNum(kpi.current, kpi.unit)}</span>
+        {kpi.target !== null && (
+          <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+            / {kpi.better === "lower" && "≤ "}
+            {kpiNum(kpi.target, kpi.unit)}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+// ---------- forms ----------
+
+/** Save, Cancel and a two-step Delete, shared by every in-place form. */
+function EditForm({
+  name,
+  ctx,
+  onSubmit,
+  onDelete,
+  onClose,
+  deleteLabel = "Delete",
+  children,
+}: {
+  name: string;
+  ctx: Ctx;
+  /** The action to run, or null when the fields are not valid yet. */
+  onSubmit: () => Promise<OkrOutcome> | null;
+  onDelete?: () => Promise<OkrOutcome>;
+  onClose: () => void;
+  deleteLabel?: string;
+  children: ReactNode;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const ok = await ctx.run(() => onSubmit() ?? Promise.resolve({ ok: false, message: "Enter a number for current and a target above 0." }));
+    if (ok) onClose();
+  }
+  return (
+    <form
+      onSubmit={submit}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      aria-label={name}
+      className="my-1 flex flex-col gap-2 rounded-md border border-line bg-canvas p-2.5"
+    >
+      {children}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button type="submit" variant="primary" className={SMALL}>
+          Save
         </Button>
-        <Button variant="ghost" onClick={() => setOpen(false)}>
+        <Button variant="ghost" className={SMALL} onClick={onClose}>
           Cancel
         </Button>
+        {onDelete && (
+          <Button
+            variant={confirm ? "danger" : "destructive"}
+            className={`${SMALL} ml-auto`}
+            onClick={() => (confirm ? void ctx.run(onDelete) : setConfirm(true))}
+          >
+            {confirm ? `Confirm: ${deleteLabel.toLowerCase()}` : "Delete"}
+          </Button>
+        )}
       </div>
     </form>
   );
 }
 
-function NewObjectiveForm({
-  year,
-  quarterLabel,
-  objectives,
-  run,
-  act,
+type ObjectiveFields = { title: string; kind: ObjectiveKind; parent_id: string | null; org?: OrgId };
+
+function ObjectiveForm({
+  name,
+  org: initialOrg,
+  period,
+  initial,
+  ctx,
+  onSave,
+  onDelete,
+  onClose,
 }: {
-  year: string;
-  quarterLabel: string;
-  objectives: Objective[];
-  run: Run;
-  act: SummaryActions;
+  name: string;
+  org: OrgId;
+  period: string;
+  initial?: Objective;
+  ctx: Ctx;
+  onSave: (f: ObjectiveFields) => Promise<OkrOutcome>;
+  onDelete?: () => Promise<OkrOutcome>;
+  onClose: () => void;
 }) {
-  const [level, setLevel] = useState<ObjectiveLevel>("quarterly");
-  const [period, setPeriod] = useState(quarterLabel);
-  const [title, setTitle] = useState("");
-  const [parent, setParent] = useState("");
-  const [kind, setKind] = useState<ObjectiveKind>("committed");
-  const parents = objectives.filter((o) => o.level === "annual" && o.period === period.slice(0, 4));
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const ok = await run(() => act.createObjective({ level, period, title, kind, parent_id: level === "quarterly" ? parent || null : null }));
-    if (ok) {
-      setTitle("");
-      setParent("");
-    }
-  }
-
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [kind, setKind] = useState<ObjectiveKind>(initial?.kind ?? "committed");
+  const [parent, setParent] = useState(initial?.parent_id ?? "");
+  const [org, setOrg] = useState<OrgId>(initialOrg);
+  const quarterly = period.length > 4;
+  const parents = ctx.objectives.filter((o) => o.level === "annual" && o.period === period.slice(0, 4) && o.org === org);
   return (
-    <Card role="region" aria-labelledby="new-objective" className="flex flex-col gap-3">
-      <h2 id="new-objective" className="text-sm font-semibold text-ink-muted">
-        Add an objective
-      </h2>
-      <form onSubmit={submit} aria-label="New objective" className="grid gap-2 sm:grid-cols-3 sm:items-end">
-        <label className="flex flex-col gap-1 text-xs text-ink-muted">
-          Level
-          <select
-            className={FIELD}
-            value={level}
-            onChange={(e) => {
-              const next = e.target.value as ObjectiveLevel;
-              setLevel(next);
-              setPeriod(next === "annual" ? year : quarterLabel);
-            }}
-          >
-            <option value="quarterly">Quarterly</option>
-            <option value="annual">Annual</option>
+    <EditForm
+      name={name}
+      ctx={ctx}
+      onClose={onClose}
+      onDelete={onDelete}
+      deleteLabel="Delete it and its key results"
+      onSubmit={() => onSave({ title, kind, parent_id: quarterly ? parent || null : null, ...(initial ? { org } : {}) })}
+    >
+      <label className={LABEL}>
+        Objective
+        <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required autoFocus placeholder="What you want, without the number" />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={LABEL}>
+          Kind
+          <select className={FIELD} value={kind} onChange={(e) => setKind(e.target.value as ObjectiveKind)}>
+            <option value="committed">Committed</option>
+            <option value="aspirational">Aspirational</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-ink-muted">
-          Period
-          <input
-            className={FIELD}
-            value={period}
-            onChange={(e) => setPeriod(e.target.value.toUpperCase())}
-            placeholder={level === "annual" ? "2026" : "2026-Q4"}
-            pattern={level === "annual" ? "\\d{4}" : "\\d{4}-Q[1-4]"}
-            required
-          />
-        </label>
-        <KindSelect value={kind} onChange={setKind} />
-        <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-3">
-          Objective
-          <input className={FIELD} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required placeholder="Qualitative and inspiring: what, not how much" />
-        </label>
-        {level === "quarterly" ? (
-          <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+        {initial && (
+          <label className={LABEL}>
+            Column
+            <select className={FIELD} value={org} onChange={(e) => setOrg(e.target.value as OrgId)}>
+              {ORGS.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {quarterly && (
+          <label className={`${LABEL} ${initial ? "col-span-2" : ""}`}>
             Supports
             <select className={FIELD} value={parent} onChange={(e) => setParent(e.target.value)}>
               <option value="">No annual objective</option>
@@ -651,25 +625,121 @@ function NewObjectiveForm({
               ))}
             </select>
           </label>
-        ) : (
-          <span className="hidden sm:col-span-2 sm:block" />
         )}
-        <Button type="submit" variant="primary">
-          Add objective
-        </Button>
-      </form>
-    </Card>
+      </div>
+    </EditForm>
   );
 }
 
-function KindSelect({ value, onChange }: { value: ObjectiveKind; onChange: (k: ObjectiveKind) => void }) {
+function KeyResultForm({
+  name,
+  initial,
+  ctx,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  name: string;
+  initial?: KeyResult;
+  ctx: Ctx;
+  onSave: (f: KrFields) => Promise<OkrOutcome>;
+  onDelete?: () => Promise<OkrOutcome>;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(initial?.label ?? "");
+  const [current, setCurrent] = useState(String(initial?.current ?? 0));
+  const [target, setTarget] = useState(initial ? String(initial.target) : "");
+  const [steps, setSteps] = useState((initial?.steps ?? []).map((s) => s.text).join("\n"));
+  const done = new Set((initial?.steps ?? []).filter((s) => s.done).map((s) => s.text));
   return (
-    <label className="flex flex-col gap-1 text-xs text-ink-muted">
-      Kind
-      <select className={FIELD} value={value} onChange={(e) => onChange(e.target.value as ObjectiveKind)}>
-        <option value="committed">Committed (expect 1.0)</option>
-        <option value="aspirational">Aspirational (0.7 is a win)</option>
-      </select>
-    </label>
+    <EditForm
+      name={name}
+      ctx={ctx}
+      onClose={onClose}
+      onDelete={onDelete}
+      onSubmit={() => {
+        const c = toNumber(current);
+        const t = toNumber(target);
+        if (c === null || t === null || t <= 0) return null;
+        const lines = steps.split("\n").map((s) => s.trim()).filter(Boolean);
+        return onSave({ label, current: c, target: t, steps: lines.map((text) => ({ text, done: done.has(text) })) });
+      }}
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <label className={LABEL}>
+          Current
+          <input className={FIELD} type="number" step="any" inputMode="decimal" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus={!!initial} />
+        </label>
+        <label className={LABEL}>
+          Target
+          <input className={FIELD} type="number" step="any" min="0" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} required />
+        </label>
+      </div>
+      <label className={LABEL}>
+        Key result
+        <input className={FIELD} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={160} required autoFocus={!initial} />
+      </label>
+      <label className={LABEL}>
+        Steps, one per line
+        <textarea className={`${FIELD} py-1.5`} rows={Math.max(2, steps.split("\n").length)} value={steps} onChange={(e) => setSteps(e.target.value)} />
+      </label>
+    </EditForm>
+  );
+}
+
+function KpiForm({
+  name,
+  initial,
+  ctx,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  name: string;
+  initial?: Kpi;
+  ctx: Ctx;
+  onSave: (f: KpiFields) => Promise<OkrOutcome>;
+  onDelete?: () => Promise<OkrOutcome>;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(initial?.label ?? "");
+  const [current, setCurrent] = useState(initial?.current == null ? "" : String(initial.current));
+  const [target, setTarget] = useState(initial?.target == null ? "" : String(initial.target));
+  const [unit, setUnit] = useState<KpiUnit>(initial?.unit ?? "number");
+  const [better, setBetter] = useState<KpiBetter>(initial?.better ?? "higher");
+  return (
+    <EditForm name={name} ctx={ctx} onClose={onClose} onDelete={onDelete} onSubmit={() => onSave({ label, unit, better, current: toNumber(current), target: toNumber(target) })}>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={LABEL}>
+          Current
+          <input className={FIELD} type="number" step="any" inputMode="decimal" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus={!!initial} />
+        </label>
+        <label className={LABEL}>
+          Target
+          <input className={FIELD} type="number" step="any" min="0" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} />
+        </label>
+      </div>
+      <label className={LABEL}>
+        KPI
+        <input className={FIELD} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={160} required autoFocus={!initial} />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={LABEL}>
+          Unit
+          <select className={FIELD} value={unit} onChange={(e) => setUnit(e.target.value as KpiUnit)}>
+            <option value="number">Number</option>
+            <option value="usd">Dollars</option>
+            <option value="percent">Percent</option>
+          </select>
+        </label>
+        <label className={LABEL}>
+          Better when
+          <select className={FIELD} value={better} onChange={(e) => setBetter(e.target.value as KpiBetter)}>
+            <option value="higher">Higher</option>
+            <option value="lower">Lower</option>
+          </select>
+        </label>
+      </div>
+    </EditForm>
   );
 }
