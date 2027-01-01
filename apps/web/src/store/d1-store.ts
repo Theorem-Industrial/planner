@@ -39,6 +39,7 @@ import {
   type ObjectivePatch,
 } from "@planner/domain/okrs";
 import { editKpi, newKpi, type KpiPatch, type NewKpi } from "@planner/domain/kpis";
+import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "@planner/domain/okr-order";
 import { recalculateSnapshot, snapshotsDue } from "@planner/domain/signal";
 import { orgKind } from "@planner/domain/orgs";
 import { err, ok, type Result } from "@planner/domain/result";
@@ -511,8 +512,15 @@ export class D1Store implements PlannerStore {
   // ---------- objectives and key results ----------
 
   async listObjectives(): Promise<Objective[]> {
-    const { results } = await this.db.prepare(`SELECT ${OBJECTIVE_COLUMNS} FROM objectives ORDER BY rowid`).all<Objective>();
+    const { results } = await this.db.prepare(`SELECT ${OBJECTIVE_COLUMNS} FROM objectives ORDER BY sort IS NULL, sort, rowid`).all<Objective>();
     return results;
+  }
+
+  /** Save a whole list's order in one statement. Rows added since have no `sort` and stay last. */
+  private saveOrder(table: "objectives" | "key_results" | "kpis", rows: readonly { id: string }[]) {
+    return this.db
+      .prepare(`UPDATE ${table} SET sort = (SELECT CAST(j.key AS INTEGER) FROM json_each(?) j WHERE j.value = ${table}.id)`)
+      .bind(JSON.stringify(rows.map((r) => r.id)));
   }
 
   private upsertObjective(o: Objective) {
@@ -548,6 +556,17 @@ export class D1Store implements PlannerStore {
     return ok(r.value);
   }
 
+  async moveObjective(id: string, to: ObjectiveMove): Promise<StoreResult<void>> {
+    const r = moveObjective(await this.listObjectives(), id, to, this.ctx());
+    if (!r.ok) return r;
+    const moved = r.value.find((x) => x.id === id)!;
+    await this.db.batch([
+      this.db.prepare("UPDATE objectives SET org = ?, updated_at = ? WHERE id = ?").bind(moved.org, moved.updated_at, id),
+      this.saveOrder("objectives", r.value),
+    ]);
+    return ok(undefined);
+  }
+
   async deleteObjective(id: string): Promise<StoreResult<void>> {
     const all = await this.listObjectives();
     if (!all.some((o) => o.id === id)) return err({ code: "not_found" as const, id });
@@ -565,7 +584,7 @@ export class D1Store implements PlannerStore {
   }
 
   async listKeyResults(): Promise<KeyResult[]> {
-    const { results } = await this.db.prepare(`SELECT ${KEY_RESULT_COLUMNS} FROM key_results ORDER BY rowid`).all<KeyResultRow>();
+    const { results } = await this.db.prepare(`SELECT ${KEY_RESULT_COLUMNS} FROM key_results ORDER BY sort IS NULL, sort, rowid`).all<KeyResultRow>();
     return results.map((r) => ({ ...r, steps: JSON.parse(r.steps) as KeyResult["steps"] }));
   }
 
@@ -585,6 +604,17 @@ export class D1Store implements PlannerStore {
     return ok(r.value);
   }
 
+  async moveKeyResult(id: string, to: KeyResultMove): Promise<StoreResult<void>> {
+    const r = moveKeyResult(await this.listKeyResults(), await this.listObjectives(), id, to, this.ctx());
+    if (!r.ok) return r;
+    const moved = r.value.find((x) => x.id === id)!;
+    await this.db.batch([
+      this.db.prepare("UPDATE key_results SET objective_id = ?, updated_at = ? WHERE id = ?").bind(moved.objective_id, moved.updated_at, id),
+      this.saveOrder("key_results", r.value),
+    ]);
+    return ok(undefined);
+  }
+
   async deleteKeyResult(id: string): Promise<StoreResult<void>> {
     const found = await this.db.prepare("SELECT id FROM key_results WHERE id = ?").bind(id).first();
     if (!found) return err({ code: "not_found" as const, id });
@@ -598,7 +628,7 @@ export class D1Store implements PlannerStore {
   // ---------- KPIs ----------
 
   async listKpis(): Promise<Kpi[]> {
-    const { results } = await this.db.prepare(`SELECT ${KPI_COLUMNS} FROM kpis ORDER BY rowid`).all<Kpi>();
+    const { results } = await this.db.prepare(`SELECT ${KPI_COLUMNS} FROM kpis ORDER BY sort IS NULL, sort, rowid`).all<Kpi>();
     return results;
   }
 
@@ -624,6 +654,17 @@ export class D1Store implements PlannerStore {
     if (!r.ok) return r;
     await this.db.batch([this.upsertKpi(r.value)]);
     return ok(r.value);
+  }
+
+  async moveKpi(id: string, to: KpiMove): Promise<StoreResult<void>> {
+    const r = moveKpi(await this.listKpis(), id, to, this.ctx());
+    if (!r.ok) return r;
+    const moved = r.value.find((x) => x.id === id)!;
+    await this.db.batch([
+      this.db.prepare("UPDATE kpis SET org = ?, updated_at = ? WHERE id = ?").bind(moved.org, moved.updated_at, id),
+      this.saveOrder("kpis", r.value),
+    ]);
+    return ok(undefined);
   }
 
   async deleteKpi(id: string): Promise<StoreResult<void>> {

@@ -32,6 +32,7 @@ import {
   type ObjectivePatch,
 } from "../okrs";
 import { editKpi, newKpi, type KpiPatch, type NewKpi } from "../kpis";
+import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "../okr-order";
 import { recalculateSnapshot, snapshotsDue } from "../signal";
 import { orgKind } from "../orgs";
 import { err, ok, type Result } from "../result";
@@ -409,6 +410,13 @@ export class MemoryStore implements PlannerStore {
     return ok(copy(r.value));
   }
 
+  async moveObjective(id: string, to: ObjectiveMove): Promise<StoreResult<void>> {
+    const r = moveObjective(this.objectives, id, to, this.ctx());
+    if (!r.ok) return r;
+    this.objectives = r.value;
+    return ok(undefined);
+  }
+
   async deleteObjective(id: string): Promise<StoreResult<void>> {
     if (!this.objectives.some((o) => o.id === id)) return err({ code: "not_found" as const, id });
     const { keyResultIds, orphanIds } = objectiveCascade(id, this.objectives, this.keyResults);
@@ -439,6 +447,13 @@ export class MemoryStore implements PlannerStore {
     if (!r.ok) return r;
     this.keyResults = this.keyResults.map((k) => (k.id === id ? r.value : k));
     return ok(copy(r.value));
+  }
+
+  async moveKeyResult(id: string, to: KeyResultMove): Promise<StoreResult<void>> {
+    const r = moveKeyResult(this.keyResults, this.objectives, id, to, this.ctx());
+    if (!r.ok) return r;
+    this.keyResults = r.value;
+    return ok(undefined);
   }
 
   async deleteKeyResult(id: string): Promise<StoreResult<void>> {
@@ -474,6 +489,13 @@ export class MemoryStore implements PlannerStore {
     if (!r.ok) return r;
     this.kpis = this.kpis.map((k) => (k.id === id ? r.value : k));
     return ok(copy(r.value));
+  }
+
+  async moveKpi(id: string, to: KpiMove): Promise<StoreResult<void>> {
+    const r = moveKpi(this.kpis, id, to, this.ctx());
+    if (!r.ok) return r;
+    this.kpis = r.value;
+    return ok(undefined);
   }
 
   async deleteKpi(id: string): Promise<StoreResult<void>> {
