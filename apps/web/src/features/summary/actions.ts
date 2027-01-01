@@ -71,6 +71,19 @@ const kpiPatch = z.object({
   target: target.nullable().optional(),
 });
 
+const anchor = z.object({ id: idSchema, side: z.enum(["before", "after"]) }).nullable();
+const orgMove = z.object({ id: idSchema, org: orgIdSchema, anchor });
+const krMove = z.object({ id: idSchema, objective_id: idSchema, anchor });
+
+export async function moveObjectiveAction(input: unknown): Promise<OkrOutcome> {
+  return act(orgMove, input, ({ id, ...to }) => getStore().moveObjective(id, to));
+}
+export async function moveKeyResultAction(input: unknown): Promise<OkrOutcome> {
+  return act(krMove, input, ({ id, ...to }) => getStore().moveKeyResult(id, to));
+}
+export async function moveKpiAction(input: unknown): Promise<OkrOutcome> {
+  return act(orgMove, input, ({ id, ...to }) => getStore().moveKpi(id, to));
+}
 export async function createObjectiveAction(input: unknown): Promise<OkrOutcome> {
   return act(newObjective, input, (d) => getStore().createObjective(d));
 }

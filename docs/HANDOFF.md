@@ -1,9 +1,9 @@
 # Handoff
 
-## 2027-01-01: Summary by org
-- Summary uses the full width like Weekly Focus: one signal strip, then a column each for Truda, Arena and Personal (Theorem can be added). Period switch: the year or Q1 to Q4.
-- Rows are one line. Click an objective, key result or KPI to edit it in place; "+" adds. Delete asks twice.
-- New data (migration 0007): `org` on objectives (existing rows become Truda), `steps` on key results (a checklist that never changes the score), and a `kpis` table. KPIs and steps are in `/api/v1/okrs` and `/api/v1/export`.
-- A score with no progress yet shows grey "Not started" instead of red.
-- Decisions: KPI health is 90%+ of target green, 70%+ yellow; the target applies to whatever period Nick sets it for, and no history is kept.
-- Not stored: KPI history by month (the Google Sheet has it).
+## 2027-01-01: drag and drop on Summary
+- Objectives, key results and KPIs can be dragged to reorder them or move them: objectives and KPIs between columns, key results between objectives. Same gestures as Weekly Focus: mouse, long-press on touch, or Space and arrows on the ⠿ handle.
+- A move shows at once and goes back if it can't be saved. A moved key result keeps its progress, steps and linked items; a moved objective takes its key results along.
+- New data (migration 0008): a `sort` column on `objectives`, `key_results` and `kpis`. Empty means never dragged, which sorts last in creation order.
+- Rules are in `packages/domain/src/okr-order.ts`; where a drop can land is in `features/summary/drop-model.ts`.
+- Not included: dragging an objective to another quarter or year, and dragging steps (reorder those as text lines in the key result's form).
+- A quarterly objective moved to another column keeps its link to the annual objective it supports.

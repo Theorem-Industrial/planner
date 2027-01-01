@@ -6,6 +6,7 @@ import { keyResultScore, KIND_EXPECTATION, objectiveScore, SCORE_BAND_LABEL, sco
 import { ORGS, type OrgId } from "@planner/domain/orgs";
 import { OFF_FOCUS_THRESHOLD, type WeeklySignal } from "@planner/domain/signal";
 import type { Bar, SummarySection } from "@planner/domain/summary";
+import { moveKeyResult, moveKpi, moveObjective, type KeyResultMove, type KpiMove, type ObjectiveMove } from "@planner/domain/okr-order";
 import type { KeyResult, KeyResultStep, Kpi, KpiBetter, KpiUnit, Objective, ObjectiveKind, ObjectiveLevel } from "@planner/domain/types";
 import { Button, Card, SegmentedControl } from "@/ui";
 import { ORG_STYLE } from "@/ui/org-style";
@@ -16,11 +17,16 @@ import {
   deleteKeyResultAction,
   deleteKpiAction,
   deleteObjectiveAction,
+  moveKeyResultAction,
+  moveKpiAction,
+  moveObjectiveAction,
   updateKeyResultAction,
   updateKpiAction,
   updateObjectiveAction,
   type OkrOutcome,
 } from "./actions";
+import type { SummaryMove } from "./drop-model";
+import { SummaryDnd, useColumnDrop, useMovable } from "./summary-dnd";
 
 type KpiFields = { label: string; unit: KpiUnit; better: KpiBetter; current: number | null; target: number | null };
 type KrFields = { label: string; target: number; current: number; steps: KeyResultStep[] };
@@ -35,6 +41,9 @@ export type SummaryActions = {
   createKpi: (input: { org: OrgId } & KpiFields) => Promise<OkrOutcome>;
   updateKpi: (input: { id: string } & Partial<KpiFields>) => Promise<OkrOutcome>;
   deleteKpi: (id: string) => Promise<OkrOutcome>;
+  moveObjective: (input: { id: string } & ObjectiveMove) => Promise<OkrOutcome>;
+  moveKeyResult: (input: { id: string } & KeyResultMove) => Promise<OkrOutcome>;
+  moveKpi: (input: { id: string } & KpiMove) => Promise<OkrOutcome>;
 };
 
 const DEFAULT_ACTIONS: SummaryActions = {
@@ -47,6 +56,9 @@ const DEFAULT_ACTIONS: SummaryActions = {
   createKpi: createKpiAction,
   updateKpi: updateKpiAction,
   deleteKpi: deleteKpiAction,
+  moveObjective: moveObjectiveAction,
+  moveKeyResult: moveKeyResultAction,
+  moveKpi: moveKpiAction,
 };
 
 export type SummaryViewProps = {
@@ -72,6 +84,8 @@ const LABEL = "flex min-w-0 flex-col gap-1 text-xs text-ink-muted";
 const SMALL = "!px-3 md:!min-h-9";
 /** Full-height rows for touch, tight rows on a desktop. */
 const ROW = "min-h-11 md:min-h-7";
+/** Long-press drags on touch, so no text selection or callout there. */
+const GRAB = "select-none [-webkit-touch-callout:none]";
 const ADD = `${ROW} self-start rounded-md px-1.5 text-xs font-medium text-ink-muted hover:bg-ink/5 hover:text-ink`;
 const BAND_TEXT: Record<ScoreBand, string> = { green: "text-success", yellow: "text-warning", red: "text-danger" };
 const BAND_BG: Record<ScoreBand, string> = { green: "bg-success", yellow: "bg-warning", red: "bg-danger" };
@@ -91,7 +105,8 @@ const toNumber = (s: string): number | null => (s.trim() === "" || !Number.isFin
 
 /**
  * Summary (first tab): the focus signal in one strip, then a column per org with that org's
- * objectives, key results and KPIs. Rows are one line each; click one to edit it in place.
+ * objectives, key results and KPIs. Rows are one line each; click one to edit it in place,
+ * drag it to reorder it or move it to another objective or column.
  */
 export function SummaryView({
   annual,
@@ -136,6 +151,37 @@ export function SummaryView({
     });
   }
 
+  /** Show the move at once, then save it; put everything back if it does not save. */
+  async function move(m: SummaryMove) {
+    const before = { objectives, keyResults, kpis };
+    const now = { now: new Date().toISOString() };
+    let save: () => Promise<OkrOutcome>;
+    if (m.kind === "obj") {
+      const { id, org, anchor } = m;
+      const to = { org, anchor };
+      const r = moveObjective(objectives, id, to, now);
+      if (r.ok) setObjectives(r.value);
+      save = () => act.moveObjective({ id, ...to });
+    } else if (m.kind === "kr") {
+      const { id, objective_id, anchor } = m;
+      const to = { objective_id, anchor };
+      const r = moveKeyResult(keyResults, objectives, id, to, now);
+      if (r.ok) setKeyResults(r.value);
+      save = () => act.moveKeyResult({ id, ...to });
+    } else {
+      const { id, org, anchor } = m;
+      const to = { org, anchor };
+      const r = moveKpi(kpis, id, to, now);
+      if (r.ok) setKpis(r.value);
+      save = () => act.moveKpi({ id, ...to });
+    }
+    if (!(await run(save))) {
+      setObjectives(before.objectives);
+      setKeyResults(before.keyResults);
+      setKpis(before.kpis);
+    }
+  }
+
   const ctx: Ctx = { run, act, objectives, keyResults };
   const periods = [year, ...[1, 2, 3, 4].map((q) => `${year}-Q${q}`)];
   const shown = (o: OrgId) =>
@@ -162,6 +208,13 @@ export function SummaryView({
         <ScoreLegend />
       </div>
 
+      <SummaryDnd
+        lists={{ objectives, keyResults, kpis }}
+        orgs={ORGS.filter((o) => shown(o.id)).map((o) => o.id)}
+        period={period}
+        onMove={(m) => void move(m)}
+        onBlocked={setError}
+      >
       <div className="grid items-start gap-4 lg:grid-cols-[repeat(auto-fit,minmax(19rem,1fr))]">
         {ORGS.filter((o) => shown(o.id)).map((o) => (
           <OrgColumn
@@ -192,6 +245,7 @@ export function SummaryView({
           </div>
         </details>
       )}
+      </SummaryDnd>
     </div>
   );
 }
@@ -267,7 +321,9 @@ function ScoreLegend() {
 
 function OrgColumn({ org, label, period, objectives, kpis, ctx }: { org: OrgId; label: string; period: string; objectives: Objective[]; kpis: Kpi[]; ctx: Ctx }) {
   const [adding, setAdding] = useState<"objective" | "kpi" | null>(null);
+  const { setNode, dropClass } = useColumnDrop(org);
   return (
+    <div ref={setNode} className={`min-w-0 ${dropClass}`}>
     <Card role="region" aria-label={label} className="flex min-w-0 flex-col gap-3 !p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-[15px] font-semibold">
@@ -313,6 +369,7 @@ function OrgColumn({ org, label, period, objectives, kpis, ctx }: { org: OrgId; 
         {adding === "kpi" && <KpiForm name={`New ${label} KPI`} ctx={ctx} onClose={() => setAdding(null)} onSave={(f) => ctx.act.createKpi({ org, ...f })} />}
       </div>
     </Card>
+    </div>
   );
 }
 
@@ -330,8 +387,13 @@ function ObjectiveBlock({ objective, ctx, showPeriod = false }: { objective: Obj
     parent && `Supports “${parent}”`,
   ].filter(Boolean);
 
+  // Rows under "Other years" keep their order; their key results can still be dragged out.
+  const { setNode, listeners, dragClass, line, handle } = useMovable("obj", objective.id, objective.title, showPeriod || mode === "edit");
+
   return (
-    <article aria-label={objective.title} className="flex min-w-0 flex-col">
+    <article ref={setNode} aria-label={objective.title} className={`relative flex min-w-0 flex-col ${dragClass}`}>
+      {line}
+      {handle}
       {mode === "edit" ? (
         <ObjectiveForm
           name={`Edit objective ${objective.title}`}
@@ -344,7 +406,7 @@ function ObjectiveBlock({ objective, ctx, showPeriod = false }: { objective: Obj
           onDelete={() => ctx.act.deleteObjective(objective.id)}
         />
       ) : (
-        <div className="flex items-start gap-1">
+        <div {...listeners} className={`flex items-start gap-1 ${GRAB}`}>
           <button
             type="button"
             onClick={() => setMode("edit")}
@@ -406,12 +468,15 @@ function KeyResultRow({ kr, index, ctx }: { kr: KeyResult; index: number; ctx: C
   const value = keyResultScore(kr);
   const started = kr.current !== 0;
   const band = scoreBand(value);
+  const { setNode, listeners, dragClass, line, handle } = useMovable("kr", kr.id, kr.label, editing);
 
   const toggle = (i: number) =>
     void ctx.run(() => ctx.act.updateKeyResult({ id: kr.id, steps: kr.steps.map((s, j) => (j === i ? { ...s, done: !s.done } : s)) }));
 
   return (
-    <li aria-label={`KR${index}: ${kr.label}`} className="flex flex-col">
+    <li ref={setNode} {...listeners} aria-label={`KR${index}: ${kr.label}`} className={`relative flex flex-col ${editing ? "" : GRAB} ${dragClass}`}>
+      {line}
+      {handle}
       {editing ? (
         <KeyResultForm
           name={`Edit KR${index}`}
@@ -461,6 +526,7 @@ function KeyResultRow({ kr, index, ctx }: { kr: KeyResult; index: number; ctx: C
 function KpiRow({ kpi, ctx }: { kpi: Kpi; ctx: Ctx }) {
   const [editing, setEditing] = useState(false);
   const band = kpiBand(kpi);
+  const { setNode, listeners, dragClass, line, handle } = useMovable("kpi", kpi.id, kpi.label, editing);
   if (editing) {
     return (
       <li>
@@ -476,7 +542,9 @@ function KpiRow({ kpi, ctx }: { kpi: Kpi; ctx: Ctx }) {
     );
   }
   return (
-    <li>
+    <li ref={setNode} {...listeners} className={`relative ${GRAB} ${dragClass}`}>
+      {line}
+      {handle}
       <button
         type="button"
         onClick={() => setEditing(true)}
